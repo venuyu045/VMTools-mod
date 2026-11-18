@@ -650,7 +650,7 @@ public final class PingRelay {
     /**
      * 协议错误码 → 语言文件 key。
      *
-     * <p>约定：这里只返回 key，真正的文案在 {@code assets/vmfashion/lang/*.json}
+     * <p>约定：这里只返回 key，真正的文案在 {@code assets/vmtools/lang/*.json}
      * （{@code vmfashion.ping.error.*} / {@code vmfashion.ping.status.*}）；
      * 新增错误码时必须同步补语言文件，否则玩家会看到 key 本身。
      */

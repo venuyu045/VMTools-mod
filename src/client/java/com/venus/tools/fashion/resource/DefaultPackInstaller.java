@@ -32,7 +32,7 @@ import java.util.stream.Stream;
  * 且<b>用户包优先级高于服务端下发包</b>。把新时装塞进已经释放过的旧包里，
  * 老玩家本地的旧包会一直盖住服务端下发的新版本 —— 新时装永远看不见。
  *
- * <p>包本体放在 jar 的 {@code assets/vmfashion/<pack>/} 下（用 {@code findPath} 读，
+ * <p>包本体放在 jar 的 {@code assets/vmtools/<pack>/} 下（用 {@code findPath} 读，
  * dev 环境和正式 jar 都能用），这样即使没有任何真实资产，也能验证整条渲染链路。
  *
  * <p><b>释放规则</b>：目录不存在 → 整包释放；已存在 → 只有 jar 里的 {@code version}
@@ -49,7 +49,7 @@ public final class DefaultPackInstaller {
     }
 
     private static final List<BundledPack> BUNDLED = List.of(
-            new BundledPack("assets/vmfashion/official_pack", "official")
+            new BundledPack("assets/vmtools/official_pack", "official")
     );
 
     /** 旧版本内置示例包的 packId（{@code default_pack} 的 id）。 */
