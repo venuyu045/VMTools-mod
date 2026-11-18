@@ -1,11 +1,11 @@
 {
   "required": true,
-  "package": "com.venus.vmtools.mixin",
+  "package": "com.venus.tools.mixin",
   "compatibilityLevel": "JAVA_25",
   "client": [
     "LocalPlayerMixin"
   ],
   "injectors": {
-    "defaultRequire": 1
+    "defaultRequire": 0
   }
 }

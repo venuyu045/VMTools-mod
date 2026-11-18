@@ -3,28 +3,37 @@
   "id": "vmtools",
   "version": "${version}",
   "name": "Venus Mc Tools",
-  "description": "A collection of useful tools for Minecraft, including waypoint management with quick teleport.",
+  "description": "An all-in-one client-side toolkit for Minecraft: waypoint management with quick teleport, auto-escape, Blockbench/Bedrock 3D cosmetics with cloud sync, and a ping wheel to mark locations for your friends. Absorbs Venus Mc Fashion 2.0.1 and Venus Mc Ping 0.1.0. Pure client mod — the server needs nothing installed.",
   "authors": [
     "Venus"
   ],
   "contact": {
-    "sources": "https://github.com/venuyu045/VMTools"
+    "homepage": "https://github.com/venuyu045/VMTools-mod",
+    "sources": "https://github.com/venuyu045/VMTools-mod",
+    "issues": "https://github.com/venuyu045/VMTools-mod/issues"
   },
   "license": "MIT",
   "icon": "assets/vmtools/icon.png",
   "environment": "client",
   "entrypoints": {
     "client": [
-      "com.venus.vmtools.VMToolsClient"
+      "com.venus.tools.ToolsClient"
+    ],
+    "modmenu": [
+      "com.venus.tools.common.integration.ModMenuIntegration"
     ]
   },
   "mixins": [
     "vmtools.mixins.json"
   ],
+  "suggests": {
+    "modmenu": ">=21.0.0"
+  },
   "depends": {
     "fabricloader": ">=0.19.5",
     "minecraft": "~26.3",
     "java": ">=25",
-    "fabric-api": ">=0.165.0"
+    "fabric-api": ">=0.165.0",
+    "geckolib": ">=5.5.7"
   }
 }
