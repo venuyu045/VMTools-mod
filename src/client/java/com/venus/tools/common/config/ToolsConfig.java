@@ -71,6 +71,11 @@ public final class ToolsConfig {
     public static ToolsConfig load() {
         Path file = ToolsPaths.configFile();
         if (!Files.exists(file)) {
+            // 没有新配置文件：尝试把旧配置的字段合并进来（铁律 1 由 merger 自己判断）
+            ToolsConfig migrated = loadFromLegacy();
+            if (migrated != null) {
+                return migrated;
+            }
             return new ToolsConfig();
         }
         try {
@@ -99,6 +104,38 @@ public final class ToolsConfig {
             ToolsClient.LOGGER.warn("已把损坏的配置文件备份到 {}", backup);
         } catch (IOException io) {
             ToolsClient.LOGGER.warn("备份损坏的配置文件失败: {}", io.toString());
+        }
+    }
+
+    /**
+     * 尝试从旧配置合并出一份新配置。
+     *
+     * <p>流程：把 {@link ToolsConfig} 的默认值序列化成 {@code JsonObject} →
+     * 交给 {@link LegacyConfigMerger} 把旧字段搬进来 → 反序列化回对象。
+     *
+     * <p>为什么要走 JSON 中转而不是直接 set：旧字段名与新字段名并非一一对应
+     * （旧的 {@code uiScale} 在新结构里属于 {@code common} 区块），用 JSON 做中间表示
+     * 可以让"搬字段"这件事完全由合并器控制，本类不必知道旧格式长什么样。
+     *
+     * @return 合并成功返回新配置；没有旧配置或合并失败返回 {@code null}
+     */
+    private static ToolsConfig loadFromLegacy() {
+        try {
+            com.google.gson.JsonObject fresh = GSON.toJsonTree(new ToolsConfig()).getAsJsonObject();
+            boolean merged = com.venus.tools.common.migrate.LegacyConfigMerger.mergeInto(fresh);
+            if (!merged) {
+                return null;
+            }
+            ToolsConfig config = GSON.fromJson(fresh, ToolsConfig.class);
+            if (config == null) {
+                return null;
+            }
+            config.sanitize();
+            ToolsClient.LOGGER.info("已从旧配置迁移出新的 config.json");
+            return config;
+        } catch (Throwable t) {
+            ToolsClient.LOGGER.warn("合并旧配置失败，使用默认配置: {}", t.toString());
+            return null;
         }
     }
 

@@ -2,6 +2,8 @@ package com.venus.tools;
 
 import com.venus.tools.common.config.ToolsConfig;
 import com.venus.tools.common.keybind.ToolsKeyMappings;
+import com.venus.tools.common.migrate.DataMigration;
+import com.venus.tools.common.migrate.MigrationReport;
 import com.venus.tools.common.util.ChatUtil;
 import com.venus.tools.escape.AutoEscapeManager;
 import com.venus.tools.escape.HealthMonitorManager;
@@ -95,6 +97,11 @@ public class ToolsClient implements ClientModInitializer {
 
     /** 旧 mod 残留警告是否已发过（只提示一次，避免刷屏）。 */
     private boolean legacyWarningSent;
+
+    /** 数据迁移摘要（有迁移才非空；进世界后提示玩家一次）。 */
+    private String migrationSummary;
+    /** 迁移摘要是否已提示过。 */
+    private boolean migrationNoticeSent;
 
     public static ToolsClient getInstance() {
         return instance;
@@ -192,12 +199,23 @@ public class ToolsClient implements ClientModInitializer {
                 ToolsKeyMappings.pingKeyName());
     }
 
-    /** 步骤 2：旧数据目录迁移（P8 接入真实实现）。 */
+    /**
+     * 步骤 2：旧数据目录迁移。
+     *
+     * <p><b>必须在 {@link ToolsConfig#load()} 之前调用</b>：{@code load()} 在配置不存在时
+     * 会创建 {@code config/toolsmod/} 目录，而迁移的幂等判断依赖"目标文件是否存在"。
+     * 目录被提前创建后，"目录存在就整体跳过"的策略会让所有数据都不搬。
+     */
     private void migrateLegacyDataIfNeeded() {
         try {
-            // P8 会替换成 DataMigration.run() 的调用。
-            // 现在什么都不做 —— 但位置必须留在这里，因为它必须早于 ToolsConfig.load()。
-            LOGGER.debug("数据迁移检查（P8 接入）");
+            MigrationReport report = DataMigration.run();
+            if (report.hasMigrated()) {
+                migrationSummary = report.summary();
+            }
+            if (report.hasFailed()) {
+                LOGGER.warn("[数据迁移] 有 {} 项失败，旧文件已保留在 config/ 下，可手动处理",
+                        report.failedCount());
+            }
         } catch (Throwable t) {
             // 迁移失败绝不能阻断启动：旧数据仍在原处，玩家手动处理即可
             LOGGER.error("数据迁移失败（已忽略，继续启动）", t);
@@ -295,9 +313,18 @@ public class ToolsClient implements ClientModInitializer {
             runQuietly("同步 tick", () -> SyncService.getInstance().tick());
             runQuietly("资产下发 tick", () -> AssetSyncService.getInstance().tick());
             runQuietly("标点 tick", () -> PingService.getInstance().tick());
-            // 旧 mod 残留检测放在 tick 里：进世界后玩家才看得到聊天栏提示
-            if (!legacyWarningSent && client.player != null) {
-                warnIfLegacyModsPresent();
+            // 旧 mod 残留检测 / 迁移结果提示放在 tick 里：
+            // 进世界后玩家才看得到聊天栏，且只提示一次
+            if (client.player != null) {
+                if (!legacyWarningSent) {
+                    warnIfLegacyModsPresent();
+                }
+                if (!migrationNoticeSent && migrationSummary != null) {
+                    migrationNoticeSent = true;
+                    runQuietly("迁移结果提示", () -> ChatUtil.showLocalMessage(
+                            Component.literal("[VMTools] " + migrationSummary
+                                    + "（旧文件已保留在 config/ 下）")));
+                }
             }
         });
 
