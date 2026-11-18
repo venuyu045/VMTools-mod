@@ -1300,7 +1300,7 @@ public class WaypointScreen extends Screen {
      */
     private void importWaypoints() {
         // 使用 FabricLoader 获取绝对路径
-        Path configDir = net.fabricmc.loader.api.FabricLoader.getInstance().getConfigDir().resolve("vmtools");
+        Path configDir = com.venus.tools.common.path.ToolsPaths.root();
 
         // 在新线程中打开系统文件选择器（避免阻塞渲染线程导致崩溃）
         new Thread(() -> {
@@ -1384,7 +1384,7 @@ public class WaypointScreen extends Screen {
      */
     private void exportWaypoints() {
         // 使用 FabricLoader 获取绝对路径
-        Path configDir = net.fabricmc.loader.api.FabricLoader.getInstance().getConfigDir().resolve("vmtools");
+        Path configDir = com.venus.tools.common.path.ToolsPaths.root();
 
         try {
             java.nio.file.Files.createDirectories(configDir);

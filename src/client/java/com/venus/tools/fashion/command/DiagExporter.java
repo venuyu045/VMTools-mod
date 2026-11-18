@@ -1,5 +1,6 @@
 package com.venus.tools.fashion.command;
 
+import com.venus.tools.common.path.ToolsPaths;
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import com.venus.tools.ToolsClient;
@@ -116,7 +117,7 @@ public final class DiagExporter {
     /** 诊断文件目录：{@code config/vmfashion/diag/}。 */
     public static Path diagDirectory() {
         try {
-            return FabricLoader.getInstance().getConfigDir().resolve("vmfashion").resolve("diag");
+            return ToolsPaths.diag();
         } catch (Throwable t) {
             // 非 Fabric 环境（单测 / 工具）拿不到配置目录
             return null;

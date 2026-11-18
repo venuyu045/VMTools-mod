@@ -1,5 +1,6 @@
 package com.venus.tools.fashion.cosmetic;
 
+import com.venus.tools.common.path.ToolsPaths;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
@@ -70,7 +71,7 @@ public final class PackLoader {
 
     /** 时装包根目录。 */
     public static Path packsDir() {
-        return FabricLoader.getInstance().getConfigDir().resolve("vmfashion").resolve("packs");
+        return ToolsPaths.packs();
     }
 
     /**

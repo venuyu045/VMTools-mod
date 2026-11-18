@@ -107,8 +107,8 @@ public class AutoEscapeScreen extends Screen {
         ToolWindowState healthMonitor = new ToolWindowState();
     }
 
-    private static final Path STATE_PATH = FabricLoader.getInstance().getConfigDir()
-            .resolve("vmtools").resolve("tool_windows.json");
+    /** 工具窗口位置文件（走 ToolsPaths，不再硬编码旧目录名）。 */
+    private static final Path STATE_PATH = com.venus.tools.common.path.ToolsPaths.toolWindows();
     private AllToolStates toolStates;
 
     public AutoEscapeScreen() {

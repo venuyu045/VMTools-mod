@@ -185,8 +185,7 @@ public final class PingCommand {
     private static int configReload() {
         // 合订版：走统一的配置热更新（重读 config.json → 重建同步层 → 重启标点中继）
         ConfigReloader.reload();
-        java.nio.file.Path path = FabricLoader.getInstance().getConfigDir()
-                .resolve("vmfashion").resolve("config.json");
+        java.nio.file.Path path = com.venus.tools.common.path.ToolsPaths.configFile();
         ChatUtil.showLocalMessage(Component.translatable("vmfashion.ping.command.config.reloaded",
                 Component.literal(path.toString())));
         return 1;

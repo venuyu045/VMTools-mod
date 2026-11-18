@@ -1,5 +1,6 @@
 package com.venus.tools.fashion.cosmetic;
 
+import com.venus.tools.common.path.ToolsPaths;
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import com.google.gson.JsonArray;
@@ -389,7 +390,7 @@ public final class WardrobeCollection {
     /** 数据文件路径；非 Fabric 环境（单测 / 诊断工具）返回 {@code null}。 */
     public static Path file() {
         try {
-            return FabricLoader.getInstance().getConfigDir().resolve("vmfashion").resolve(FILE_NAME);
+            return ToolsPaths.wardrobe();
         } catch (Throwable t) {
             return null;
         }

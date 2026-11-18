@@ -1,5 +1,6 @@
 package com.venus.tools.fashion.cosmetic;
 
+import com.venus.tools.common.path.ToolsPaths;
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import com.google.gson.JsonElement;
@@ -85,7 +86,7 @@ public final class LoadoutStore {
     /** 数据文件路径，供测试与诊断使用。 */
     public static Path file() {
         try {
-            return FabricLoader.getInstance().getConfigDir().resolve("vmfashion").resolve(FILE_NAME);
+            return ToolsPaths.loadout();
         } catch (Throwable t) {
             // 非 Fabric 环境（单测 / 诊断工具）下拿不到 config 目录，交给调用方降级
             return null;

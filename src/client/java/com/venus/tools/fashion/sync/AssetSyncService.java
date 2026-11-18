@@ -1,5 +1,6 @@
 package com.venus.tools.fashion.sync;
 
+import com.venus.tools.common.path.ToolsPaths;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.venus.tools.ToolsClient;
@@ -1399,8 +1400,7 @@ public final class AssetSyncService {
     /** {@code config/vmfashion/trusted_keys.json}。 */
     private static Path trustedKeysFile() {
         try {
-            return FabricLoader.getInstance().getConfigDir()
-                    .resolve("vmfashion").resolve(PackSignature.TRUST_FILE_NAME);
+            return ToolsPaths.trustedKeys();
         } catch (Throwable t) {
             return null;
         }
@@ -1440,8 +1440,7 @@ public final class AssetSyncService {
     /** 包清单缓存文件：{@code config/vmfashion/cache/pack-catalog.json}。 */
     private static Path catalogCacheFile() {
         try {
-            return FabricLoader.getInstance().getConfigDir()
-                    .resolve("vmfashion").resolve("cache").resolve("pack-catalog.json");
+            return ToolsPaths.packCatalogCache();
         } catch (Throwable t) {
             return null;
         }

@@ -1,106 +1,78 @@
 package com.venus.tools.fashion.gui;
 
-import com.venus.tools.common.config.UiStyle;
-import com.venus.tools.common.config.ToolsConfig;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 
 /**
- * Minecraft <b>原版容器界面</b>的绘制原语（面板 / 物品格 / 凸起凹陷）。
+ * 时装界面的绘制原语 —— <b>薄封装</b>，全部委托到 {@link com.venus.tools.common.gui.VanillaStyle}。
  *
- * <p>为什么单独抽一个类：衣柜（{@link WardrobeScreen}）和确认框（{@link ConfirmScreen}）
- * 都要画同样的面板和按钮，各写一份必然会漂移 —— 改了一处忘了另一处，界面就会
- * "一块像原版、一块不像"。抽出来之后配色和画法只有一处定义。
+ * <p>为什么保留这个类而不是让时装代码直接 import common 版本：
+ * 时装界面（衣柜 1842 行、设置 473 行、标点设置等）在<b>同包内</b>直接写
+ * {@code VanillaStyle.panel(...)}，没有 import。删掉本类要改上百处调用点。
  *
- * <p>所有画法都是从客户端 jar 的
- * {@code assets/minecraft/textures/gui/container/inventory.png} 里<b>逐像素量出来</b>的，
- * 不是"看着像"：
- * <ul>
- *   <li>面板：{@code #C6C6C6} 底 + 1px 纯黑外框 + 左/上 2px 纯白高光 + 右/下 2px
- *       {@code #555555} 阴影，四角各留 1px 空 → 原版那种"像素圆角"；</li>
- *   <li>物品格：1px {@code #373737} 边框 + {@code #8B8B8B} 内底 + 右/底内侧各 1px 纯白，
- *       那两道白边是"凹进去"的来源；</li>
- *   <li>凸起 / 凹陷：原版 GUI 从不靠颜色表示状态，只靠"光从左上打来"——
- *       凸起是左上白右下暗，凹陷反过来。</li>
- * </ul>
+ * <p>为什么是"委托"而不是复制一份实现：复制会让配色与画法在两处漂移 ——
+ * 改了一处忘了另一处，界面就会"一块像原版、一块不像"。委托保证只有一处真实实现。
+ *
+ * <p>色板常量同样委托（{@code static final int} 无法委托，只能重新声明为同一数值；
+ * 但它们指向 common 版本，改 common 即可）。
  */
 final class VanillaStyle {
 
     private VanillaStyle() {
     }
 
-    /** 给颜色乘一个透明度系数（打开动画淡入用）。 */
+    // ---- 色板常量：与 common 版本保持同一数值 ----
+    static final int PANEL_COLOR = com.venus.tools.common.gui.VanillaStyle.PANEL_COLOR;
+    static final int PANEL_BORDER = com.venus.tools.common.gui.VanillaStyle.PANEL_BORDER;
+    static final int PANEL_HIGHLIGHT = com.venus.tools.common.gui.VanillaStyle.PANEL_HIGHLIGHT;
+    static final int PANEL_SHADOW = com.venus.tools.common.gui.VanillaStyle.PANEL_SHADOW;
+    static final int SLOT_COLOR = com.venus.tools.common.gui.VanillaStyle.SLOT_COLOR;
+    static final int SLOT_BORDER = com.venus.tools.common.gui.VanillaStyle.SLOT_BORDER;
+    static final int TEXT_COLOR = com.venus.tools.common.gui.VanillaStyle.TEXT_COLOR;
+    static final int MUTED_COLOR = com.venus.tools.common.gui.VanillaStyle.MUTED_COLOR;
+    static final int HOVER_COLOR = com.venus.tools.common.gui.VanillaStyle.HOVER_COLOR;
+    static final int ACCENT_COLOR = com.venus.tools.common.gui.VanillaStyle.ACCENT_COLOR;
+    static final int SUCCESS_COLOR = com.venus.tools.common.gui.VanillaStyle.SUCCESS_COLOR;
+    static final int DANGER_COLOR = com.venus.tools.common.gui.VanillaStyle.DANGER_COLOR;
+    static final int OVERLAY_COLOR = com.venus.tools.common.gui.VanillaStyle.OVERLAY_COLOR;
+    static final int BADGE_BG_COLOR = com.venus.tools.common.gui.VanillaStyle.BADGE_BG_COLOR;
+
+    // ---- 绘制方法：全部委托 ----
+
     static int withAlpha(int color, float factor) {
-        if (factor >= 1.0f) {
-            return color;
-        }
-        if (factor <= 0.0f) {
-            return color & 0x00FFFFFF;
-        }
-        int alpha = (int) (((color >>> 24) & 0xFF) * factor) & 0xFF;
-        return (alpha << 24) | (color & 0x00FFFFFF);
+        return com.venus.tools.common.gui.VanillaStyle.withAlpha(color, factor);
     }
 
-    /** 原版容器面板。 */
+    static void panel(GuiGraphicsExtractor context, int x, int y, int w, int h) {
+        com.venus.tools.common.gui.VanillaStyle.panel(context, x, y, w, h);
+    }
+
     static void panel(GuiGraphicsExtractor context, int x, int y, int w, int h, float alpha) {
-        if (w <= 4 || h <= 4) {
-            return;
-        }
-        context.fill(x, y, x + w, y + h, withAlpha(UiStyle.PANEL_COLOR, alpha));
-        // 左/上白高光（2px）
-        context.fill(x + 1, y + 1, x + w - 1, y + 3, withAlpha(UiStyle.PANEL_HIGHLIGHT, alpha));
-        context.fill(x + 1, y + 1, x + 3, y + h - 1, withAlpha(UiStyle.PANEL_HIGHLIGHT, alpha));
-        // 右/下深灰阴影（2px）
-        context.fill(x + 1, y + h - 3, x + w - 1, y + h - 1, withAlpha(UiStyle.PANEL_SHADOW, alpha));
-        context.fill(x + w - 3, y + 1, x + w - 1, y + h - 1, withAlpha(UiStyle.PANEL_SHADOW, alpha));
-        // 1px 黑外框，跳过四角
-        int border = withAlpha(UiStyle.PANEL_BORDER, alpha);
-        context.fill(x + 1, y, x + w - 1, y + 1, border);
-        context.fill(x + 1, y + h - 1, x + w - 1, y + h, border);
-        context.fill(x, y + 1, x + 1, y + h - 1, border);
-        context.fill(x + w - 1, y + 1, x + w, y + h - 1, border);
+        com.venus.tools.common.gui.VanillaStyle.panel(context, x, y, w, h, alpha);
     }
 
-    /** 原版物品格（凹槽）。 */
+    static void slot(GuiGraphicsExtractor context, int x, int y, int w, int h) {
+        com.venus.tools.common.gui.VanillaStyle.slot(context, x, y, w, h);
+    }
+
     static void slot(GuiGraphicsExtractor context, int x, int y, int w, int h, float alpha) {
-        if (w <= 2 || h <= 2) {
-            return;
-        }
-        context.fill(x, y, x + w, y + h, withAlpha(UiStyle.SLOT_BORDER, alpha));
-        context.fill(x + 1, y + 1, x + w - 1, y + h - 1, withAlpha(UiStyle.SLOT_COLOR, alpha));
-        int highlight = withAlpha(UiStyle.PANEL_HIGHLIGHT, alpha);
-        context.fill(x + w - 2, y + 1, x + w - 1, y + h - 1, highlight);
-        context.fill(x + 1, y + h - 2, x + w - 1, y + h - 1, highlight);
+        com.venus.tools.common.gui.VanillaStyle.slot(context, x, y, w, h, alpha);
     }
 
-    /**
-     * 原版凸起 / 凹陷块。
-     *
-     * @param sunken {@code true} 画成凹进去的（选中态）
-     */
+    static void bevel(GuiGraphicsExtractor context, int x, int y, int w, int h,
+                      int fillColor, boolean sunken) {
+        com.venus.tools.common.gui.VanillaStyle.bevel(context, x, y, w, h, fillColor, sunken);
+    }
+
     static void bevel(GuiGraphicsExtractor context, int x, int y, int w, int h,
                       int fillColor, boolean sunken, float alpha) {
-        if (w <= 1 || h <= 1) {
-            return;
-        }
-        context.fill(x, y, x + w, y + h, withAlpha(fillColor, alpha));
-        int light = withAlpha(UiStyle.PANEL_HIGHLIGHT, alpha);
-        int dark = withAlpha(UiStyle.PANEL_SHADOW, alpha);
-        if (sunken) {
-            context.fill(x, y, x + w, y + 1, dark);
-            context.fill(x, y, x + 1, y + h, dark);
-            context.fill(x, y + h - 1, x + w, y + h, light);
-            context.fill(x + w - 1, y, x + w, y + h, light);
-        } else {
-            context.fill(x, y, x + w, y + 1, light);
-            context.fill(x, y, x + 1, y + h, light);
-            context.fill(x, y + h - 1, x + w, y + h, dark);
-            context.fill(x + w - 1, y, x + w, y + h, dark);
-        }
+        com.venus.tools.common.gui.VanillaStyle.bevel(context, x, y, w, h, fillColor, sunken, alpha);
     }
 
-    /** 原版"凸起分隔线"：1px 深灰 + 1px 白。 */
+    static void separator(GuiGraphicsExtractor context, int x0, int x1, int y) {
+        com.venus.tools.common.gui.VanillaStyle.separator(context, x0, x1, y);
+    }
+
     static void separator(GuiGraphicsExtractor context, int x0, int x1, int y, float alpha) {
-        context.fill(x0, y, x1, y + 1, withAlpha(UiStyle.PANEL_SHADOW, alpha));
-        context.fill(x0, y + 1, x1, y + 2, withAlpha(UiStyle.PANEL_HIGHLIGHT, alpha));
+        com.venus.tools.common.gui.VanillaStyle.separator(context, x0, x1, y, alpha);
     }
 }

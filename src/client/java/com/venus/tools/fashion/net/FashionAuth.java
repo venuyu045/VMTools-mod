@@ -1,5 +1,6 @@
 package com.venus.tools.fashion.net;
 
+import com.venus.tools.common.path.ToolsPaths;
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import com.google.gson.JsonObject;
@@ -55,8 +56,7 @@ public final class FashionAuth {
 
     private static final String MOJANG_SESSION_SERVER = "https://sessionserver.mojang.com";
 
-    private static final Path SESSION_FILE = FabricLoader.getInstance()
-            .getConfigDir().resolve("vmfashion").resolve("session.json");
+    private static final Path SESSION_FILE = ToolsPaths.session();
 
     private final FashionApi api;
     private final HttpClient http = HttpClient.newBuilder()
