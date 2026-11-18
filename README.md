@@ -1,10 +1,34 @@
-# Venus Mc Tools (VMTools)
+# Venus Mc Tools (VMTools) 5.0
 
-> 仓库：`VMTools-mod`（按 VMFashion 的命名规范，模组仓库统一带 `-mod` 后缀）
+> 仓库：`VMTools-mod` ｜ 当前版本 **5.0.0** ｜ 支持 **Minecraft 26.3**
 
-轻量实用的 Minecraft Fabric 客户端模组，核心功能：路径点管理与快速传送、传送移动检测绕过、逃逸小工具。
+Minecraft Fabric 客户端模组的**一体化工具箱**：路径点管理与快速传送、传送移动检测绕过、
+逃逸小工具、3D 时装（GeckoLib）、云端衣柜同步、标点轮盘。
 
-> 支持 Minecraft 1.21.11、1.21.6、26.1、26.2、26.3 五版本
+## ⚠️ 5.0 是一次三合一重构（升级必读）
+
+5.0 把原来三个独立模组合并成了一个：
+
+| 原模组 | 原版本 | 现在 |
+|---|---|---|
+| **VMTools**（路径点 / 传送 / 逃逸） | 4.1.0 | 并入本模组，功能不变 |
+| **VMFashion**（3D 时装 / 衣柜 / 云端同步） | 2.0.1 | 并入本模组 |
+| **VMPing**（标点轮盘） | 0.1.0 | 早已被 VMFashion 2.0 内置，现随之一并 |
+
+### 升级步骤
+
+1. **删除旧 jar**：`mods/` 下的 `vmfashion-*.jar` 与 `vmping-*.jar` 必须删掉。
+   留着会与 5.0 同时注册按键与 HUD，导致启动崩溃或按键失效。
+   （5.0 启动时若检测到它们会在聊天栏提示）
+2. **安装 GeckoLib**：5.0 起是**必需依赖**（时装 3D 渲染引擎），
+   从 [Modrinth](https://modrinth.com/mod/geckolib) 下载 5.5.7+。
+3. **首次启动自动迁移数据**：旧的 `config/vmtools.json`、`config/vmtools/`、
+   `config/vmfashion/` 会被搬到 `config/toolsmod/`。
+   **旧文件不会被删除**（保留作回退），迁移结果会在进世界时提示。
+
+> **只做 26.3**：5.0 不再提供 1.21.11 / 26.1 / 26.2 版本。时装用的 GeckoLib 5.x 与
+> 标点用的 `HudElementRegistry` / `GuiGraphicsExtractor` 都是 26.x API，回移植等于重写。
+> 旧版本分支保持冻结，仍可继续使用 4.x。
 
 ## 功能特性
 
@@ -39,33 +63,53 @@
 - **末影箱** `/ec`、**发光** `/cglow`、**Back** `/back`
 - 底部「逃逸」按钮进入逃逸小工具
 
+### 3D 时装（5.0 新增，原 VMFashion）
+- **K 键打开衣柜**，穿 Blockbench / Bedrock 几何模型的时装（披风、翅膀、帽子、背饰、宠物）
+- **GeckoLib 5 渲染**：骨骼动画、emissive 发光层、逐面遮罩
+- **云端同步**：登录一次后穿戴状态跨设备同步；网站衣柜收藏可作为筛选来源
+- **时装包**：内置官方包（深渊龙翼），也支持从服务端下发或本地安装
+
+### 标点轮盘（5.0 新增，原 VMPing / VMFashion 2.0 内置版）
+- **按住鼠标中键**弹出 5 扇区轮盘（注意 / 危险 / 物品 / 集合 / 求助），松开标点
+- **同服玩家实时可见**（HTTP 中继，典型延迟 100–250ms），**服务器零安装**
+- **世界标记渲染**：类型图标 + 距离 + 标点者名字；屏幕外时画边缘方向箭头
+- **降级可用**：中继不可用 / 单机 / 局域网 / 离线账号 → 自动退化为本地标点
+- **认证复用**：与时装共用同一套 MC 账号会话，只需登录一次
+
 ## 安装
 
-1. 安装 [Fabric Loader](https://fabricmc.net/)
-2. 下载 [Fabric API](https://modrinth.com/mod/fabric-api) 放入 `mods`
-3. 下载对应版本的 VMTools JAR 放入 `mods`
-4. 启动游戏
+1. 安装 [Fabric Loader](https://fabricmc.net/) 0.20.1+
+2. 下载 [Fabric API](https://modrinth.com/mod/fabric-api) 0.165.0+ 放入 `mods`
+3. 下载 [GeckoLib](https://modrinth.com/mod/geckolib) **5.5.7+** 放入 `mods`（5.0 起必需）
+4. 下载 `vmtools-mc26.3-5.0.0.jar` 放入 `mods`
+5. 启动游戏
 
-### 版本选择
+### 环境要求
 
-| MC 版本 | 文件 | Java | Fabric Loader | Fabric API |
-|---------|------|------|--------------|------------|
-| 1.21.11 | `vmtools-mc1.21.11-4.0.2.jar` | 21+ | 0.16.14+ | 0.141.4+ |
-| 1.21.6 | `vmtools-mc1.21.6-4.0.2.jar` | 21+ | 0.16.14+ | 0.126.1+ |
-| 26.1 | `vmtools-mc26.1-4.0.2.jar` | 25+ | 0.19.2+ | 0.145.1+ |
-| 26.2 | `vmtools-mc26.2-4.0.2.jar` | 25+ | 0.19.3+ | 0.153.0+ |
-| 26.3 | `vmtools-mc26.3-4.1.0.jar` | 25+ | 0.20.1+ | 0.165.0+ |
+| 项目 | 要求 |
+|---|---|
+| Minecraft | **26.3**（仅此版本） |
+| Java | 25+ |
+| Fabric Loader | 0.19.5+ |
+| Fabric API | 0.165.0+ |
+| **GeckoLib** | **5.5.7+（必需）** |
+| Mod Menu | 21.0.0+（可选，装了才有「配置」按钮） |
 
-> 4.1.0 起界面改为**原版容器风格**，并附带无头 UI 预览器（见「开发」章节）。
-> 4.1.0 目前只出 26.3 版本；其余四个版本仍为 4.0.2，功能不受影响。
+> 界面自 4.1.0 起为**原版容器风格**，并附带无头 UI 预览器（见「开发」章节）。
 
 ## 快捷键
 
-| 按键 | 功能 |
-|------|------|
-| `M` | 打开路径点管理界面 |
+| 按键 | 功能 | 翻译键（**请勿改**） |
+|---|---|---|
+| `M` | 打开路径点管理界面 | `key.vmtools.waypoints` |
+| `K` | 打开时装衣柜 | `key.vmfashion.open_wardrobe` |
+| 鼠标中键 | 按住打开标点轮盘 | `key.vmfashion.ping` |
 
-可在游戏设置 → 控制 → VMTools 中修改。
+可在游戏设置 → 控制 → **Venus Mc Tools** 中修改。
+
+> 三个键同属一个分类 `vmtools:main`。翻译键保留合并前的原名（`key.vmtools.*` /
+> `key.vmfashion.*` 混用）是刻意的 —— Minecraft 把键位存成 `options.txt` 里的
+> `key_<翻译键>:<键码>`，改键名会让玩家的自定义键位全部失效。
 
 ## 使用方法
 
@@ -91,16 +135,39 @@
 
 ## 数据文件
 
+5.0 起所有数据统一在 `config/toolsmod/` 下：
+
 ```
-.minecraft/config/vmtools/
-├── waypoints.json
-├── waypoints.backup.json
-├── ui_state.json
-├── auto_escape.json
-├── health_monitor.json
-├── tool_windows.json
-└── vmtools-export-*.json
+.minecraft/config/toolsmod/
+├── config.json              # 主配置（4 区块：common / waypoint / fashion / ping）
+├── waypoints.json           # 路径点
+├── waypoints.backup.json    # 路径点自动备份
+├── ui_state.json            # 窗口位置 / 展开状态 / 渲染顺序
+├── auto_escape.json         # 自动逃逸配置（独立文件）
+├── health_monitor.json      # 血量监控配置（独立文件）
+├── tool_windows.json        # 工具窗口位置
+├── session.json             # 认证会话（权限 600）
+├── loadout.json             # 当前穿戴
+├── wardrobe.json            # 网站衣柜收藏缓存
+├── trusted_keys.json        # 时装包签名公钥
+├── packs/                   # 时装包
+│   ├── official/            # 内置官方包
+│   └── server/              # 服务端下发（可重新下载）
+├── cache/                   # 下载缓存
+├── exports/                 # 路径点导出
+├── backups/                 # 文件备份
+├── diag/                    # 诊断导出
+└── legacy-backup/           # 迁移时的旧数据备份
 ```
+
+### 旧目录（迁移源，5.0 不会删除）
+
+| 旧路径 | 状态 |
+|---|---|
+| `config/vmtools.json` | 首次启动自动迁移，**原文件保留** |
+| `config/vmtools/` | 首次启动自动迁移，**原目录保留** |
+| `config/vmfashion/` | 首次启动自动迁移，**原目录保留** |
+| `config/vmping/` | 不迁移（配置已被 vmfashion 的 ping 子对象覆盖） |
 
 ## 技术信息
 
