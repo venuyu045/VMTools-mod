@@ -50,6 +50,17 @@ public final class FashionCommand {
         ClientCommandRegistrationCallback.EVENT.register(FashionCommand::build);
     }
 
+    /**
+     * 注册命令树。
+     *
+     * <p><b>两个根命令指向同一棵子树</b>：
+     * <ul>
+     *   <li>{@code /vmtools fashion ...} —— 5.0 的统一入口；</li>
+     *   <li>{@code /vmfashion ...} —— 兼容别名。老玩家和网上教程里写的都是它，
+     *       合并后如果直接消失，所有教程失效、玩家以为功能没了。</li>
+     * </ul>
+     * 两者行为完全一致（同一个 dispatcher 子树，只是多挂了一个入口）。
+     */
     private static void build(CommandDispatcher<FabricClientCommandSource> dispatcher,
                               CommandBuildContext registryAccess) {
         var root = ClientCommands.literal("vmfashion")
@@ -87,6 +98,19 @@ public final class FashionCommand {
         // 合订版标点：/vmfashion ping ...（子命令由 ping 子系统自己挂，避免命令表两处维护）
         PingCommand.attach(root);
         dispatcher.register(root);
+
+        // 统一入口别名：/vmtools fashion <同样的子树>
+        // redirect 需要 CommandNode 而不是 builder，所以先取已注册的节点
+        try {
+            var fashionNode = dispatcher.getRoot().getChild("vmfashion");
+            if (fashionNode != null) {
+                dispatcher.register(ClientCommands.literal("vmtools")
+                        .then(ClientCommands.literal("fashion").redirect(fashionNode)));
+            }
+        } catch (Throwable t) {
+            // 别名注册失败不影响主命令
+            ToolsClient.LOGGER.warn("注册 /vmtools fashion 别名失败: {}", t.toString());
+        }
     }
 
     private static int reload() {

@@ -2,13 +2,31 @@ package com.venus.tools;
 
 import com.venus.tools.common.config.ToolsConfig;
 import com.venus.tools.common.keybind.ToolsKeyMappings;
+import com.venus.tools.common.util.ChatUtil;
 import com.venus.tools.escape.AutoEscapeManager;
 import com.venus.tools.escape.HealthMonitorManager;
+import com.venus.tools.fashion.command.FashionCommand;
+import com.venus.tools.fashion.config.ConfigReloader;
+import com.venus.tools.fashion.cosmetic.LoadoutStore;
+import com.venus.tools.fashion.cosmetic.LocalLoadout;
+import com.venus.tools.fashion.cosmetic.PackLoader;
+import com.venus.tools.fashion.cosmetic.WardrobeCollection;
+import com.venus.tools.fashion.gui.WardrobeScreen;
+import com.venus.tools.fashion.ping.PingService;
+import com.venus.tools.fashion.ping.gui.PingWheelScreen;
+import com.venus.tools.fashion.render.CosmeticAssets;
+import com.venus.tools.fashion.resource.ClientResourceReloader;
+import com.venus.tools.fashion.resource.DefaultPackInstaller;
+import com.venus.tools.fashion.sync.AssetSyncService;
+import com.venus.tools.fashion.sync.SyncService;
 import com.venus.tools.waypoint.WaypointManager;
 import com.venus.tools.waypoint.freeze.FreezeManager;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.api.EnvType;
 import net.fabricmc.api.Environment;
+import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents;
+import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
+import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.Minecraft;
 import net.minecraft.network.chat.Component;
@@ -22,12 +40,29 @@ import org.slf4j.LoggerFactory;
  * 原 VMFashion（GeckoLib 时装渲染 + 云端同步 + 衣柜）与原 VMPing（标点轮盘，
  * 实际来自 VMFashion 2.0 的内置版）合并为单一模组。
  *
- * <p><b>当前状态</b>：P4 阶段的过渡入口 —— 已接入路径点与逃逸子系统。
- * 时装（P5）与标点（P6）尚未接入；P7 会把本类重写为完整生命周期入口
- * （初始化 12 步 / 关闭 12 步）。
- *
  * <p>纯客户端模组（{@code environment: "client"}）：不注册任何服务端 entrypoint，
  * 也不向服务器发自定义载荷 —— 标点全部走 HTTP 中继，服务器装不装 mod 都能用。
+ *
+ * <h2>初始化顺序（12 步，顺序不可随意调整）</h2>
+ * <ol>
+ *   <li>读版本号；</li>
+ *   <li><b>数据迁移必须最先</b>（早于任何 {@code load()}，否则 {@code load()} 会创建目录，
+ *       让"目标存在则跳过"的幂等判断失效 —— 详见 {@code common.migrate.DataMigration}）；</li>
+ *   <li>加载配置；</li>
+ *   <li>注册快捷键；</li>
+ *   <li>路径点（依赖配置）；</li>
+ *   <li>冻结（依赖配置）；</li>
+ *   <li>自动逃逸 + 血量监控（各自独立文件，构造函数读盘）；</li>
+ *   <li>释放内置时装包 → 扫描时装包 → 读本地穿戴 → 读衣柜缓存；</li>
+ *   <li>同步层 + 资产下发（配置了后端才真正启用）；</li>
+ *   <li>标点（复用同步层的认证会话，必须在上一步之后）；</li>
+ *   <li>注册命令 + 资源重载 + 快捷键动作；</li>
+ *   <li>注册生命周期事件（进服 / 退服 / 每 tick / 退出）。</li>
+ * </ol>
+ *
+ * <h2>关闭顺序（见 {@link #saveAll()}）</h2>
+ * 先停会继续发请求 / 写盘的后台层 → 落盘 → 关 debounce 线程 → 释放 GL 资源。
+ * 顺序反了会出现"退游戏时还在写半个包"或"GL 资源已释放但渲染线程还在用"。
  */
 @Environment(EnvType.CLIENT)
 public class ToolsClient implements ClientModInitializer {
@@ -70,6 +105,8 @@ public class ToolsClient implements ClientModInitializer {
         return cachedVersion;
     }
 
+    // ==================== 配置 ====================
+
     /**
      * 主配置实例。
      *
@@ -86,15 +123,17 @@ public class ToolsClient implements ClientModInitializer {
     }
 
     /**
-     * 配置热更新时整体替换（{@code /vmtools config reload}）。
+     * 配置热更新时整体替换（{@code /vmtools fashion config reload}）。
      *
-     * <p>调用方负责在替换后通知各子系统重载（见 {@code fashion/config/ConfigReloader}）。
+     * <p>调用方负责在替换后通知各子系统重载 —— 见 {@link ConfigReloader#reload()}。
      */
     public void replaceConfig(ToolsConfig newConfig) {
         if (newConfig != null) {
             this.config = newConfig;
         }
     }
+
+    // ==================== 子系统访问器 ====================
 
     /** 路径点管理器。 */
     public WaypointManager getWaypointManager() {
@@ -111,6 +150,8 @@ public class ToolsClient implements ClientModInitializer {
         return healthMonitorManager;
     }
 
+    // ==================== 初始化 ====================
+
     @Override
     public void onInitializeClient() {
         instance = this;
@@ -120,39 +161,151 @@ public class ToolsClient implements ClientModInitializer {
 
         LOGGER.info("[{}] 正在初始化（v{}）...", MOD_NAME, cachedVersion);
 
-        // ---- 1. 配置（缺失字段自动用默认值，兼容旧 config.json）----
+        // ---- 步骤 2：数据迁移（必须最先，早于任何 load()）----
+        // P8 会接上 DataMigration；当前阶段先留空占位，保证顺序语义正确
+        migrateLegacyDataIfNeeded();
+
+        // ---- 步骤 3：配置 ----
         config = ToolsConfig.load();
 
-        // ---- 2. 快捷键：一个 Category（vmtools:main）下挂 3 个键 ----
+        // ---- 步骤 4：快捷键 ----
         ToolsKeyMappings.register();
 
-        // ---- 3. 路径点 ----
+        // ---- 步骤 5~7：路径点 / 冻结 / 逃逸 ----
+        initWaypointAndEscape();
+
+        // ---- 步骤 8~10：时装与标点 ----
+        initFashionAndPing();
+
+        // ---- 步骤 11：命令 / 资源重载 / 快捷键动作 ----
+        FashionCommand.register();
+        ClientResourceReloader.register();
+        registerKeyActions();
+
+        // ---- 步骤 12：生命周期事件 ----
+        registerLifecycleEvents();
+
+        LOGGER.info("[{}] 初始化完成：快捷键 {} / {} / {}",
+                MOD_NAME,
+                ToolsKeyMappings.waypointKeyName(),
+                ToolsKeyMappings.wardrobeKeyName(),
+                ToolsKeyMappings.pingKeyName());
+    }
+
+    /** 步骤 2：旧数据目录迁移（P8 接入真实实现）。 */
+    private void migrateLegacyDataIfNeeded() {
+        try {
+            // P8 会替换成 DataMigration.run() 的调用。
+            // 现在什么都不做 —— 但位置必须留在这里，因为它必须早于 ToolsConfig.load()。
+            LOGGER.debug("数据迁移检查（P8 接入）");
+        } catch (Throwable t) {
+            // 迁移失败绝不能阻断启动：旧数据仍在原处，玩家手动处理即可
+            LOGGER.error("数据迁移失败（已忽略，继续启动）", t);
+        }
+    }
+
+    /** 步骤 5~7：路径点、冻结、自动逃逸、血量监控。 */
+    private void initWaypointAndEscape() {
         waypointManager = new WaypointManager();
+        FreezeManager.getInstance().register();
+        autoEscapeManager = AutoEscapeManager.getInstance();
+        autoEscapeManager.register();
+        healthMonitorManager = HealthMonitorManager.getInstance();
+        healthMonitorManager.register();
+    }
+
+    /** 步骤 8~10：时装（包加载 / 穿戴 / 同步）与标点。 */
+    private void initFashionAndPing() {
+        // 释放 jar 里的内置时装包到 config/toolsmod/packs/，并清掉旧版释放的示例包
+        DefaultPackInstaller.installIfMissing();
+
+        // 加载时装包
+        PackLoader.LoadResult loadResult = PackLoader.reload();
+        LOGGER.info("已加载 {} 个时装包，共 {} 件时装",
+                loadResult.packs().size(), loadResult.cosmeticCount());
+        for (String warning : loadResult.warnings()) {
+            LOGGER.warn("时装包: {}", warning);
+        }
+
+        // 本地穿戴持久化：先读磁盘（重启不丢），随后进服时若云端有数据会覆盖它
+        LoadoutStore.loadInto(LocalLoadout.getInstance());
+
+        // 网站衣柜收藏的磁盘缓存：先读出来，界面第一次打开就能按收藏过滤
+        WardrobeCollection.getInstance().loadFromDisk();
+
+        // 同步层：配置了后端地址才启用；否则保持纯本地
+        CosmeticAssets.invalidate();
+        SyncService.getInstance().initialize(config);
+        AssetSyncService.getInstance().initialize(config);
+
+        // 标点：注册 HUD，认证复用上面的 SyncService 会话
+        PingService.getInstance().initialize(config);
+    }
+
+    /** 步骤 11：把三个快捷键接到对应界面。 */
+    private void registerKeyActions() {
         ToolsKeyMappings.setWaypointAction(() -> {
             Minecraft minecraft = Minecraft.getInstance();
             if (minecraft != null && minecraft.gui.screen() == null) {
                 minecraft.gui.setScreen(new com.venus.tools.waypoint.gui.WaypointScreen());
             }
         });
-
-        // ---- 4. 冻结（传送时拦截移动包）----
-        FreezeManager.getInstance().register();
-
-        // ---- 5. 自动逃逸与血量监控 ----
-        autoEscapeManager = AutoEscapeManager.getInstance();
-        autoEscapeManager.register();
-        healthMonitorManager = HealthMonitorManager.getInstance();
-        healthMonitorManager.register();
-
-        // ---- 6. 旧 mod 残留检测 ----
-        warnIfLegacyModsPresent();
-
-        LOGGER.info("[{}] 初始化完成（P4 阶段）：快捷键 {} / {} / {}",
-                MOD_NAME,
-                ToolsKeyMappings.waypointKeyName(),
-                ToolsKeyMappings.wardrobeKeyName(),
-                ToolsKeyMappings.pingKeyName());
+        ToolsKeyMappings.setWardrobeAction(() -> {
+            Minecraft minecraft = Minecraft.getInstance();
+            if (minecraft != null && minecraft.gui.screen() == null) {
+                WardrobeScreen.open();
+            }
+        });
+        ToolsKeyMappings.setPingAction(() -> {
+            Minecraft minecraft = Minecraft.getInstance();
+            if (minecraft != null && minecraft.gui.screen() == null && minecraft.player != null
+                    && config != null && config.getPing().isEnabled()) {
+                PingWheelScreen.openFromKey();
+            }
+        });
     }
+
+    /** 步骤 12：进服 / 退服 / 每 tick / 退出。 */
+    private void registerLifecycleEvents() {
+        // 进服：同步层认证 + 标点中继启动
+        ClientPlayConnectionEvents.JOIN.register((handler, sender, client) -> {
+            runQuietly("进服同步", () -> SyncService.getInstance().onJoin());
+            runQuietly("进服资产下发", () -> AssetSyncService.getInstance().onJoin());
+            runQuietly("进服标点", () -> PingService.getInstance().onJoin());
+        });
+
+        // 退服：清缓存 + 重置逃逸触发状态
+        ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> {
+            runQuietly("退服同步", () -> SyncService.getInstance().onDisconnect());
+            runQuietly("退服资产下发", () -> AssetSyncService.getInstance().onDisconnect());
+            runQuietly("退服标点", () -> PingService.getInstance().onDisconnect());
+            // triggered 为 true 时不会再次触发，不重置会让切服后逃逸功能一直失效
+            runQuietly("重置逃逸状态", () -> {
+                if (autoEscapeManager != null) {
+                    autoEscapeManager.resetTriggerState();
+                }
+                if (healthMonitorManager != null) {
+                    healthMonitorManager.resetTriggerState();
+                }
+            });
+        });
+
+        // 每 tick：各子系统的周期任务
+        ClientTickEvents.END_CLIENT_TICK.register(client -> {
+            runQuietly("同步 tick", () -> SyncService.getInstance().tick());
+            runQuietly("资产下发 tick", () -> AssetSyncService.getInstance().tick());
+            runQuietly("标点 tick", () -> PingService.getInstance().tick());
+            // 旧 mod 残留检测放在 tick 里：进世界后玩家才看得到聊天栏提示
+            if (!legacyWarningSent && client.player != null) {
+                warnIfLegacyModsPresent();
+            }
+        });
+
+        // 退出游戏：保存所有数据
+        ClientLifecycleEvents.CLIENT_STOPPING.register(client -> saveAll());
+    }
+
+    // ==================== 旧 mod 残留检测 ====================
 
     /**
      * 检测旧版 mod 是否还装在同一实例里。
@@ -165,7 +318,7 @@ public class ToolsClient implements ClientModInitializer {
      *   <li>HUD 元素画两遍（两个 mod 各注册一个 {@code pings} 元素）；</li>
      *   <li>mixin 注入两次。</li>
      * </ul>
-     * 这些对普通玩家完全不可读。所以启动时主动检测并在聊天栏给红字提示。
+     * 这些对普通玩家完全不可读。所以启动后主动检测并在聊天栏给红字提示。
      *
      * <p>不用 {@code fabric.mod.json} 的 {@code breaks} 字段：那会让 Fabric Loader
      * 直接拒绝启动，比"提示后继续"更糟（玩家可能只是想先看看新版）。
@@ -174,69 +327,89 @@ public class ToolsClient implements ClientModInitializer {
         if (legacyWarningSent) {
             return;
         }
-        boolean fashion = FabricLoader.getInstance().isModLoaded("vmfashion");
-        boolean ping = FabricLoader.getInstance().isModLoaded("vmping");
+        boolean fashion = isModLoadedQuietly("vmfashion");
+        boolean ping = isModLoadedQuietly("vmping");
         if (!fashion && !ping) {
             return;
         }
         legacyWarningSent = true;
-        String names = (fashion ? "VMFashion " : "") + (ping ? "VMPing" : "");
+        StringBuilder names = new StringBuilder();
+        if (fashion) {
+            names.append("VMFashion");
+        }
+        if (ping) {
+            if (names.length() > 0) {
+                names.append(" / ");
+            }
+            names.append("VMPing");
+        }
+        String nameText = names.toString();
         LOGGER.warn("检测到旧版模组仍在运行：{}。它们的功能已并入 VMTools 5.0，"
-                + "请删除 mods/ 目录下的旧 jar，否则会出现按键重复注册。", names.trim());
-        // 用 literal 而不是 translatable：这段是给玩家的紧急提示，
-        // 宁可中文硬编码也要保证在任何语言环境下都能看懂
-        ChatUtilHolder.showLocal(Component.literal(
-                "[VMTools] 检测到旧版 " + names.trim() + " 仍在运行。"
+                + "请删除 mods/ 目录下的旧 jar，否则会出现按键重复注册。", nameText);
+        // 用 literal 而不是 translatable：这是紧急提示，宁可中文硬编码也要保证看懂
+        runQuietly("旧 mod 警告", () -> ChatUtil.showLocalMessage(Component.literal(
+                "[VMTools] 检测到旧版 " + nameText + " 仍在运行。"
                         + "它们的功能已并入 VMTools 5.0，请删除 mods/ 目录下的旧 jar，"
-                        + "否则会出现按键重复注册。"));
+                        + "否则会出现按键重复注册。")));
     }
 
+    /** {@code isModLoaded} 包一层：FabricLoader 异常不该影响启动。 */
+    private static boolean isModLoadedQuietly(String modId) {
+        try {
+            return FabricLoader.getInstance().isModLoaded(modId);
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
+    // ==================== 关闭 ====================
+
     /**
-     * 保存所有数据（{@code CLIENT_STOPPING} 时调用）。
+     * 保存所有数据 + 释放后台资源（{@code CLIENT_STOPPING}）。
      *
-     * <p>P7 会扩成完整的 12 步关闭顺序（先停网络层 → 落盘 → 关线程 → 释放 GL）。
-     * 当前只保存已接入的子系统。
+     * <p>顺序：先停掉会继续发请求 / 写盘的后台层 → 落盘 → 关闭 debounce 线程 → 释放 GL 资源。
+     * 旧实现只保存配置与穿戴：HttpClient、4 个 worker、saver 调度线程、PingApi 的
+     * delayedExecutor、已注册的 DynamicTexture 都没有显式释放路径（虽都是 daemon，
+     * 进程退出即回收，但退出瞬间仍可能在写半个包或打 "HttpClient was not closed" 警告）。
      */
     public void saveAll() {
         LOGGER.info("[{}] 正在保存数据...", MOD_NAME);
-        saveQuietly("配置", () -> {
+
+        // 1) 先停后台网络层（它们还会继续发请求 / 写盘）
+        runQuietly("关闭标点子系统", () -> PingService.getInstance().shutdown());
+        runQuietly("关闭时装同步层", () -> SyncService.getInstance().shutdown());
+        runQuietly("关闭时装包自动下发", () -> AssetSyncService.getInstance().shutdown());
+
+        // 2) 落盘
+        runQuietly("保存配置", () -> {
             if (config != null) {
                 config.save();
             }
         });
-        saveQuietly("路径点", () -> {
+        runQuietly("保存路径点", () -> {
             if (waypointManager != null) {
                 waypointManager.save();
             }
         });
+        // 必须在 LoadoutStore.shutdown() 之前，别丢 debounce 中的变更
+        runQuietly("保存本地穿戴", LoadoutStore::saveNow);
+        runQuietly("保存衣柜收藏", () -> WardrobeCollection.getInstance().saveNow());
+
+        // 3) 关 debounce 线程
+        runQuietly("关闭穿戴 debounce", LoadoutStore::shutdown);
+
+        // 4) 释放 GL 资源（贴图）
+        runQuietly("释放时装渲染缓存", CosmeticAssets::invalidate);
+
         LOGGER.info("[{}] 数据保存完成", MOD_NAME);
     }
 
-    /** 每一步保存互相独立：某一项失败不能阻止其它项收尾。 */
-    private static void saveQuietly(String name, Runnable action) {
+    /** 退出路径上的每个动作互相独立：某一层失败不能阻止其它层收尾。 */
+    private static void runQuietly(String name, Runnable action) {
         try {
             action.run();
         } catch (Throwable t) {
-            LOGGER.error("保存{}失败（已忽略，继续其它项）", name, t);
-        }
-    }
-
-    /**
-     * 延迟取 {@code ChatUtil} 的持有类。
-     *
-     * <p>直接 import 会让本类在初始化早期就触碰 {@code ChatUtil} 的静态状态；
-     * 用一个极小的内部类把引用推迟到真正需要时（且集中一处，便于后续替换）。
-     */
-    private static final class ChatUtilHolder {
-        private ChatUtilHolder() {
-        }
-
-        static void showLocal(Component message) {
-            try {
-                com.venus.tools.common.util.ChatUtil.showLocalMessage(message);
-            } catch (Throwable t) {
-                LOGGER.warn("聊天栏提示失败: {}", t.toString());
-            }
+            LOGGER.debug("{}失败（忽略）: {}", name, t.toString());
         }
     }
 }
