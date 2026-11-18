@@ -23,7 +23,7 @@ import net.minecraft.client.gui.GuiGraphicsExtractor;
  *   <caption>两份实现的差异</caption>
  *   <tr><th></th><th>VMTools 版</th><th>VMFashion 版</th></tr>
  *   <tr><td>可见性</td><td>{@code public final class}</td><td>包私有</td></tr>
- *   <tr><td>常量</td><td>16 个 {@code public static final int}</td><td>零常量（全读 ModConfig.UI）</td></tr>
+ *   <tr><td>常量</td><td>16 个 {@code public static final int}</td><td>零常量（全读 ToolsConfig.UI）</td></tr>
  *   <tr><td>方法签名</td><td>{@code panel(ctx,x,y,w,h)}</td><td>{@code panel(ctx,x,y,w,h,alpha)}</td></tr>
  * </table>
  *

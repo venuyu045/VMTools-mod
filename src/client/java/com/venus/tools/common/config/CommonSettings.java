@@ -1,7 +1,7 @@
 package com.venus.tools.common.config;
 
 /**
- * 通用界面配置区块（合并前三份 ModConfig 里重复的 UI 缩放 / 动画 / Toast 开关）。
+ * 通用界面配置区块（合并前三份 ToolsConfig 里重复的 UI 缩放 / 动画 / Toast 开关）。
  *
  * <p>序列化在主配置 {@code config/toolsmod/config.json} 的 {@code "common"} 对象下。
  *

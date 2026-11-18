@@ -173,6 +173,23 @@ public class UIState {
         this.renderOrder = renderOrder == null ? new ArrayList<>() : renderOrder;
     }
 
+    // ==================== 旧方法名别名（VMTools 侧调用点兼容） ====================
+
+    /**
+     * {@link #getRenderOrder()} 的旧名。
+     *
+     * <p>原 VMTools 的 UIState 用 {@code groupRenderOrder} 命名，路径点界面有调用点。
+     * 保留别名避免改多处调用，同时 Gson 侧也用 {@code @SerializedName} 兼容了旧字段名。
+     */
+    public List<String> getGroupRenderOrder() {
+        return getRenderOrder();
+    }
+
+    /** {@link #setRenderOrder(List)} 的旧名。 */
+    public void setGroupRenderOrder(List<String> order) {
+        setRenderOrder(order);
+    }
+
     /** 衣柜上次选中的分类 key；{@code "all"} 表示「全部」。 */
     public String getWardrobeCategory() {
         return wardrobeCategory;

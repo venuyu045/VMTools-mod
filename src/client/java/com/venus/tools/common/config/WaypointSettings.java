@@ -5,7 +5,7 @@ package com.venus.tools.common.config;
  *
  * <p>序列化在主配置 {@code config/toolsmod/config.json} 的 {@code "waypoint"} 对象下。
  *
- * <p><b>已刻意剔除的 5 个死字段</b>（原 VMTools 的 {@code ModConfig} 里有，但全仓库零引用）：
+ * <p><b>已刻意剔除的 5 个死字段</b>（原 VMTools 的 {@code ToolsConfig} 里有，但全仓库零引用）：
  * <ul>
  *   <li>{@code confirmBeforeTeleport} —— 3.x 遗留，从未被读取；</li>
  *   <li>{@code uiScale} / {@code animationDuration} —— 3.x 遗留，且已上移到 {@link CommonSettings}；</li>

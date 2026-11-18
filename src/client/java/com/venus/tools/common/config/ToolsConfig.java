@@ -17,7 +17,7 @@ import java.nio.file.StandardCopyOption;
  *
  * <pre>{@code
  * {
- *   "common":   { ... },   // UI 缩放 / 动画 / Toast（原三份 ModConfig 的重复部分）
+ *   "common":   { ... },   // UI 缩放 / 动画 / Toast（原三份 ToolsConfig 的重复部分）
  *   "waypoint": { ... },   // 路径点与传送（原 config/vmtools.json）
  *   "fashion":  { ... },   // 时装与云端同步（原 config/vmfashion/config.json 主体）
  *   "ping":     { ... }    // 标点（原 config/vmfashion/config.json 的 ping 子对象）
@@ -210,5 +210,73 @@ public final class ToolsConfig {
 
     public void setPing(PingSettings ping) {
         this.ping = ping == null ? new PingSettings() : ping;
+    }
+
+    // ==================== 便捷委托（旧调用点兼容） ====================
+
+    /*
+     * 合并前 VMTools 的 ModConfig 是一个扁平类，GUI 里直接 config.isFreezeEnabled() 这样调用。
+     * 拆成区块后如果让所有调用点改成 config.getWaypoint().isFreezeEnabled()，
+     * 要改 20 多处且容易漏。这里加一层委托：旧调用点零改动，新代码仍推荐走区块访问器。
+     */
+
+    /** 委托到 {@link WaypointSettings#isAutoConfirmTeleport()}。 */
+    public boolean isAutoConfirmTeleport() {
+        return getWaypoint().isAutoConfirmTeleport();
+    }
+
+    /** 委托到 {@link WaypointSettings#setAutoConfirmTeleport(boolean)}。 */
+    public void setAutoConfirmTeleport(boolean value) {
+        getWaypoint().setAutoConfirmTeleport(value);
+    }
+
+    /** 委托到 {@link WaypointSettings#getConfirmCommand()}。 */
+    public String getConfirmCommand() {
+        return getWaypoint().getConfirmCommand();
+    }
+
+    /** 委托到 {@link WaypointSettings#setConfirmCommand(String)}。 */
+    public void setConfirmCommand(String value) {
+        getWaypoint().setConfirmCommand(value);
+    }
+
+    /** 委托到 {@link WaypointSettings#getConfirmDelay()}。 */
+    public int getConfirmDelay() {
+        return getWaypoint().getConfirmDelay();
+    }
+
+    /** 委托到 {@link WaypointSettings#setConfirmDelay(int)}。 */
+    public void setConfirmDelay(int value) {
+        getWaypoint().setConfirmDelay(value);
+    }
+
+    /** 委托到 {@link WaypointSettings#isFreezeEnabled()}。 */
+    public boolean isFreezeEnabled() {
+        return getWaypoint().isFreezeEnabled();
+    }
+
+    /** 委托到 {@link WaypointSettings#setFreezeEnabled(boolean)}。 */
+    public void setFreezeEnabled(boolean value) {
+        getWaypoint().setFreezeEnabled(value);
+    }
+
+    /** 委托到 {@link CommonSettings#getUiScale()}。 */
+    public float getUiScale() {
+        return getCommon().getUiScale();
+    }
+
+    /** 委托到 {@link CommonSettings#setUiScale(float)}。 */
+    public void setUiScale(float value) {
+        getCommon().setUiScale(value);
+    }
+
+    /** 委托到 {@link CommonSettings#getAnimationDuration()}。 */
+    public int getAnimationDuration() {
+        return getCommon().getAnimationDuration();
+    }
+
+    /** 委托到 {@link CommonSettings#setAnimationDuration(int)}。 */
+    public void setAnimationDuration(int value) {
+        getCommon().setAnimationDuration(value);
     }
 }

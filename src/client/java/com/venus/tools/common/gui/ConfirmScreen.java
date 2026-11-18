@@ -1,5 +1,6 @@
 package com.venus.tools.common.gui;
 
+import com.venus.tools.common.gui.VanillaStyle;
 import com.venus.tools.common.config.UiStyle;
 import com.venus.tools.common.gui.component.ToastWidget;
 import net.minecraft.client.input.MouseButtonEvent;
@@ -18,7 +19,7 @@ public class ConfirmScreen extends Screen {
     private static final int PANEL_WIDTH = 220;
     private static final int PANEL_HEIGHT = 100;
 
-    // 配色统一走 ModConfig.UI 的原版色板（与衣柜界面同一套，避免两块界面风格漂移）
+    // 配色统一走 ToolsConfig.UI 的原版色板（与衣柜界面同一套，避免两块界面风格漂移）
     private static final int HEADER_HEIGHT = 26;
 
     private final Screen parent;

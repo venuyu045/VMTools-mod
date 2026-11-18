@@ -4,7 +4,7 @@ package com.venus.tools.common.config;
  * 标点（原 VMPing 独立模组）配置 —— VMFashion 2.0 合订版新增，序列化在
  * {@code config/toolsmod/config.json} 的 {@code "ping"} 对象下。
  *
- * <p>设计原则与 {@link ModConfig} 一致：
+ * <p>设计原则与 {@link ToolsConfig} 一致：
  * <ul>
  *   <li><b>字段缺失 = 默认值</b>：老版本 config.json 没有 {@code ping} 对象，读出来就是默认配置；</li>
  *   <li><b>越界值在 {@link #sanitize()} 里拉回</b>：玩家手改 JSON 写错也不会让界面/渲染炸掉；</li>
@@ -13,8 +13,8 @@ package com.venus.tools.common.config;
  *       这样合订版只需要维护一个后端地址（认证、同步、标点共用同一套账号体系）。</li>
  * </ul>
  *
- * <p>为什么单独一个类而不是继续塞进 {@link ModConfig}：标点有 15 个配置项，
- * 平铺进 ModConfig 会让那个类再胖一圈，而且 Gson 的嵌套对象天然给配置文件分组，
+ * <p>为什么单独一个类而不是继续塞进 {@link ToolsConfig}：标点有 15 个配置项，
+ * 平铺进 ToolsConfig 会让那个类再胖一圈，而且 Gson 的嵌套对象天然给配置文件分组，
  * 玩家手改时一眼能看出哪些是标点的配置。
  */
 public final class PingSettings {
@@ -75,7 +75,7 @@ public final class PingSettings {
     /** 调试日志：把每次请求/响应摘要打进日志（排查中继问题时用）。 */
     private boolean debugLogging = false;
 
-    // ==================== 读取 / 保存（由 ModConfig 统一负责） ====================
+    // ==================== 读取 / 保存（由 ToolsConfig 统一负责） ====================
 
     /** 把越界值拉回合法区间（手改配置写错了也不至于让界面炸掉）。 */
     public void sanitize() {
@@ -96,7 +96,7 @@ public final class PingSettings {
     /**
      * 计算实际使用的标点后端地址。
      *
-     * @param fashionApiBaseUrl 时装后端地址（{@link ModConfig#getApiBaseUrl()}，可能为空）
+     * @param fashionApiBaseUrl 时装后端地址（{@link ToolsConfig#getApiBaseUrl()}，可能为空）
      * @return 标点后端 base（不含结尾斜杠）；空串表示没有可用的后端（纯本地模式）
      */
     public String resolveApiBaseUrl(String fashionApiBaseUrl) {
@@ -281,7 +281,7 @@ public final class PingSettings {
     /**
      * 界面常量 —— 轮盘与 HUD 共用，改一处即可。
      *
-     * <p>从原 VMPing 的 {@code ModConfig.UI} 平移过来；合订版不再有独立的 ping 配置类，
+     * <p>从原 VMPing 的 {@code ToolsConfig.UI} 平移过来；合订版不再有独立的 ping 配置类，
      * 但轮盘半径 / 配色这类"不是玩家配置"的常量仍然集中在这里。
      */
     public static final class UI {

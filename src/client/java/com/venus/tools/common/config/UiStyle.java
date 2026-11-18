@@ -18,7 +18,7 @@ package com.venus.tools.common.config;
  * <p>强调色沿用原版的"凸起/凹陷"语言而不是彩色描边：选中用凹陷 + 深色文字，
  * 悬停用略亮的底色。只有"已穿"（绿）和"已下架"（红）保留颜色，因为那是状态而不是装饰。
  *
- * <p><b>合并说明</b>：合并前 VMTools 与 VMFashion 各有一份同名的 {@code ModConfig.UI}，
+ * <p><b>合并说明</b>：合并前 VMTools 与 VMFashion 各有一份同名的 {@code ToolsConfig.UI}，
  * 数值高度重合但结构不同（VMFashion 版多了 {@code OVERLAY_COLOR} / {@code BADGE_BG_COLOR}）。
  * 这里取并集，保留两边的全部常量名，让两套界面代码都能零改动编译。
  */
