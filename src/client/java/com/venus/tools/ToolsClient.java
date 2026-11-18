@@ -1,6 +1,7 @@
 package com.venus.tools;
 
 import com.venus.tools.common.config.ToolsConfig;
+import com.venus.tools.common.keybind.ToolsKeyMappings;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.loader.api.FabricLoader;
 import org.slf4j.Logger;
@@ -74,6 +75,13 @@ public class ToolsClient implements ClientModInitializer {
         // 配置（缺失字段自动用默认值，兼容旧 config.json）
         config = ToolsConfig.load();
 
-        LOGGER.info("[{}] 公共层初始化完成（P3 阶段）", MOD_NAME);
+        // 快捷键：一个 Category（vmtools:main）下挂 3 个键
+        ToolsKeyMappings.register();
+
+        LOGGER.info("[{}] 公共层初始化完成（P3 阶段）：快捷键 {} / {} / {}",
+                MOD_NAME,
+                ToolsKeyMappings.waypointKeyName(),
+                ToolsKeyMappings.wardrobeKeyName(),
+                ToolsKeyMappings.pingKeyName());
     }
 }
