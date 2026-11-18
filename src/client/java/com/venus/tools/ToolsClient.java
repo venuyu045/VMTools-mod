@@ -85,6 +85,17 @@ public class ToolsClient implements ClientModInitializer {
         return current;
     }
 
+    /**
+     * 配置热更新时整体替换（{@code /vmtools config reload}）。
+     *
+     * <p>调用方负责在替换后通知各子系统重载（见 {@code fashion/config/ConfigReloader}）。
+     */
+    public void replaceConfig(ToolsConfig newConfig) {
+        if (newConfig != null) {
+            this.config = newConfig;
+        }
+    }
+
     /** 路径点管理器。 */
     public WaypointManager getWaypointManager() {
         return waypointManager;

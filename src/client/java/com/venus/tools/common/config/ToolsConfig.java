@@ -279,4 +279,136 @@ public final class ToolsConfig {
     public void setAnimationDuration(int value) {
         getCommon().setAnimationDuration(value);
     }
+
+    // ==================== 时装配置委托（旧调用点兼容） ====================
+
+    /** 委托到 {@link FashionSettings#isEnabled()}。 */
+    public boolean isEnabled() {
+        return getFashion().isEnabled();
+    }
+
+    /** 委托到 {@link FashionSettings#setEnabled(boolean)}。 */
+    public void setEnabled(boolean value) {
+        getFashion().setEnabled(value);
+    }
+
+    /** 委托到 {@link FashionSettings#isRenderOtherPlayers()}。 */
+    public boolean isRenderOtherPlayers() {
+        return getFashion().isRenderOtherPlayers();
+    }
+
+    /** 委托到 {@link FashionSettings#setRenderOtherPlayers(boolean)}。 */
+    public void setRenderOtherPlayers(boolean value) {
+        getFashion().setRenderOtherPlayers(value);
+    }
+
+    /** 委托到 {@link FashionSettings#getRenderDistance()}。 */
+    public double getRenderDistance() {
+        return getFashion().getRenderDistance();
+    }
+
+    /** 委托到 {@link FashionSettings#setRenderDistance(double)}。 */
+    public void setRenderDistance(double value) {
+        getFashion().setRenderDistance(value);
+    }
+
+    /** 委托到 {@link FashionSettings#getScale()}。 */
+    public float getScale() {
+        return getFashion().getScale();
+    }
+
+    /** 委托到 {@link FashionSettings#setScale(float)}。 */
+    public void setScale(float value) {
+        getFashion().setScale(value);
+    }
+
+    /** 委托到 {@link FashionSettings#getApiBaseUrl()}。 */
+    public String getApiBaseUrl() {
+        return getFashion().getApiBaseUrl();
+    }
+
+    /** 委托到 {@link FashionSettings#setApiBaseUrl(String)}。 */
+    public void setApiBaseUrl(String value) {
+        getFashion().setApiBaseUrl(value);
+    }
+
+    /** 委托到 {@link FashionSettings#isSyncEnabled()}。 */
+    public boolean isSyncEnabled() {
+        return getFashion().isSyncEnabled();
+    }
+
+    /** 委托到 {@link FashionSettings#setSyncEnabled(boolean)}。 */
+    public void setSyncEnabled(boolean value) {
+        getFashion().setSyncEnabled(value);
+    }
+
+    /** 委托到 {@link FashionSettings#getAuthServer()}。 */
+    public String getAuthServer() {
+        return getFashion().getAuthServer();
+    }
+
+    /** 委托到 {@link FashionSettings#setAuthServer(String)}。 */
+    public void setAuthServer(String value) {
+        getFashion().setAuthServer(value);
+    }
+
+    /** 委托到 {@link FashionSettings#getRefreshIntervalSeconds()}。 */
+    public int getRefreshIntervalSeconds() {
+        return getFashion().getRefreshIntervalSeconds();
+    }
+
+    /** 委托到 {@link FashionSettings#setRefreshIntervalSeconds(int)}。 */
+    public void setRefreshIntervalSeconds(int value) {
+        getFashion().setRefreshIntervalSeconds(value);
+    }
+
+    /** 委托到 {@link FashionSettings#isWardrobeFilterEnabled()}。 */
+    public boolean isWardrobeFilterEnabled() {
+        return getFashion().isWardrobeFilterEnabled();
+    }
+
+    /** 委托到 {@link FashionSettings#setWardrobeFilterEnabled(boolean)}。 */
+    public void setWardrobeFilterEnabled(boolean value) {
+        getFashion().setWardrobeFilterEnabled(value);
+    }
+
+    /** 委托到 {@link FashionSettings#isDownloadServerPacks()}。 */
+    public boolean isDownloadServerPacks() {
+        return getFashion().isDownloadServerPacks();
+    }
+
+    /** 委托到 {@link FashionSettings#setDownloadServerPacks(boolean)}。 */
+    public void setDownloadServerPacks(boolean value) {
+        getFashion().setDownloadServerPacks(value);
+    }
+
+    /** 委托到 {@link FashionSettings#getMaxPackCacheMb()}。 */
+    public int getMaxPackCacheMb() {
+        return getFashion().getMaxPackCacheMb();
+    }
+
+    /** 委托到 {@link FashionSettings#setMaxPackCacheMb(int)}。 */
+    public void setMaxPackCacheMb(int value) {
+        getFashion().setMaxPackCacheMb(value);
+    }
+
+    /** 委托到 {@link FashionSettings#canSync()}。 */
+    public boolean canSync() {
+        return getFashion().canSync();
+    }
+
+    /** 委托到 {@link FashionSettings#isLocalOnly()}。 */
+    public boolean isLocalOnly() {
+        return getFashion().isLocalOnly();
+    }
+
+    /** 委托到 {@link CommonSettings#isToastEnabled()}。 */
+    public boolean isToastEnabled() {
+        return getCommon().isToastEnabled();
+    }
+
+    /** 委托到 {@link CommonSettings#setToastEnabled(boolean)}。 */
+    public void setToastEnabled(boolean value) {
+        getCommon().setToastEnabled(value);
+    }
 }
