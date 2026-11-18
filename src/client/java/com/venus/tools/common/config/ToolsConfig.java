@@ -1,0 +1,214 @@
+package com.venus.tools.common.config;
+
+import com.google.gson.Gson;
+import com.google.gson.GsonBuilder;
+import com.venus.tools.ToolsClient;
+import com.venus.tools.common.path.ToolsPaths;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+
+/**
+ * 模组主配置 —— <b>单一文件 + 四个嵌套区块</b>。
+ *
+ * <p>落盘位置：{@code config/toolsmod/config.json}
+ *
+ * <pre>{@code
+ * {
+ *   "common":   { ... },   // UI 缩放 / 动画 / Toast（原三份 ModConfig 的重复部分）
+ *   "waypoint": { ... },   // 路径点与传送（原 config/vmtools.json）
+ *   "fashion":  { ... },   // 时装与云端同步（原 config/vmfashion/config.json 主体）
+ *   "ping":     { ... }    // 标点（原 config/vmfashion/config.json 的 ping 子对象）
+ * }
+ * }</pre>
+ *
+ * <p><b>为什么是单一文件而不是四个文件</b>：可读性（玩家一眼看到全部设置）、
+ * 迁移复杂度（一次迁移而不是四次）、原子性（一次写入要么全成要么全不成）、
+ * 体积（这点配置量不值得四次 IO）。唯一例外是自动逃逸 / 血量监控 —— 它们的 Manager
+ * 在构造函数里读盘，并进来会形成"主配置必须先加载才能构造 Manager"的顺序耦合，
+ * 所以保持独立文件（见 {@link ToolsPaths#autoEscapeConfig()}）。
+ *
+ * <p><b>三条迁移铁律</b>（由 {@code common.migrate.DataMigration} 执行）：
+ * <ol>
+ *   <li>新配置已存在 → <b>一个字段都不写</b>（玩家可能已在新界面改过值）；</li>
+ *   <li>旧文件永不删除（迁移是单向的，保留回退可能）；</li>
+ *   <li>迁移失败不写盘、不阻断启动。</li>
+ * </ol>
+ */
+public final class ToolsConfig {
+
+    private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
+
+    // ==================== 四个区块 ====================
+
+    /** 通用界面配置。 */
+    private CommonSettings common = new CommonSettings();
+
+    /** 路径点与传送配置。 */
+    private WaypointSettings waypoint = new WaypointSettings();
+
+    /** 时装与云端同步配置。 */
+    private FashionSettings fashion = new FashionSettings();
+
+    /** 标点配置。 */
+    private PingSettings ping = new PingSettings();
+
+    // ==================== 加载 ====================
+
+    /**
+     * 从磁盘加载配置。
+     *
+     * <p>兼容性：
+     * <ul>
+     *   <li>文件不存在 → 返回全默认值；</li>
+     *   <li>文件是空内容 / {@code null} → 返回全默认值（Gson 会返回 null，必须兜住，否则后续 NPE）；</li>
+     *   <li>JSON 语法错误 → 记日志 + 备份坏文件 + 返回全默认值（<b>不能让客户端崩在初始化阶段</b>）；</li>
+     *   <li>缺字段 → Gson 用字段初始值，天然向后兼容。</li>
+     * </ul>
+     */
+    public static ToolsConfig load() {
+        Path file = ToolsPaths.configFile();
+        if (!Files.exists(file)) {
+            return new ToolsConfig();
+        }
+        try {
+            String json = Files.readString(file);
+            ToolsConfig config = GSON.fromJson(json, ToolsConfig.class);
+            if (config == null) {
+                ToolsClient.LOGGER.warn("配置文件内容为空，使用默认配置");
+                return new ToolsConfig();
+            }
+            config.sanitize();
+            ToolsClient.LOGGER.info("配置文件已加载：{}", file);
+            return config;
+        } catch (Exception e) {
+            // 手改坏的 JSON 抛 JsonSyntaxException（RuntimeException），必须一并兜住
+            ToolsClient.LOGGER.error("加载配置文件失败，使用默认配置", e);
+            backupBrokenFile(file);
+            return new ToolsConfig();
+        }
+    }
+
+    /** 把坏掉的配置文件改名备份，避免下次启动继续读到它，也不丢玩家原始内容。 */
+    private static void backupBrokenFile(Path file) {
+        try {
+            Path backup = file.resolveSibling(file.getFileName() + ".broken");
+            Files.move(file, backup, StandardCopyOption.REPLACE_EXISTING);
+            ToolsClient.LOGGER.warn("已把损坏的配置文件备份到 {}", backup);
+        } catch (IOException io) {
+            ToolsClient.LOGGER.warn("备份损坏的配置文件失败: {}", io.toString());
+        }
+    }
+
+    // ==================== 保存 ====================
+
+    /**
+     * 保存配置到磁盘。
+     *
+     * <p><b>原子写</b>：先写 {@code .tmp} 再 {@code ATOMIC_MOVE}。直接覆盖写有两个风险：
+     * 写入过程中崩溃会留下半个文件；写失败时原文件已经被截断。原子写保证"要么是新内容，
+     * 要么还是旧内容"，不会两头空。
+     *
+     * <p>（这是从原 VMPing 抄过来的健壮性改进 —— 原 VMFashion 的保存是非原子写。）
+     */
+    public void save() {
+        Path file = ToolsPaths.configFile();
+        Path tmp = file.resolveSibling(file.getFileName() + ".tmp");
+        try {
+            Files.createDirectories(file.getParent());
+            // 落盘时把结构版本写成当前值，避免下次启动重复走迁移分支
+            fashion.markCurrentVersion();
+            Files.writeString(tmp, GSON.toJson(this));
+            try {
+                Files.move(tmp, file, StandardCopyOption.REPLACE_EXISTING,
+                        StandardCopyOption.ATOMIC_MOVE);
+            } catch (IOException atomicUnsupported) {
+                // 某些文件系统不支持原子移动，退化为普通替换
+                Files.move(tmp, file, StandardCopyOption.REPLACE_EXISTING);
+            }
+        } catch (IOException e) {
+            ToolsClient.LOGGER.error("保存配置文件失败", e);
+            try {
+                Files.deleteIfExists(tmp);
+            } catch (IOException ignored) {
+                // 清理临时文件失败不影响主流程
+            }
+        }
+    }
+
+    // ==================== 收敛越界值 ====================
+
+    /** 把从文件读入的数值全部收敛到安全范围（Gson 反序列化会绕过 setter 的 clamp）。 */
+    private void sanitize() {
+        if (common == null) {
+            common = new CommonSettings();
+        }
+        if (waypoint == null) {
+            waypoint = new WaypointSettings();
+        }
+        if (fashion == null) {
+            fashion = new FashionSettings();
+        }
+        if (ping == null) {
+            ping = new PingSettings();
+        }
+        common.sanitize();
+        waypoint.sanitize();
+        fashion.sanitize();
+        ping.sanitize();
+    }
+
+    // ==================== 区块访问器（永不返回 null） ====================
+
+    /** 通用界面配置。 */
+    public CommonSettings getCommon() {
+        if (common == null) {
+            common = new CommonSettings();
+        }
+        return common;
+    }
+
+    /** 路径点与传送配置。 */
+    public WaypointSettings getWaypoint() {
+        if (waypoint == null) {
+            waypoint = new WaypointSettings();
+        }
+        return waypoint;
+    }
+
+    /** 时装与云端同步配置。 */
+    public FashionSettings getFashion() {
+        if (fashion == null) {
+            fashion = new FashionSettings();
+        }
+        return fashion;
+    }
+
+    /** 标点配置。 */
+    public PingSettings getPing() {
+        if (ping == null) {
+            ping = new PingSettings();
+        }
+        return ping;
+    }
+
+    // ==================== 区块替换（GUI「恢复默认」用） ====================
+
+    public void setCommon(CommonSettings common) {
+        this.common = common == null ? new CommonSettings() : common;
+    }
+
+    public void setWaypoint(WaypointSettings waypoint) {
+        this.waypoint = waypoint == null ? new WaypointSettings() : waypoint;
+    }
+
+    public void setFashion(FashionSettings fashion) {
+        this.fashion = fashion == null ? new FashionSettings() : fashion;
+    }
+
+    public void setPing(PingSettings ping) {
+        this.ping = ping == null ? new PingSettings() : ping;
+    }
+}

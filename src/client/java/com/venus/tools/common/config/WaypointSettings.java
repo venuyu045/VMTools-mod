@@ -1,0 +1,67 @@
+package com.venus.tools.common.config;
+
+/**
+ * 路径点相关配置区块（原 VMTools 的 {@code config/vmtools.json}）。
+ *
+ * <p>序列化在主配置 {@code config/toolsmod/config.json} 的 {@code "waypoint"} 对象下。
+ *
+ * <p><b>已刻意剔除的 5 个死字段</b>（原 VMTools 的 {@code ModConfig} 里有，但全仓库零引用）：
+ * <ul>
+ *   <li>{@code confirmBeforeTeleport} —— 3.x 遗留，从未被读取；</li>
+ *   <li>{@code uiScale} / {@code animationDuration} —— 3.x 遗留，且已上移到 {@link CommonSettings}；</li>
+ *   <li>{@code showWaypointColors} / {@code showUseCount} —— 被界面里的其它开关覆盖。</li>
+ * </ul>
+ * 搬过来会让新配置文件里出现 5 个"改了没反应"的开关，误导玩家。
+ */
+public final class WaypointSettings {
+
+    /** 自动确认传送（传送后自动执行确认命令）。 */
+    private boolean autoConfirmTeleport = false;
+
+    /** 确认传送命令（如 {@code res tpconfirm}）。 */
+    private String confirmCommand = "res tpconfirm";
+
+    /** 确认传送延迟（毫秒）。 */
+    private int confirmDelay = 200;
+
+    /** 绕过移动检测（传送时冻结移动包）。 */
+    private boolean freezeEnabled = true;
+
+    /** 把越界值拉回合法区间。 */
+    void sanitize() {
+        confirmCommand = confirmCommand == null ? "" : confirmCommand.trim();
+        confirmDelay = Math.max(100, Math.min(2000, confirmDelay));
+    }
+
+    public boolean isAutoConfirmTeleport() {
+        return autoConfirmTeleport;
+    }
+
+    public void setAutoConfirmTeleport(boolean autoConfirmTeleport) {
+        this.autoConfirmTeleport = autoConfirmTeleport;
+    }
+
+    public String getConfirmCommand() {
+        return confirmCommand == null ? "" : confirmCommand.trim();
+    }
+
+    public void setConfirmCommand(String confirmCommand) {
+        this.confirmCommand = confirmCommand == null ? "" : confirmCommand.trim();
+    }
+
+    public int getConfirmDelay() {
+        return confirmDelay;
+    }
+
+    public void setConfirmDelay(int confirmDelay) {
+        this.confirmDelay = Math.max(100, Math.min(2000, confirmDelay));
+    }
+
+    public boolean isFreezeEnabled() {
+        return freezeEnabled;
+    }
+
+    public void setFreezeEnabled(boolean freezeEnabled) {
+        this.freezeEnabled = freezeEnabled;
+    }
+}
