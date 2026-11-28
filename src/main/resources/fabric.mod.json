@@ -24,7 +24,8 @@
     ]
   },
   "mixins": [
-    "vmtools.mixins.json"
+    "vmtools.mixins.json",
+    "vmtools.fashion.mixins.json"
   ],
   "suggests": {
     "modmenu": ">=21.0.0"

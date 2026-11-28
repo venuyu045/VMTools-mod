@@ -3,6 +3,23 @@
 本文件格式遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本号遵循[语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [5.0.1] — 2026-11-28
+
+### 修复
+
+- **5.0.0 启动即崩溃**：`vmtools.mixins.json` 的 `package` 误设为 `com.venus.tools`，
+  把整个包声明成了 mixin 包。按 Mixin 规则，落在该前缀下的类不能被直接引用，
+  于是入口点 `com.venus.tools.ToolsClient`（client）与
+  `com.venus.tools.common.integration.ModMenuIntegration`（modmenu）双双被拒绝加载，
+  抛出 `IllegalClassLoadError: ... is in a defined mixin package com.venus.tools.*`，
+  游戏在 Initializing game 阶段崩溃。
+- 修复方式：把 mixin 配置拆成两个文件，各自只覆盖真正的 mixin 子包：
+  - `vmtools.mixins.json` → `package: com.venus.tools.mixin`（`LocalPlayerMixin`）
+  - `vmtools.fashion.mixins.json` → `package: com.venus.tools.fashion.mixin`
+    （13 个时装 mixin + `ping` 子包下 2 个标点 mixin）
+  - `fabric.mod.json` 的 `mixins` 数组同时声明这两个文件。
+  未移动任何 `.java` 文件，也未改动任何 `package` 声明。
+
 ## [5.0.0] — 2026-11-18
 
 **三合一重大重构**：把 VMTools 4.1.0、VMFashion 2.0.1 与 VMPing 0.1.0 合并为单一模组。

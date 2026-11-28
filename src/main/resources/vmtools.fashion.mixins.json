@@ -1,0 +1,25 @@
+{
+  "required": true,
+  "package": "com.venus.tools.fashion.mixin",
+  "compatibilityLevel": "JAVA_25",
+  "client": [
+    "ArmorLayerMixin",
+    "AvatarRenderStateMixin",
+    "AvatarRendererMixin",
+    "CapeLayerMixin",
+    "CustomHeadLayerMixin",
+    "Deadmau5EarsLayerMixin",
+    "FirstPersonArmMixin",
+    "ParrotOnShoulderLayerMixin",
+    "PlayerItemInHandLayerMixin",
+    "PlayerModelMixin",
+    "SpinAttackEffectLayerMixin",
+    "StuckInBodyLayerMixin",
+    "WingsLayerMixin",
+    "ping.GameRendererMixin",
+    "ping.MinecraftPickBlockMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 0
+  }
+}
