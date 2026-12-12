@@ -1,5 +1,6 @@
 package com.venus.tools.fashion.render;
 
+import com.venus.tools.fashion.cosmetic.LocalLoadout;
 import com.venus.tools.fashion.loadout.LoadoutService;
 import com.venus.tools.fashion.loadout.WornCosmetic;
 import net.minecraft.client.Minecraft;
@@ -33,6 +34,7 @@ final class RenderCache {
     /** 上一次缓存所属的 level；换世界时整表丢弃，避免把上个世界的穿戴带过来。 */
     private static ClientLevel cachedLevel;
     private static long cachedTick = Long.MIN_VALUE;
+    private static long cachedLocalRevision = Long.MIN_VALUE;
 
     private RenderCache() {
     }
@@ -66,9 +68,12 @@ final class RenderCache {
             cachedTick = Long.MIN_VALUE;
         }
         long tick = level == null ? 0L : level.getGameTime();
-        if (tick != cachedTick) {
+        long localRev = LocalLoadout.getInstance().revision();
+        // 单机暂停或标题页时 gameTime 不推进，必须叠加本地穿戴版本号才能即时刷新
+        if (tick != cachedTick || localRev != cachedLocalRevision) {
             CACHE.clear();
             cachedTick = tick;
+            cachedLocalRevision = localRev;
         }
         Entry entry = CACHE.get(uuid);
         if (entry == null) {

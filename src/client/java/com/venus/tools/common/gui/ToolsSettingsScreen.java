@@ -3,9 +3,10 @@ package com.venus.tools.common.gui;
 import com.venus.tools.ToolsClient;
 import com.venus.tools.common.config.ToolsConfig;
 import com.venus.tools.common.config.UiStyle;
+import com.venus.tools.common.config.UiTheme;
+import com.venus.tools.common.gui.component.ThemedButton;
 import com.venus.tools.common.keybind.ToolsKeyMappings;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
-import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 
@@ -25,9 +26,9 @@ import net.minecraft.network.chat.Component;
  */
 public final class ToolsSettingsScreen extends Screen {
 
-    /** 面板宽高（与其它界面保持一致）。 */
+    /** 面板宽高（与其它界面保持一致；留足顶部标题、6 个功能按钮、界面风格切换及底部快捷键提示）。 */
     private static final int PANEL_W = 260;
-    private static final int PANEL_H = 176;
+    private static final int PANEL_H = 222;
     /** 按钮宽高。 */
     private static final int BTN_W = 200;
     private static final int BTN_H = 20;
@@ -62,45 +63,59 @@ public final class ToolsSettingsScreen extends Screen {
         int y = panelY + 28;
 
         // 1) 路径点设置（原 VMTools 的 SettingsScreen，已改名 WaypointSettingsScreen）
-        addRenderableWidget(Button.builder(
+        addRenderableWidget(ThemedButton.create(
                 Component.translatable("vmtools.settings.waypoint"),
-                b -> openWaypointSettings()
-        ).bounds(x, y, BTN_W, BTN_H).build());
+                b -> openWaypointSettings(),
+                x, y, BTN_W, BTN_H));
         y += BTN_H + BTN_GAP;
 
         // 2) 时装设置（原 VMFashion 的 SettingsScreen）
-        addRenderableWidget(Button.builder(
+        addRenderableWidget(ThemedButton.create(
                 Component.translatable("vmtools.settings.fashion"),
-                b -> openFashionSettings()
-        ).bounds(x, y, BTN_W, BTN_H).build());
+                b -> openFashionSettings(),
+                x, y, BTN_W, BTN_H));
         y += BTN_H + BTN_GAP;
 
         // 3) 衣柜（原 VMFashion 的 WardrobeScreen）
-        addRenderableWidget(Button.builder(
+        addRenderableWidget(ThemedButton.create(
                 Component.translatable("vmtools.settings.wardrobe"),
-                b -> openWardrobe()
-        ).bounds(x, y, BTN_W, BTN_H).build());
+                b -> openWardrobe(),
+                x, y, BTN_W, BTN_H));
         y += BTN_H + BTN_GAP;
 
         // 4) 标点设置（原 VMFashion 的 PingSettingsScreen）
-        addRenderableWidget(Button.builder(
+        addRenderableWidget(ThemedButton.create(
                 Component.translatable("vmtools.settings.ping"),
-                b -> openPingSettings()
-        ).bounds(x, y, BTN_W, BTN_H).build());
+                b -> openPingSettings(),
+                x, y, BTN_W, BTN_H));
         y += BTN_H + BTN_GAP;
 
         // 5) 自动逃逸（原 VMTools 的 AutoEscapeScreen）
-        addRenderableWidget(Button.builder(
+        addRenderableWidget(ThemedButton.create(
                 Component.translatable("vmtools.settings.escape"),
-                b -> openEscapeScreen()
-        ).bounds(x, y, BTN_W, BTN_H).build());
+                b -> openEscapeScreen(),
+                x, y, BTN_W, BTN_H));
+        y += BTN_H + BTN_GAP;
+
+        // 6) 全局界面风格（6 套主题即时切换并保存，按钮左侧带双色预览标）
+        UiTheme currentTheme = config.getUiTheme();
+        ThemePalette currentPalette = ThemePalette.of(currentTheme);
+        addRenderableWidget(ThemedButton.create(
+                Component.translatable("vmtools.ui.theme", Component.translatable(currentTheme.translationKey())),
+                b -> {
+                    UiTheme next = config.getUiTheme().next();
+                    config.setUiTheme(next);
+                    config.save();
+                    rebuildWidgets();
+                },
+                x, y, BTN_W, BTN_H).withSwatch(currentPalette.swatchPrimary(), currentPalette.swatchSecondary()));
         y += BTN_H + BTN_GAP + 6;
 
         // 完成
-        addRenderableWidget(Button.builder(
-                Component.translatable("gui.done"),
-                b -> onClose()
-        ).bounds(x, y, BTN_W, BTN_H).build());
+        addRenderableWidget(ThemedButton.create(
+                Component.translatable("vmtools.gui.done"),
+                b -> onClose(),
+                x, y, BTN_W, BTN_H).withAccented(true));
     }
 
     // ==================== 各子系统导航 ====================
@@ -141,7 +156,7 @@ public final class ToolsSettingsScreen extends Screen {
 
     private void openEscapeScreen() {
         try {
-            setScreenSafely(new com.venus.tools.escape.gui.AutoEscapeScreen());
+            setScreenSafely(new com.venus.tools.escape.gui.AutoEscapeScreen(this));
         } catch (Throwable t) {
             ToolsClient.LOGGER.error("打开自动逃逸设置失败", t);
         }
@@ -158,25 +173,27 @@ public final class ToolsSettingsScreen extends Screen {
 
     @Override
     public void extractRenderState(GuiGraphicsExtractor context, int mouseX, int mouseY, float delta) {
-        // 注意：只调一次父类，否则会触发 "Can only blur once per frame" 崩溃
-        super.extractRenderState(context, mouseX, mouseY, delta);
-
+        // 先画全屏半透明遮罩与容器面板，再调用父类绘制子控件；
+        context.fill(0, 0, this.width, this.height, VanillaStyle.overlayColor());
         VanillaStyle.panel(context, panelX, panelY, PANEL_W, PANEL_H);
 
-        // 标题
+        // 标题头带与左右留白
+        VanillaStyle.headerBanner(context, panelX, panelY, PANEL_W, 22, 1.0f);
         Component title = Component.translatable("vmtools.settings.title");
-        context.text(this.font, title, panelX + (PANEL_W - this.font.width(title)) / 2,
-                panelY + 10, UiStyle.TEXT_COLOR);
+        VanillaStyle.drawCenteredText(context, this.font, title, panelX + PANEL_W / 2,
+                panelY + 8, VanillaStyle.textColor());
 
-        // 分隔线
-        VanillaStyle.separator(context, panelX + 8, panelX + PANEL_W - 8, panelY + 21);
-
-        // 底部提示：快捷键一览
+        // 先画底部分隔线与快捷键提示，避免与底部按钮重叠
+        VanillaStyle.separator(context, panelX + 6, panelX + PANEL_W - 6, panelY + PANEL_H - 20);
         Component hint = Component.translatable("vmtools.settings.hint",
                 ToolsKeyMappings.waypointKeyName(),
                 ToolsKeyMappings.wardrobeKeyName(),
                 ToolsKeyMappings.pingKeyName());
-        context.text(this.font, hint, panelX + 8, panelY + PANEL_H - 14, UiStyle.MUTED_COLOR);
+        int hintW = this.font.width(hint);
+        VanillaStyle.drawText(context, this.font, hint, panelX + Math.max(8, (PANEL_W - hintW) / 2),
+                panelY + PANEL_H - 14, VanillaStyle.mutedTextColor());
+
+        super.extractRenderState(context, mouseX, mouseY, delta);
     }
 
     @Override

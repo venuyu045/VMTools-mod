@@ -2,21 +2,23 @@ package com.venus.tools.fashion.ping.command;
 
 import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
-import com.venus.tools.fashion.config.ConfigReloader;
 import com.venus.tools.common.config.PingSettings;
 import com.venus.tools.common.keybind.ToolsKeyMappings;
+import com.venus.tools.common.util.ChatUtil;
+import com.venus.tools.fashion.config.ConfigReloader;
 import com.venus.tools.fashion.gui.PingSettingsScreen;
 import com.venus.tools.fashion.ping.PingService;
 import com.venus.tools.fashion.ping.core.ClientContext;
+import com.venus.tools.fashion.ping.core.PingAction;
 import com.venus.tools.fashion.ping.core.PingData;
 import com.venus.tools.fashion.ping.core.PingKind;
+import com.venus.tools.fashion.ping.core.PingRaycast;
 import com.venus.tools.fashion.ping.core.RoomKey;
-import com.venus.tools.fashion.ping.gui.PingWheelScreen;
 import com.venus.tools.fashion.ping.net.PingRelay;
-import com.venus.tools.common.util.ChatUtil;
+import com.venus.tools.fashion.ping.render.CameraCapture;
+import com.venus.tools.fashion.ping.render.PingRenderer;
 import net.fabricmc.fabric.api.client.command.v2.ClientCommands;
 import net.fabricmc.fabric.api.client.command.v2.FabricClientCommandSource;
-import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.ChatScreen;
 import net.minecraft.network.chat.Component;
@@ -26,41 +28,30 @@ import net.minecraft.network.chat.Component;
  *
  * <p>子命令：
  * <ul>
+ *   <li>{@code ping} —— 自动识别准星位置/实体直接标点；</li>
+ *   <li>{@code ping <kind>} —— 指定类型标点（default / danger / item / go / help）；</li>
+ *   <li>{@code clear} —— 清空当前本地屏幕上显示的全部标点；</li>
  *   <li>{@code status} —— 中继状态 / 房间 / 维度 / token / 标点数；</li>
- *   <li>{@code ping [kind]} —— 不打开轮盘，直接按准星方向标一个点（kind 缺省 default）；</li>
- *   <li>{@code open} —— 打开轮盘界面（等同按键）；</li>
  *   <li>{@code settings} —— 打开标点设置界面；</li>
  *   <li>{@code config reload} —— 重读 config.json 并重启中继；</li>
- *   <li>{@code debug} —— 打印诊断信息（房间键、后端地址、错误详情）；</li>
+ *   <li>{@code debug} —— 打印诊断信息；</li>
  *   <li>{@code help} —— 帮助。</li>
  * </ul>
- *
- * <p>合订版适配：独立版 VMPing 注册的是顶层 {@code /vmping}，合订版改由
- * {@link com.venus.tools.fashion.command.FashionCommand} 调用 {@link #attach} 挂到
- * {@code /vmfashion ping} 下，避免与仍装着独立版 VMPing 的玩家冲突；配置/中继/按键/设置界面
- * 全部换成合订版的实现，语言 key 改成 {@code vmfashion.ping.*}。
  */
 public final class PingCommand {
 
     private PingCommand() {
     }
 
-    /**
-     * 把 {@code ping} 子命令挂到 {@code /vmfashion} 的 literal 上（由 {@code FashionCommand#build} 调用）。
-     *
-     * @param parent 已经构造好 {@code /vmfashion} 的 literal builder
-     */
     public static void attach(LiteralArgumentBuilder<FabricClientCommandSource> parent) {
         parent.then(ClientCommands.literal("ping")
-                // 不带参数 = 按准星方向标一个「注意」；带类型 = /vmfashion ping danger 这种
-                .executes(ctx -> ping(PingKind.DEFAULT))
+                .executes(ctx -> ping(null))
                 .then(ClientCommands.argument("kind", StringArgumentType.word())
                         .executes(ctx -> ping(PingKind.fromId(
                                 StringArgumentType.getString(ctx, "kind")))))
-                // 子命令用 literal 挂：Brigadier 的 literal 匹配优先于 argument，
-                // 所以 status/open/settings/... 不会被当成类型名吃掉
                 .then(ClientCommands.literal("status").executes(ctx -> status()))
-                .then(ClientCommands.literal("open").executes(ctx -> open()))
+                .then(ClientCommands.literal("open").executes(ctx -> ping(null)))
+                .then(ClientCommands.literal("clear").executes(ctx -> clear()))
                 .then(ClientCommands.literal("settings").executes(ctx -> settings()))
                 .then(ClientCommands.literal("help").executes(ctx -> help()))
                 .then(ClientCommands.literal("debug").executes(ctx -> debug()))
@@ -73,9 +64,9 @@ public final class PingCommand {
     private static int help() {
         ChatUtil.showLocalMessage(Component.translatable("vmfashion.ping.command.help.header"));
         ChatUtil.showLocalMessage(Component.translatable("vmfashion.ping.command.help.status"));
-        ChatUtil.showLocalMessage(Component.translatable("vmfashion.ping.command.help.ping"));
-        ChatUtil.showLocalMessage(Component.translatable("vmfashion.ping.command.help.open",
+        ChatUtil.showLocalMessage(Component.translatable("vmfashion.ping.command.help.ping",
                 ToolsKeyMappings.pingKeyName()));
+        ChatUtil.showLocalMessage(Component.translatable("vmfashion.ping.command.help.clear"));
         ChatUtil.showLocalMessage(Component.translatable("vmfashion.ping.command.help.settings"));
         ChatUtil.showLocalMessage(Component.translatable("vmfashion.ping.command.help.config"));
         ChatUtil.showLocalMessage(Component.translatable("vmfashion.ping.command.help.debug"));
@@ -107,33 +98,32 @@ public final class PingCommand {
         return 1;
     }
 
-    private static int open() {
-        PingSettings settings = PingService.getInstance().settings();
-        if (!settings.isEnabled()) {
-            ChatUtil.showLocalMessage(Component.translatable("vmfashion.ping.command.disabled"));
-            return 0;
-        }
-        PingWheelScreen.open();
+    private static int clear() {
+        PingRelay relay = PingService.getInstance().relay();
+        int count = relay.store().size();
+        relay.store().clear();
+        ChatUtil.showLocalMessage(Component.translatable("vmfashion.ping.command.cleared", count));
         return 1;
     }
 
-    /** 打开标点设置界面（按键/命令都能到，不依赖 Mod Menu）。 */
     private static int settings() {
         Minecraft minecraft = Minecraft.getInstance();
         if (minecraft == null) {
             return 0;
         }
-        // 命令是在聊天界面里同步执行的：把 ChatScreen 当 parent 会导致关设置后弹回聊天框。
-        // 与 WardrobeScreen.open() 同口径 —— 聊天界面 / 未知来源一律回游戏。
         var current = minecraft.gui.screen();
         var parent = current instanceof ChatScreen ? null : current;
         minecraft.gui.setScreen(new PingSettingsScreen(parent));
         return 1;
     }
 
-    private static int ping(PingKind kind) {
+    private static int ping(PingKind overrideKind) {
         PingRelay relay = PingService.getInstance().relay();
         PingSettings settings = PingService.getInstance().settings();
+        if (!settings.isEnabled()) {
+            ChatUtil.showLocalMessage(Component.translatable("vmfashion.ping.command.disabled"));
+            return 0;
+        }
         if (!relay.online() && !settings.isDegradeToLocal()) {
             ChatUtil.showLocalMessage(Component.translatable("vmfashion.ping.status.local_only"));
             return 0;
@@ -142,39 +132,15 @@ public final class PingCommand {
         if (minecraft.player == null) {
             return 0;
         }
-        // 用准星方向做一次拾取（与轮盘相同的逻辑：方块/实体/视线终点）
-        var hit = minecraft.player.pick(settings.getMaxIconDistance(), 1.0f, false);
-        double x;
-        double y;
-        double z;
-        java.util.UUID targetUuid = null;
-        String targetName = null;
-        if (hit != null && hit.getType() == net.minecraft.world.phys.HitResult.Type.ENTITY
-                && hit instanceof net.minecraft.world.phys.EntityHitResult entityHit) {
-            var entity = entityHit.getEntity();
-            var pos = entity.position();
-            x = pos.x;
-            y = pos.y + entity.getBbHeight() * 0.5d;
-            z = pos.z;
-            targetUuid = entity.getUUID();
-            targetName = entity.getName().getString();
-        } else if (hit != null && hit.getType() != net.minecraft.world.phys.HitResult.Type.MISS) {
-            var location = hit.getLocation();
-            x = location.x;
-            y = location.y;
-            z = location.z;
-        } else {
-            var eye = minecraft.player.getEyePosition();
-            var direction = minecraft.player.getViewVector(1.0f);
-            var point = eye.add(direction.scale(Math.min(32d, settings.getMaxIconDistance())));
-            x = point.x;
-            y = point.y;
-            z = point.z;
+        PingRaycast.Target target = PingRaycast.pick(minecraft, PingRaycast.resolvePickDistance(settings));
+        if (target == null) {
+            ChatUtil.showLocalMessage(Component.translatable("vmfashion.ping.command.no_target"));
+            return 0;
         }
-        PingData ping = relay.sendPing(x, y, z, kind, targetUuid, targetName);
+        PingKind kind = overrideKind != null ? overrideKind : target.kind();
+        PingData ping = relay.sendPing(target.x(), target.y(), target.z(), kind,
+                target.entityUuid(), target.entityName(), target.entityTypeId());
         if (ping == null) {
-            // 中继不可用且配置关掉了「降级为本地标点」：sendPing 会丢弃这次标点。
-            // 命令必须给出反馈，否则玩家敲了命令什么都不会发生（看起来像卡死）。
             ChatUtil.showLocalMessage(Component.translatable("vmfashion.ping.status.local_only"));
             return 0;
         }
@@ -183,7 +149,6 @@ public final class PingCommand {
     }
 
     private static int configReload() {
-        // 合订版：走统一的配置热更新（重读 config.json → 重建同步层 → 重启标点中继）
         ConfigReloader.reload();
         java.nio.file.Path path = com.venus.tools.common.path.ToolsPaths.configFile();
         ChatUtil.showLocalMessage(Component.translatable("vmfashion.ping.command.config.reloaded",
@@ -193,6 +158,8 @@ public final class PingCommand {
 
     private static int debug() {
         PingRelay relay = PingService.getInstance().relay();
+        PingSettings settings = PingService.getInstance().settings();
+        CameraCapture.Snapshot cam = CameraCapture.current();
         ChatUtil.showLocalMessage(Component.literal("state=" + relay.state()
                 + " room=" + relay.roomId()
                 + " dim=" + relay.dimension()
@@ -201,6 +168,18 @@ public final class PingCommand {
                 + " clockOffset=" + relay.store().clock().offsetMs() + "ms"
                 + " errorKey=" + relay.lastErrorKey()
                 + " error=" + relay.lastErrorDetail()));
+        ChatUtil.showLocalMessage(Component.literal("enabled=" + settings.isEnabled()
+                + " own=" + settings.isShowOwnPings()
+                + " others=" + settings.isShowOthersPings()
+                + " degrade=" + settings.isDegradeToLocal()
+                + " key=" + ToolsKeyMappings.pingKeyName()
+                + " camValid=" + (cam != null && cam.valid)
+                + " [" + PingAction.diagnosticsSummary() + "]"
+                + " [" + PingRenderer.diagnosticsSummary() + "]"));
+        String renderErr = PingService.getInstance().lastRenderError();
+        if (!renderErr.isEmpty()) {
+            ChatUtil.showLocalMessage(Component.literal("renderErr=" + renderErr));
+        }
         ChatUtil.showLocalMessage(Component.literal("rawServer=" + ClientContext.rawServerAddress()
                 + " normalized=" + RoomKey.normalize(ClientContext.rawServerAddress())
                 + " secure=" + PingService.getInstance().authBridge().secure()

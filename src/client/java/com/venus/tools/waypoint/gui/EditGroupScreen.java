@@ -1,244 +1,232 @@
 package com.venus.tools.waypoint.gui;
 
+import com.mojang.blaze3d.platform.InputConstants;
 import com.venus.tools.ToolsClient;
 import com.venus.tools.common.gui.VanillaStyle;
+import com.venus.tools.common.gui.component.ThemedButton;
+import com.venus.tools.common.gui.component.ToastWidget;
 import com.venus.tools.waypoint.WaypointColor;
 import com.venus.tools.waypoint.WaypointGroup;
 import com.venus.tools.waypoint.WaypointManager;
-import com.venus.tools.common.gui.component.ToastWidget;
-import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
-import net.minecraft.client.gui.screens.Screen;
-import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.EditBox;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.input.KeyEvent;
+import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.network.chat.Component;
 
 /**
- * 分组编辑界面（添加/编辑）- 自定义颜色选择器
+ * 分组编辑界面（添加 / 编辑）—— MC 原版容器弹窗风格。
  */
 public class EditGroupScreen extends Screen {
 
-    private static final int PANEL_WIDTH = 260;
-    private static final int PANEL_HEIGHT = 160;
+    /** 鼠标左键（MC 26.3 使用 SDL3 1-based 编号）。 */
+    private static final int LEFT_BUTTON = 1;
+
+    private static final int PANEL_WIDTH = 264;
+    private static final int PANEL_HEIGHT = 154;
+    private static final int HEADER_HEIGHT = 24;
     private static final int PADDING = 12;
+    private static final int COLOR_SIZE = 20;
+    private static final int COLOR_SPACING = 4;
 
-    // 颜色定义
-    private static final int PANEL_COLOR = VanillaStyle.PANEL_COLOR;
-    private static final int HEADER_COLOR = VanillaStyle.PANEL_COLOR;
-    private static final int TEXT_COLOR = VanillaStyle.TEXT_COLOR;
-    private static final int ACCENT_COLOR = VanillaStyle.ACCENT_COLOR;
-    private static final int SUBTLE_COLOR = VanillaStyle.MUTED_COLOR;
-    private static final int HOVER_COLOR = VanillaStyle.HOVER_COLOR;
-
-    private final WaypointScreen parentScreen;
+    private final Screen parentScreen;
     private final WaypointGroup editingGroup;
     private final boolean isEditMode;
+    private final WaypointManager waypointManager;
 
     private EditBox nameField;
     private WaypointColor selectedColor = WaypointColor.BLUE;
-    private WaypointManager waypointManager;
 
-    // 颜色选择器布局
-    private int colorPickerX, colorPickerY;
-    private static final int COLOR_SIZE = 22;
-    private static final int COLOR_SPACING = 4;
+    private int panelX;
+    private int panelY;
+    private int colorPickerX;
+    private int colorPickerY;
 
-    public EditGroupScreen(WaypointScreen parentScreen, WaypointGroup editingGroup) {
+    public EditGroupScreen(Screen parentScreen, WaypointGroup editingGroup) {
         super(Component.literal(editingGroup == null ? "添加分组" : "编辑分组"));
         this.parentScreen = parentScreen;
         this.editingGroup = editingGroup;
         this.isEditMode = editingGroup != null;
         this.waypointManager = ToolsClient.getInstance().getWaypointManager();
+        if (isEditMode && editingGroup.getColor() != null) {
+            this.selectedColor = editingGroup.getColor();
+        }
     }
 
     @Override
     protected void init() {
         int centerX = this.width / 2;
-        int centerY = this.height / 2;
-        int panelX = centerX - PANEL_WIDTH / 2;
-        int panelY = centerY - PANEL_HEIGHT / 2;
+        this.panelX = Math.max(4, centerX - PANEL_WIDTH / 2);
+        this.panelY = Math.max(4, (this.height - PANEL_HEIGHT) / 2);
+
+        String currentName = nameField != null
+                ? nameField.getValue()
+                : (isEditMode ? editingGroup.getName() : "");
 
         // 名称输入框
-        nameField = new EditBox(this.font,
-                panelX + PADDING + 60, panelY + 35,
-                PANEL_WIDTH - PADDING * 2 - 60, 18,
-                Component.literal("分组名称"));
-        nameField.setHint(Component.literal("输入分组名称...").withStyle(s -> s.withColor(SUBTLE_COLOR)));
-        if (isEditMode) {
-            nameField.setValue(editingGroup.getName());
-        }
+        int fieldX = panelX + PADDING + 44;
+        int fieldW = PANEL_WIDTH - PADDING * 2 - 44;
+        nameField = new EditBox(this.font, fieldX, panelY + 36, fieldW, 18, Component.literal("分组名称"));
+        nameField.setHint(Component.literal("输入分组名称...").withStyle(s -> s.withColor(VanillaStyle.MUTED_COLOR)));
+        nameField.setMaxLength(32);
+        nameField.setValue(currentName);
         this.addRenderableWidget(nameField);
+        this.setInitialFocus(nameField);
 
-        // 颜色选择器位置
+        // 颜色选择器坐标
         WaypointColor[] colors = WaypointColor.values();
         int totalColorsWidth = colors.length * (COLOR_SIZE + COLOR_SPACING) - COLOR_SPACING;
-        colorPickerX = centerX - totalColorsWidth / 2;
-        colorPickerY = panelY + 70;
+        colorPickerX = panelX + (PANEL_WIDTH - totalColorsWidth) / 2;
+        colorPickerY = panelY + 78;
 
-        if (isEditMode) {
-            selectedColor = editingGroup.getColor();
-        }
-
-        // 保存按钮
-        this.addRenderableWidget(Button.builder(
+        // 底部保存 / 取消按钮
+        int buttonY = panelY + PANEL_HEIGHT - 30;
+        int saveW = 92;
+        int cancelW = 68;
+        this.addRenderableWidget(ThemedButton.create(
                 Component.literal(isEditMode ? "保存修改" : "添加分组"),
-                button -> saveGroup()
-        ).bounds(panelX + PADDING, panelY + PANEL_HEIGHT - 35, 100, 22).build());
+                button -> saveGroup(),
+                panelX + PADDING, buttonY, saveW, 20).withAccented(true));
 
-        // 取消按钮
-        this.addRenderableWidget(Button.builder(
+        this.addRenderableWidget(ThemedButton.create(
                 Component.literal("取消"),
-                button -> this.onClose()
-        ).bounds(panelX + PANEL_WIDTH - PADDING - 60, panelY + PANEL_HEIGHT - 35, 60, 22).build());
+                button -> onClose(),
+                panelX + PANEL_WIDTH - PADDING - cancelW, buttonY, cancelW, 20));
     }
 
     @Override
     public void extractRenderState(GuiGraphicsExtractor context, int mouseX, int mouseY, float delta) {
-        // 半透明背景
-        context.fill(0, 0, this.width, this.height, VanillaStyle.OVERLAY_COLOR);
-
-        int centerX = this.width / 2;
-        int centerY = this.height / 2;
-        int panelX = centerX - PANEL_WIDTH / 2;
-        int panelY = centerY - PANEL_HEIGHT / 2;
-
-        // 面板背景
+        // 半透明遮罩 + 容器面板
+        context.fill(0, 0, this.width, this.height, VanillaStyle.overlayColor());
         VanillaStyle.panel(context, panelX, panelY, PANEL_WIDTH, PANEL_HEIGHT);
+        VanillaStyle.headerBanner(context, panelX, panelY, PANEL_WIDTH, HEADER_HEIGHT, 1.0f);
 
-        // 头部
-        VanillaStyle.bevel(context, panelX, panelY, PANEL_WIDTH, 25, HEADER_COLOR, false);
-        String title = isEditMode ? "编辑分组" : "添加新分组";
-        drawCenteredText(context, title, centerX, panelY + 7, ACCENT_COLOR);
+        // 标题
+        String title = isEditMode ? "编辑分组" : "添加分组";
+        drawCenteredText(context, title, panelX + PANEL_WIDTH / 2, panelY + 8, VanillaStyle.textColor());
 
         // 标签
-        drawText(context, "名称:", panelX + PADDING, panelY + 39, TEXT_COLOR);
-        drawText(context, "颜色:", panelX + PADDING, panelY + 76, TEXT_COLOR);
+        drawText(context, "名称：", panelX + PADDING, panelY + 41, VanillaStyle.textColor());
+        drawText(context, "颜色：" + selectedColor.getDisplayName(), panelX + PADDING, panelY + 63, VanillaStyle.textColor());
 
-        // 渲染颜色选择器
+        // 颜色选择器
         renderColorPicker(context, mouseX, mouseY);
 
-        super.extractRenderState(context, mouseX, mouseY, delta);
+        // 底部分隔线
+        VanillaStyle.separator(context, panelX + 6, panelX + PANEL_WIDTH - 6, panelY + PANEL_HEIGHT - 38);
 
-        // 全局 Toast 提示（保存/删除/校验失败的反馈）
+        super.extractRenderState(context, mouseX, mouseY, delta);
         ToastWidget.render(context);
     }
 
     /**
-     * 渲染颜色选择器
+     * 渲染原版物品槽风颜色选择器（使用合法右下角坐标，修复旧版反向全屏灰框 Bug）。
      */
     private void renderColorPicker(GuiGraphicsExtractor context, int mouseX, int mouseY) {
         WaypointColor[] colors = WaypointColor.values();
-
         for (int i = 0; i < colors.length; i++) {
             int x = colorPickerX + i * (COLOR_SIZE + COLOR_SPACING);
             int y = colorPickerY;
+            boolean hovered = mouseX >= x && mouseX < x + COLOR_SIZE
+                    && mouseY >= y && mouseY < y + COLOR_SIZE;
+            boolean selected = colors[i] == selectedColor;
 
-            boolean isHovered = mouseX >= x && mouseX <= x + COLOR_SIZE &&
-                    mouseY >= y && mouseY <= y + COLOR_SIZE;
-            boolean isSelected = colors[i] == selectedColor;
-
-            // 背景
-            int bgColor = isHovered ? HOVER_COLOR : VanillaStyle.SLOT_COLOR;
-            context.fill( x, y, COLOR_SIZE, COLOR_SIZE, bgColor);
-
-            // 颜色方块（居中，留边距）
-            int innerSize = COLOR_SIZE - 6;
-            int innerX = x + 3;
-            int innerY = y + 3;
-            context.fill(innerX, innerY, innerX + innerSize, innerY + innerSize, colors[i].getARGB());
-
-            // 选中边框
-            if (isSelected) {
-                drawBorder(context, x, y, COLOR_SIZE, COLOR_SIZE, 0xFFFFFFFF);
+            // 底座
+            VanillaStyle.slot(context, x, y, COLOR_SIZE, COLOR_SIZE);
+            if (hovered && !selected) {
+                VanillaStyle.cardFill(context, x, y, COLOR_SIZE, COLOR_SIZE, VanillaStyle.hoverColor());
             }
 
-            // 悬浮提示
-            if (isHovered) {
-                drawText(context, colors[i].getDisplayName(), x, y - 12, TEXT_COLOR);
+            // 颜色方块
+            VanillaStyle.colorBadge(context, x + 3, y + 3, COLOR_SIZE - 6, colors[i].getARGB(), 1.0f);
+
+            // 选中态亮边框
+            if (selected) {
+                VanillaStyle.cardOutline(context, x, y, COLOR_SIZE, COLOR_SIZE, VanillaStyle.accentColor());
+            }
+
+            if (hovered) {
+                context.setTooltipForNextFrame(Component.literal(colors[i].getDisplayName()), mouseX, mouseY);
             }
         }
     }
 
     @Override
     public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
-        double mouseX = event.x();
-        double mouseY = event.y();
-        int button = event.button();
-
-        // 左键点击颜色选择器
-        // 左键编号 = 1（MC 26.3 用 SDL3，1-based；旧代码写 0 会让左键点不动）
-        if (button == 1) {
+        if (event.button() == LEFT_BUTTON) {
+            double mouseX = event.x();
+            double mouseY = event.y();
             WaypointColor[] colors = WaypointColor.values();
             for (int i = 0; i < colors.length; i++) {
                 int x = colorPickerX + i * (COLOR_SIZE + COLOR_SPACING);
                 int y = colorPickerY;
-
-                if (mouseX >= x && mouseX <= x + COLOR_SIZE &&
-                        mouseY >= y && mouseY <= y + COLOR_SIZE) {
+                if (mouseX >= x && mouseX < x + COLOR_SIZE
+                        && mouseY >= y && mouseY < y + COLOR_SIZE) {
                     selectedColor = colors[i];
                     return true;
                 }
             }
         }
-
         return super.mouseClicked(event, doubleClick);
     }
 
-    /**
-     * 保存分组
-     */
+    @Override
+    public boolean keyPressed(KeyEvent input) {
+        if (input.isEscape()) {
+            onClose();
+            return true;
+        }
+        if (input.key() == InputConstants.KEY_RETURN) {
+            saveGroup();
+            return true;
+        }
+        return super.keyPressed(input);
+    }
+
     private void saveGroup() {
         String name = nameField.getValue().trim();
-
-        // 验证输入
         if (name.isEmpty()) {
             ToastWidget.showError("分组名称不能为空");
             return;
         }
 
         if (isEditMode) {
-            // 编辑模式：更新现有分组
             editingGroup.setName(name);
             editingGroup.setColor(selectedColor);
             waypointManager.save();
             ToastWidget.showSuccess("分组已更新");
         } else {
-            // 添加模式：创建新分组
             WaypointGroup newGroup = new WaypointGroup(name);
             newGroup.setColor(selectedColor);
             waypointManager.addGroup(newGroup);
             ToastWidget.showSuccess("分组已创建");
         }
-
-        // 返回父界面
-        this.onClose();
+        onClose();
     }
 
     @Override
     public void onClose() {
-        this.minecraft.gui.setScreen(parentScreen);
-    }
-
-    // ==================== 绘制工具方法 ====================
-
-    private void drawBorder(GuiGraphicsExtractor context, int x, int y, int width, int height, int color) {
-        context.fill(x, y, x + width, y + 2, color);
-        context.fill(x, y + height - 2, x + width, y + height, color);
-        context.fill(x, y, x + 2, y + height, color);
-        context.fill(x + width - 2, y, x + width, y + height, color);
+        if (this.minecraft != null) {
+            this.minecraft.gui.setScreen(parentScreen);
+        }
     }
 
     private void drawText(GuiGraphicsExtractor context, String text, int x, int y, int color) {
-        context.text(this.font, text, x, y, color, false);
+        VanillaStyle.drawText(context, this.font, text, x, y, color);
     }
 
     private void drawCenteredText(GuiGraphicsExtractor context, String text, int centerX, int y, int color) {
-        int textWidth = this.font.width(text);
-        context.text(this.font, text, centerX - textWidth / 2, y, color, false);
+        VanillaStyle.drawCenteredText(context, this.font, text, centerX, y, color);
     }
 
     @Override
     public boolean isPauseScreen() {
         return false;
+    }
+
+    @Override
+    public boolean isInGameUi() {
+        return this.minecraft != null && this.minecraft.level != null;
     }
 }

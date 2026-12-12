@@ -118,10 +118,14 @@ public final class FirstPersonRenderer {
         if (!loadout.isEmpty()) {
             LoadoutService loadouts = LoadoutService.getInstance();
             float globalScale = CosmeticRenderDispatcher.globalScale();
+            java.util.Set<String> seenIds = new java.util.HashSet<>(loadout.size());
             for (WornCosmetic worn : loadout.values()) {
                 // 防御式：穿戴表来自磁盘 / 后端，理论上不该有 null 值，但一条脏数据
                 // 不能把渲染线程搞崩（这里每帧每只手都会跑）
-                if (worn == null) {
+                if (worn == null || worn.cosmeticId() == null) {
+                    continue;
+                }
+                if (!seenIds.add(worn.cosmeticId())) {
                     continue;
                 }
                 CosmeticDefinition definition = loadouts.resolve(worn.cosmeticId());

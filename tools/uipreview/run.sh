@@ -17,7 +17,7 @@ export JAVA_HOME GRADLE_USER_HOME
 
 # ---- 唯一需要按项目改的地方 ----
 # 项目适配器（实现 uipreview.UiPreviewAdapter 的类，放在 tools/uipreview/app/ 下）
-ADAPTER_CLASS=${UIPREVIEW_ADAPTER:-com.venus.vmtools.uipreview.VmtoolsAdapter}
+ADAPTER_CLASS=${UIPREVIEW_ADAPTER:-com.venus.tools.uipreview.ToolsAdapter}
 
 cd "$MOD_DIR"
 

@@ -5,9 +5,9 @@ import com.venus.tools.ToolsClient;
 import com.venus.tools.fashion.config.ConfigReloader;
 import com.venus.tools.common.config.ToolsConfig;
 import com.venus.tools.common.config.PingSettings;
+import com.venus.tools.common.gui.component.ThemedButton;
 import com.venus.tools.common.gui.component.ValueSlider;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
-import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
@@ -78,10 +78,13 @@ public final class PingSettingsScreen extends Screen {
     private boolean showPlayerNames;
     private boolean playSound;
     private boolean showEdgeIndicator;
+    private boolean showEntityIcons;
+    private boolean trackEntities;
     private boolean showStatus;
     private boolean degradeToLocal;
     private boolean debugLogging;
     private int volumePercent;
+    private int markerScalePercent;
     private int maxIconDistance;
     private int pingTtlSeconds;
     private int pollTimeoutSeconds;
@@ -115,10 +118,13 @@ public final class PingSettingsScreen extends Screen {
         this.showPlayerNames = source.isShowPlayerNames();
         this.playSound = source.isPlaySound();
         this.showEdgeIndicator = source.isShowEdgeIndicator();
+        this.showEntityIcons = source.isShowEntityIcons();
+        this.trackEntities = source.isTrackEntities();
         this.showStatus = source.isShowStatus();
         this.degradeToLocal = source.isDegradeToLocal();
         this.debugLogging = source.isDebugLogging();
         this.volumePercent = Math.round(source.getSoundVolume() * 100f);
+        this.markerScalePercent = source.getMarkerScalePercent();
         this.maxIconDistance = source.getMaxIconDistance();
         this.pingTtlSeconds = source.getPingTtlSeconds();
         this.pollTimeoutSeconds = source.getPollTimeoutSeconds();
@@ -179,6 +185,12 @@ public final class PingSettingsScreen extends Screen {
                 this.showEdgeIndicator, value -> this.showEdgeIndicator = value);
         addToggle(right, cursorY, columnWidth, "vmfashion.ping.settings.show_status",
                 this.showStatus, value -> this.showStatus = value);
+        cursorY += rowHeight + rowGap;
+
+        addToggle(left, cursorY, columnWidth, "vmfashion.ping.settings.show_entity_icons",
+                this.showEntityIcons, value -> this.showEntityIcons = value);
+        addToggle(right, cursorY, columnWidth, "vmfashion.ping.settings.track_entities",
+                this.trackEntities, value -> this.trackEntities = value);
         cursorY += rowHeight + sectionGap;
 
         // ---------- 高级 ----------
@@ -203,6 +215,11 @@ public final class PingSettingsScreen extends Screen {
         addSlider(right, cursorY, columnWidth, "vmfashion.ping.settings.poll_timeout",
                 5, 25, this.pollTimeoutSeconds, 1, 0,
                 Component.translatable("vmfashion.gui.settings.unit.seconds"), value -> this.pollTimeoutSeconds = (int) value);
+        cursorY += rowHeight + rowGap;
+
+        addSlider(left, cursorY, contentWidth, "vmfashion.ping.settings.marker_scale",
+                60, 160, this.markerScalePercent, 5, 0,
+                Component.literal("%"), value -> this.markerScalePercent = (int) value);
         cursorY += rowHeight + sectionGap;
 
         // ---------- 网络 ----------
@@ -228,15 +245,19 @@ public final class PingSettingsScreen extends Screen {
         // ---------- 底部按钮（钉在面板底部，不随滚动；必须最后加，绘制在最上层） ----------
         int buttonGap = 6;
         int buttonWidth = Math.max(20, (contentWidth - buttonGap * 2) / 3);
-        this.addRenderableWidget(Button.builder(Component.translatable("vmfashion.ping.settings.done"),
-                        button -> saveAndClose())
-                .bounds(left, buttonRowY, buttonWidth, rowHeight).build());
-        this.addRenderableWidget(Button.builder(Component.translatable("vmfashion.ping.settings.cancel"),
-                        button -> onClose())
-                .bounds(left + buttonWidth + buttonGap, buttonRowY, buttonWidth, rowHeight).build());
-        this.addRenderableWidget(Button.builder(Component.translatable("vmfashion.ping.settings.defaults"),
-                        button -> resetToDefaults())
-                .bounds(left + (buttonWidth + buttonGap) * 2, buttonRowY, buttonWidth, rowHeight).build());
+        this.addRenderableWidget(ThemedButton.create(
+                        Component.translatable("vmfashion.ping.settings.done"),
+                        button -> saveAndClose(),
+                        left, buttonRowY, buttonWidth, rowHeight)
+                .withAccented(true));
+        this.addRenderableWidget(ThemedButton.create(
+                Component.translatable("vmfashion.ping.settings.cancel"),
+                button -> onClose(),
+                left + buttonWidth + buttonGap, buttonRowY, buttonWidth, rowHeight));
+        this.addRenderableWidget(ThemedButton.create(
+                Component.translatable("vmfashion.ping.settings.defaults"),
+                button -> resetToDefaults(),
+                left + (buttonWidth + buttonGap) * 2, buttonRowY, buttonWidth, rowHeight));
     }
 
     // ==================== 控件工厂 ====================
@@ -262,12 +283,12 @@ public final class PingSettingsScreen extends Screen {
             return;
         }
         boolean[] state = {initial};
-        Button[] holder = new Button[1];
-        holder[0] = Button.builder(toggleLabel(labelKey, state[0]), button -> {
+        ThemedButton[] holder = new ThemedButton[1];
+        holder[0] = ThemedButton.create(toggleLabel(labelKey, state[0]), button -> {
             state[0] = !state[0];
             setter.accept(state[0]);
             holder[0].setMessage(toggleLabel(labelKey, state[0]));
-        }).bounds(x, y, width, rowHeight).build();
+        }, x, y, width, rowHeight);
         this.addRenderableWidget(holder[0]);
     }
 
@@ -284,10 +305,10 @@ public final class PingSettingsScreen extends Screen {
         int rowGap = metrics.rowGap();
         int sectionGap = metrics.sectionGap();
         int labelHeight = metrics.labelHeight();
-        // 显示：4 行 + 分区标题
-        int display = labelHeight + 4 * rowHeight + 3 * rowGap;
-        // 高级：3 行 + 分区标题 + 分区前间距
-        int advanced = sectionGap + labelHeight + 3 * rowHeight + 2 * rowGap;
+        // 显示：5 行 + 分区标题
+        int display = labelHeight + 5 * rowHeight + 4 * rowGap;
+        // 高级：4 行 + 分区标题 + 分区前间距
+        int advanced = sectionGap + labelHeight + 4 * rowHeight + 3 * rowGap;
         // 网络：URL 输入框 + 实际地址说明行 + 分区标题 + 分区前间距
         int network = sectionGap + labelHeight + rowHeight + rowGap + labelHeight + SettingsLayout.BOTTOM_GAP;
         // 底部按钮
@@ -306,10 +327,13 @@ public final class PingSettingsScreen extends Screen {
         this.showPlayerNames = defaults.isShowPlayerNames();
         this.playSound = defaults.isPlaySound();
         this.showEdgeIndicator = defaults.isShowEdgeIndicator();
+        this.showEntityIcons = defaults.isShowEntityIcons();
+        this.trackEntities = defaults.isTrackEntities();
         this.showStatus = defaults.isShowStatus();
         this.degradeToLocal = defaults.isDegradeToLocal();
         this.debugLogging = defaults.isDebugLogging();
         this.volumePercent = Math.round(defaults.getSoundVolume() * 100f);
+        this.markerScalePercent = defaults.getMarkerScalePercent();
         this.maxIconDistance = defaults.getMaxIconDistance();
         this.pingTtlSeconds = defaults.getPingTtlSeconds();
         this.pollTimeoutSeconds = defaults.getPollTimeoutSeconds();
@@ -329,10 +353,13 @@ public final class PingSettingsScreen extends Screen {
             ping.setShowPlayerNames(this.showPlayerNames);
             ping.setPlaySound(this.playSound);
             ping.setShowEdgeIndicator(this.showEdgeIndicator);
+            ping.setShowEntityIcons(this.showEntityIcons);
+            ping.setTrackEntities(this.trackEntities);
             ping.setShowStatus(this.showStatus);
             ping.setDegradeToLocal(this.degradeToLocal);
             ping.setDebugLogging(this.debugLogging);
             ping.setSoundVolume(this.volumePercent / 100f);
+            ping.setMarkerScalePercent(this.markerScalePercent);
             ping.setMaxIconDistance(this.maxIconDistance);
             ping.setPingTtlSeconds(this.pingTtlSeconds);
             ping.setPollTimeoutSeconds(this.pollTimeoutSeconds);
@@ -379,12 +406,11 @@ public final class PingSettingsScreen extends Screen {
 
     @Override
     public void extractRenderState(GuiGraphicsExtractor context, int mouseX, int mouseY, float partialTick) {
-        context.fill(0, 0, this.width, this.height, UiStyle.OVERLAY_COLOR);
+        context.fill(0, 0, this.width, this.height, VanillaStyle.overlayColor());
         VanillaStyle.panel(context, panelX, panelY, panelWidth, panelHeight, 1.0f);
+        VanillaStyle.headerBanner(context, panelX, panelY, panelWidth, SettingsLayout.TITLE_HEIGHT, 1.0f);
         drawCentered(context, this.title, panelX + panelWidth / 2,
-                panelY + (SettingsLayout.TITLE_HEIGHT - this.font.lineHeight) / 2 + 1, UiStyle.TEXT_COLOR);
-        VanillaStyle.separator(context, panelX + 1, panelX + panelWidth - 1,
-                panelY + SettingsLayout.TITLE_HEIGHT, 1.0f);
+                panelY + (SettingsLayout.TITLE_HEIGHT - this.font.lineHeight) / 2 + 1, VanillaStyle.textColor());
 
         int labelX = panelX + SettingsLayout.PADDING;
         drawSectionLabel(context, "vmfashion.ping.settings.section.display", sectionDisplayY, labelX);
@@ -396,7 +422,8 @@ public final class PingSettingsScreen extends Screen {
             Component line = effectiveUrl.isBlank()
                     ? Component.translatable("vmfashion.ping.settings.api_url.local_only")
                     : Component.translatable("vmfashion.ping.settings.api_url.effective", effectiveUrl);
-            context.text(this.font, line, labelX, effectiveUrlY, UiStyle.MUTED_COLOR, false);
+            context.text(this.font, line, labelX, effectiveUrlY, VanillaStyle.mutedTextColor(),
+                    VanillaStyle.useTextShadow());
         }
 
         super.extractRenderState(context, mouseX, mouseY, partialTick);
@@ -407,7 +434,8 @@ public final class PingSettingsScreen extends Screen {
         if (!rowVisible(y, labelHeight)) {
             return;
         }
-        context.text(this.font, Component.translatable(key), x, y, UiStyle.ACCENT_COLOR, false);
+        context.text(this.font, Component.translatable(key), x, y, VanillaStyle.accentColor(),
+                VanillaStyle.useTextShadow());
     }
 
     /** 内容溢出时在视口上下沿画一条极淡的提示线。 */
@@ -417,11 +445,12 @@ public final class PingSettingsScreen extends Screen {
         }
         int x0 = panelX + SettingsLayout.PADDING;
         int x1 = panelX + panelWidth - SettingsLayout.PADDING;
+        int hintColor = VanillaStyle.palette().separatorDark();
         if (scroll > 0) {
-            context.fill(x0, viewportTop - 2, x1, viewportTop - 1, 0x40000000);
+            context.fill(x0, viewportTop - 2, x1, viewportTop - 1, hintColor);
         }
         if (scroll < maxScroll) {
-            context.fill(x0, viewportBottom + 1, x1, viewportBottom + 2, 0x40000000);
+            context.fill(x0, viewportBottom + 1, x1, viewportBottom + 2, hintColor);
         }
     }
 
@@ -443,6 +472,6 @@ public final class PingSettingsScreen extends Screen {
 
     private void drawCentered(GuiGraphicsExtractor context, Component text, int centerX, int y, int color) {
         String plain = text.getString();
-        context.text(this.font, plain, centerX - this.font.width(plain) / 2, y, color, false);
+        context.text(this.font, plain, centerX - this.font.width(plain) / 2, y, color, VanillaStyle.useTextShadow());
     }
 }

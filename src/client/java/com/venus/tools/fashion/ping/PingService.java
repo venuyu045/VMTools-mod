@@ -51,6 +51,10 @@ public final class PingService {
     private volatile ToolsConfig config;
     /** HUD 元素只允许注册一次（配置热更新 / 开发环境重复初始化都不能重复注册）。 */
     private boolean hudRegistered;
+    /** 上一次打印标点渲染异常的时刻（限流，避免每帧刷屏）。 */
+    private volatile long lastRenderErrorLogMs;
+    /** 最近一次渲染捕获到的异常摘要（供 /vmfashion ping debug 诊断）。 */
+    private volatile String lastRenderError = "";
     /** "检测到独立 VMPing"的提示只发一次，避免每次 tick 刷屏。 */
     private boolean standaloneWarningSent;
     /** 是否装了独立 VMPing（初始化时查一次；tick 里每帧查 FabricLoader 没必要）。 */
@@ -61,6 +65,11 @@ public final class PingService {
 
     public static PingService getInstance() {
         return INSTANCE;
+    }
+
+    /** 最近一次标点 HUD 渲染异常摘要（空串表示正常）。 */
+    public String lastRenderError() {
+        return lastRenderError;
     }
 
     /** 全局中继（渲染 / 命令 / 界面都从这里取状态）。 */
@@ -107,8 +116,13 @@ public final class PingService {
                         try {
                             PingRenderer.render(graphics, deltaTracker);
                         } catch (Throwable t) {
-                            // 渲染路径异常只影响这一帧，绝不能让游戏崩
-                            ToolsClient.LOGGER.debug("标点渲染失败（忽略本帧）: {}", t.toString());
+                            // 渲染路径异常只影响这一帧，绝不能让游戏崩；但限流记进 WARN 防止隐性报错被吞
+                            lastRenderError = t.toString();
+                            long now = System.currentTimeMillis();
+                            if (now - lastRenderErrorLogMs >= 10_000L) {
+                                lastRenderErrorLogMs = now;
+                                ToolsClient.LOGGER.warn("标点渲染失败（忽略本帧）: {}", t.toString(), t);
+                            }
                         }
                         try {
                             StatusOverlay.render(graphics);

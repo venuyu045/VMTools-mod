@@ -15,7 +15,7 @@ import com.venus.tools.fashion.cosmetic.PackLoader;
 import com.venus.tools.fashion.cosmetic.WardrobeCollection;
 import com.venus.tools.fashion.gui.WardrobeScreen;
 import com.venus.tools.fashion.ping.PingService;
-import com.venus.tools.fashion.ping.gui.PingWheelScreen;
+import com.venus.tools.fashion.ping.core.PingAction;
 import com.venus.tools.fashion.render.CosmeticAssets;
 import com.venus.tools.fashion.resource.ClientResourceReloader;
 import com.venus.tools.fashion.resource.DefaultPackInstaller;
@@ -278,17 +278,16 @@ public class ToolsClient implements ClientModInitializer {
             Minecraft minecraft = Minecraft.getInstance();
             if (minecraft != null && minecraft.gui.screen() == null && minecraft.player != null
                     && config != null && config.getPing().isEnabled()) {
-                PingWheelScreen.openFromKey();
+                PingAction.pingAtCrosshair();
             }
         });
     }
 
     /** 步骤 12：进服 / 退服 / 每 tick / 退出。 */
     private void registerLifecycleEvents() {
-        // 进服：同步层认证 + 标点中继启动
+        // 进服：同步层认证（内部会转发 AssetSyncService.onJoin，不重复调用）+ 标点中继启动
         ClientPlayConnectionEvents.JOIN.register((handler, sender, client) -> {
             runQuietly("进服同步", () -> SyncService.getInstance().onJoin());
-            runQuietly("进服资产下发", () -> AssetSyncService.getInstance().onJoin());
             runQuietly("进服标点", () -> PingService.getInstance().onJoin());
         });
 

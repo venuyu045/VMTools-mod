@@ -125,11 +125,17 @@ public class HealthMonitorManager {
         int delay = config.getConfirmDelay();
         LOGGER.debug("调度确认命令: {} (延迟{}ms)", confirmCommand, delay);
 
-        // 在新线程中延迟执行
+        // 记录触发瞬间的连接对象，防止延迟等待期间玩家退服/切服后把确认命令误发给新服
+        final var expectedConnection = client.getConnection();
         Thread confirmThread = new Thread(() -> {
             try {
                 Thread.sleep(delay);
                 client.execute(() -> {
+                    if (client.player == null || client.getConnection() == null
+                            || client.getConnection() != expectedConnection) {
+                        LOGGER.debug("玩家连接已变化或断开，取消自动确认命令发送");
+                        return;
+                    }
                     try {
                         String actualConfirm = confirmCommand.startsWith("/")
                                 ? confirmCommand.substring(1)

@@ -11,17 +11,14 @@ import java.util.UUID;
  *   <li>{@code playerUuid} / {@code playerName}：标点发起者（服务端从 token 里取，客户端伪造不了）；</li>
  *   <li>{@code dimension}：维度 id 字符串（{@code minecraft:overworld}）；</li>
  *   <li>{@code x/y/z}：世界坐标；</li>
- *   <li>{@code kind}：标点类型；</li>
- *   <li>{@code targetUuid/targetName}：点到实体时带上（可选）；</li>
+ *   <li>{@code kind}：标点类型（纯标点模式下由目标类型自动着色映射）；</li>
+ *   <li>{@code targetUuid/targetName/targetType}：点到实体时带上（可选）；</li>
  *   <li>{@code serverTime} / {@code expiresAt}：服务端时间戳与过期时间（毫秒）；</li>
  *   <li>{@code local}：是否是"只在自己这边显示"的降级标点（中继不可用时）。</li>
  * </ul>
  *
  * <p>为什么用 record：标点每帧都可能被读取，不可变对象不需要防御性拷贝，也不会有
  * "渲染线程读到一半被改了"的并发问题；构造后即完整。
- *
- * <p>合订版适配：只改包名（{@code com.venus.tools.fashion.ping.core}）；数据形状与服务端协议保持一致，
- * 不随合订而改变。
  */
 public record PingData(
         String id,
@@ -35,20 +32,59 @@ public record PingData(
         PingKind kind,
         UUID targetUuid,
         String targetName,
+        String targetType,
         long serverTime,
         long expiresAt,
         boolean local
 ) {
 
-    /** 本地标点（降级模式）的构造：没有服务端 id/seq，过期时间由客户端自己算。 */
+    /** 兼容旧调用的 14 参数构造器（{@code targetType} 缺省为空串）。 */
+    public PingData(
+            String id,
+            long seq,
+            UUID playerUuid,
+            String playerName,
+            String dimension,
+            double x,
+            double y,
+            double z,
+            PingKind kind,
+            UUID targetUuid,
+            String targetName,
+            long serverTime,
+            long expiresAt,
+            boolean local
+    ) {
+        this(id, seq, playerUuid, playerName, dimension, x, y, z, kind,
+                targetUuid, targetName, "", serverTime, expiresAt, local);
+    }
+
+    /** 本地标点（降级或乐观占位）的构造：没有服务端 id/seq，过期时间由客户端自己算。 */
     public static PingData local(UUID playerUuid, String playerName, String dimension,
                                  double x, double y, double z, PingKind kind,
                                  UUID targetUuid, String targetName,
                                  long nowMs, long ttlMs) {
+        return local(playerUuid, playerName, dimension, x, y, z, kind,
+                targetUuid, targetName, "", nowMs, ttlMs);
+    }
+
+    /** 带实体类型标识的本地标点构造。 */
+    public static PingData local(UUID playerUuid, String playerName, String dimension,
+                                 double x, double y, double z, PingKind kind,
+                                 UUID targetUuid, String targetName, String targetType,
+                                 long nowMs, long ttlMs) {
         return new PingData(
                 "local-" + Long.toHexString(nowMs) + "-" + Integer.toHexString((int) (x * 31 + z * 17 + y)),
                 -1L, playerUuid, playerName, dimension, x, y, z, kind,
-                targetUuid, targetName, nowMs, nowMs + Math.max(1_000L, ttlMs), true);
+                targetUuid, targetName, targetType == null ? "" : targetType,
+                nowMs, nowMs + Math.max(1_000L, ttlMs), true);
+    }
+
+    /** 是否指向了某个实体（具备实体 UUID 或实体名/类型）。 */
+    public boolean hasEntityTarget() {
+        return targetUuid != null
+                || (targetType != null && !targetType.isBlank())
+                || (targetName != null && !targetName.isBlank());
     }
 
     /** 是否已过期（用服务端时间与本地时钟的差值判断，见 {@link PingClock}）。 */
@@ -59,6 +95,11 @@ public record PingData(
     /** 剩余存活毫秒数（已过期返回 0）。 */
     public long remainingMs(long nowMs) {
         return Math.max(0L, expiresAt - nowMs);
+    }
+
+    /** 已存活毫秒数（用于弹出与脉冲扩散动画）。 */
+    public long ageMs(long nowMs) {
+        return Math.max(0L, nowMs - serverTime);
     }
 
     /**

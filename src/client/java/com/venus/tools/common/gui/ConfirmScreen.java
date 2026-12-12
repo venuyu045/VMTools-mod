@@ -2,11 +2,11 @@ package com.venus.tools.common.gui;
 
 import com.venus.tools.common.gui.VanillaStyle;
 import com.venus.tools.common.config.UiStyle;
+import com.venus.tools.common.gui.component.ThemedButton;
 import com.venus.tools.common.gui.component.ToastWidget;
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.Screen;
-import net.minecraft.client.gui.components.Button;
 import net.minecraft.network.chat.Component;
 
 import java.util.function.Consumer;
@@ -58,52 +58,49 @@ public class ConfirmScreen extends Screen {
     protected void init() {
         int centerX = this.width / 2;
         int centerY = this.height / 2;
-        int panelX = centerX - PANEL_WIDTH / 2;
-        int panelY = centerY - PANEL_HEIGHT / 2;
+        int panelX = Math.max(4, centerX - PANEL_WIDTH / 2);
+        int panelY = Math.max(4, centerY - PANEL_HEIGHT / 2);
 
         int buttonY = panelY + PANEL_HEIGHT - 30;
         int buttonWidth = 70;
 
         // 确认按钮
-        this.addRenderableWidget(Button.builder(
+        this.addRenderableWidget(ThemedButton.create(
                 confirmText,
                 button -> {
                     if (onConfirm != null) onConfirm.run();
                     onClose();
-                }
-        ).bounds(centerX - buttonWidth - 10, buttonY, buttonWidth, 20).build());
+                },
+                panelX + PANEL_WIDTH / 2 - buttonWidth - 10, buttonY, buttonWidth, 20));
 
         // 取消按钮
-        this.addRenderableWidget(Button.builder(
+        this.addRenderableWidget(ThemedButton.create(
                 Component.translatable("vmtools.gui.cancel"),
                 button -> {
                     if (onCancel != null) onCancel.run();
                     onClose();
-                }
-        ).bounds(centerX + 10, buttonY, buttonWidth, 20).build());
+                },
+                panelX + PANEL_WIDTH / 2 + 10, buttonY, buttonWidth, 20));
     }
 
     @Override
     public void extractRenderState(GuiGraphicsExtractor context, int mouseX, int mouseY, float delta) {
-        // 半透明遮罩：与衣柜同一档（原版容器界面的遮罩，不遮死，能看见背后的世界）
-        context.fill(0, 0, this.width, this.height, UiStyle.OVERLAY_COLOR);
+        context.fill(0, 0, this.width, this.height, VanillaStyle.overlayColor());
 
         int centerX = this.width / 2;
         int centerY = this.height / 2;
-        int panelX = centerX - PANEL_WIDTH / 2;
-        int panelY = centerY - PANEL_HEIGHT / 2;
+        int panelX = Math.max(4, centerX - PANEL_WIDTH / 2);
+        int panelY = Math.max(4, centerY - PANEL_HEIGHT / 2);
+        int panelCenterX = panelX + PANEL_WIDTH / 2;
 
-        // 原版容器面板（黑外框 + 白高光 + 深灰阴影 + 像素圆角）
+        // 容器面板 + 渐变头带
         VanillaStyle.panel(context, panelX, panelY, PANEL_WIDTH, PANEL_HEIGHT, 1.0f);
+        VanillaStyle.headerBanner(context, panelX, panelY, PANEL_WIDTH, HEADER_HEIGHT, 1.0f);
+        VanillaStyle.drawCenteredText(context, this.font, title, panelCenterX,
+                panelY + (HEADER_HEIGHT - this.font.lineHeight) / 2, VanillaStyle.textColor());
 
-        // 头部分隔线（原版「1px 深灰 + 1px 白」双线），标题居中
-        VanillaStyle.separator(context, panelX + 1, panelX + PANEL_WIDTH - 1,
-                panelY + HEADER_HEIGHT, 1.0f);
-        drawCenteredText(context, title, centerX,
-                panelY + (HEADER_HEIGHT - this.font.lineHeight) / 2, UiStyle.TEXT_COLOR);
-
-        // 消息：危险操作的说明用深红，普通说明用正文色
-        drawCenteredText(context, message, centerX, panelY + 45, UiStyle.DANGER_COLOR);
+        // 消息
+        VanillaStyle.drawCenteredText(context, this.font, message, panelCenterX, panelY + 45, VanillaStyle.dangerColor());
 
         super.extractRenderState(context, mouseX, mouseY, delta);
 
@@ -139,5 +136,10 @@ public class ConfirmScreen extends Screen {
     @Override
     public boolean isPauseScreen() {
         return false;
+    }
+
+    @Override
+    public boolean isInGameUi() {
+        return this.minecraft != null && this.minecraft.level != null;
     }
 }

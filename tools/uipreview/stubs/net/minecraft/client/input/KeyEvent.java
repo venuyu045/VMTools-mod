@@ -17,4 +17,9 @@ public record KeyEvent(int key, int scancode, int modifiers) implements InputWit
     public int keycode() {
         return key;
     }
+
+    /** 与游戏内一致：判断是否为 ESC 键（GLFW_KEY_ESCAPE = 256）。 */
+    public boolean isEscape() {
+        return key == 256;
+    }
 }

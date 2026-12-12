@@ -4,7 +4,7 @@ import com.mojang.blaze3d.platform.InputConstants;
 import com.venus.tools.ToolsClient;
 import com.venus.tools.common.config.PingSettings;
 import com.venus.tools.fashion.ping.PingService;
-import com.venus.tools.fashion.ping.gui.PingWheelScreen;
+import com.venus.tools.fashion.ping.core.PingAction;
 import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
@@ -114,7 +114,7 @@ public final class KeyBindings {
         if (consumeAll(pingWheel) && minecraft.gui.screen() == null && minecraft.player != null) {
             PingSettings settings = PingService.getInstance().settings();
             if (settings.isEnabled()) {
-                PingWheelScreen.openFromKey();
+                PingAction.pingAtCrosshair();
             }
         }
     }

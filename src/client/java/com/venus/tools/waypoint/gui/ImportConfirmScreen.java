@@ -2,42 +2,37 @@ package com.venus.tools.waypoint.gui;
 
 import com.venus.tools.ToolsClient;
 import com.venus.tools.common.gui.VanillaStyle;
-import com.venus.tools.waypoint.WaypointGroup;
-import com.venus.tools.waypoint.WaypointIO;
-import com.venus.tools.waypoint.WaypointManager;
+import com.venus.tools.common.gui.component.ThemedButton;
 import com.venus.tools.common.gui.component.ToastWidget;
-import net.minecraft.client.input.MouseButtonEvent;
+import com.venus.tools.waypoint.Waypoint;
+import com.venus.tools.waypoint.WaypointGroup;
+import com.venus.tools.waypoint.WaypointManager;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.Screen;
-import net.minecraft.client.gui.components.Button;
 import net.minecraft.network.chat.Component;
 
 import java.util.List;
 
 /**
- * 导入确认界面
+ * 导入确认界面 —— MC 原版容器风格，并展示前几条分组与命令摘要防止误导入。
  */
 public class ImportConfirmScreen extends Screen {
 
-    private static final int PANEL_WIDTH = 280;
-    private static final int PANEL_HEIGHT = 180;
-
-    // 颜色
-    private static final int PANEL_COLOR = VanillaStyle.PANEL_COLOR;
-    private static final int HEADER_COLOR = VanillaStyle.PANEL_COLOR;
-    private static final int TEXT_COLOR = VanillaStyle.TEXT_COLOR;
-    private static final int ACCENT_COLOR = VanillaStyle.ACCENT_COLOR;
-    private static final int SUCCESS_COLOR = VanillaStyle.SUCCESS_COLOR;
-    private static final int WARNING_COLOR = VanillaStyle.ACCENT_COLOR;
-    private static final int DANGER_COLOR = VanillaStyle.DANGER_COLOR;
+    private static final int PANEL_WIDTH = 316;
+    private static final int PANEL_HEIGHT = 236;
+    private static final int HEADER_HEIGHT = 24;
+    private static final int PADDING = 12;
 
     private final Screen parent;
     private final List<WaypointGroup> importGroups;
     private final int totalWaypoints;
-    private int importMode = 0; // 0=追加, 1=替换
+
+    private int panelX;
+    private int panelY;
+    private int importMode = 0; // 0 = 追加，1 = 替换
 
     public ImportConfirmScreen(Screen parent, List<WaypointGroup> importGroups) {
-        super(Component.literal("确认导入"));
+        super(Component.literal("确认导入路径点"));
         this.parent = parent;
         this.importGroups = importGroups;
         this.totalWaypoints = importGroups.stream()
@@ -48,110 +43,119 @@ public class ImportConfirmScreen extends Screen {
     @Override
     protected void init() {
         int centerX = this.width / 2;
-        int centerY = this.height / 2;
-        int panelX = centerX - PANEL_WIDTH / 2;
-        int panelY = centerY - PANEL_HEIGHT / 2;
+        this.panelX = Math.max(4, centerX - PANEL_WIDTH / 2);
+        this.panelY = Math.max(4, (this.height - PANEL_HEIGHT) / 2);
 
-        int buttonY = panelY + PANEL_HEIGHT - 35;
-        int buttonWidth = 80;
+        int buttonY = panelY + PANEL_HEIGHT - 30;
+        int btnW = 84;
+        int gap = 8;
+        int startX = panelX + (PANEL_WIDTH - (btnW * 3 + gap * 2)) / 2;
 
-        // 追加模式按钮
-        this.addRenderableWidget(Button.builder(
+        // 追加导入
+        this.addRenderableWidget(ThemedButton.create(
                 Component.literal("追加导入"),
                 button -> {
                     importMode = 0;
                     doImport();
-                }
-        ).bounds(centerX - buttonWidth - 10, buttonY, buttonWidth, 25).build());
+                },
+                startX, buttonY, btnW, 20));
 
-        // 替换模式按钮
-        this.addRenderableWidget(Button.builder(
+        // 替换全部
+        this.addRenderableWidget(ThemedButton.create(
                 Component.literal("替换全部"),
                 button -> {
                     importMode = 1;
                     doImport();
-                }
-        ).bounds(centerX + 10, buttonY, buttonWidth, 25).build());
+                },
+                startX + btnW + gap, buttonY, btnW, 20));
 
-        // 取消按钮
-        this.addRenderableWidget(Button.builder(
+        // 取消
+        this.addRenderableWidget(ThemedButton.create(
                 Component.literal("取消"),
-                button -> onClose()
-        ).bounds(centerX - 30, buttonY + 30, 60, 20).build());
+                button -> onClose(),
+                startX + (btnW + gap) * 2, buttonY, btnW, 20));
     }
 
     @Override
     public void extractRenderState(GuiGraphicsExtractor context, int mouseX, int mouseY, float delta) {
-        // 半透明背景
-        context.fill(0, 0, this.width, this.height, 0x80000000);
-
-        int centerX = this.width / 2;
-        int centerY = this.height / 2;
-        int panelX = centerX - PANEL_WIDTH / 2;
-        int panelY = centerY - PANEL_HEIGHT / 2;
-
-        // 面板背景
+        context.fill(0, 0, this.width, this.height, VanillaStyle.overlayColor());
         VanillaStyle.panel(context, panelX, panelY, PANEL_WIDTH, PANEL_HEIGHT);
+        VanillaStyle.headerBanner(context, panelX, panelY, PANEL_WIDTH, HEADER_HEIGHT, 1.0f);
 
-        // 头部
-        VanillaStyle.bevel(context, panelX, panelY, PANEL_WIDTH, 25, HEADER_COLOR, false);
-        drawCenteredText(context, "确认导入", centerX, panelY + 7, TEXT_COLOR);
+        int centerX = panelX + PANEL_WIDTH / 2;
+        drawCenteredText(context, "确认导入路径点", centerX, panelY + 8, VanillaStyle.textColor());
 
-        int contentY = panelY + 35;
+        // 统计概览行
+        String summary = "共 " + importGroups.size() + " 个分组 / " + totalWaypoints + " 个路径点";
+        drawCenteredText(context, summary, centerX, panelY + 32, VanillaStyle.successColor());
 
-        // 导入预览
-        drawCenteredText(context, "检测到以下数据：", centerX, contentY, TEXT_COLOR);
-        contentY += 25;
+        // 原版凹槽预览框（列出分组及示例命令，确保命令内容透明可见）
+        int boxX = panelX + PADDING;
+        int boxY = panelY + 46;
+        int boxW = PANEL_WIDTH - PADDING * 2;
+        int boxH = 110;
+        VanillaStyle.slot(context, boxX, boxY, boxW, boxH);
 
-        // 统计信息
-        drawCenteredText(context, "分组数量: " + importGroups.size(), centerX, contentY, SUCCESS_COLOR);
-        contentY += 18;
-        drawCenteredText(context, "路径点数量: " + totalWaypoints, centerX, contentY, SUCCESS_COLOR);
-        contentY += 25;
+        context.enableScissor(boxX + 2, boxY + 2, boxX + boxW - 2, boxY + boxH - 2);
+        int rowY = boxY + 6;
+        int shownRows = 0;
+        for (WaypointGroup group : importGroups) {
+            if (rowY > boxY + boxH - 14) {
+                break;
+            }
+            VanillaStyle.colorBadge(context, boxX + 6, rowY + 1, 7, group.getColor().getARGB(), 1.0f);
+            String gText = trimToWidth(group.getName() + " (" + group.getWaypointCount() + ")", boxW - 24);
+            VanillaStyle.drawText(context, this.font, gText, boxX + 17, rowY, VanillaStyle.textColor());
+            rowY += 13;
+            shownRows++;
 
-        // 分组列表
-        drawCenteredText(context, "分组列表:", centerX, contentY, WARNING_COLOR);
-        contentY += 18;
-
-        for (int i = 0; i < Math.min(importGroups.size(), 3); i++) {
-            WaypointGroup group = importGroups.get(i);
-            String text = "  " + group.getColor().getEmoji() + " " + group.getName() +
-                    " (" + group.getWaypointCount() + "个)";
-            drawCenteredText(context, text, centerX, contentY, TEXT_COLOR);
-            contentY += 15;
+            // 每个分组展示前 2 条命令，方便玩家核对来源文件安全性
+            List<Waypoint> wps = group.getWaypoints();
+            for (int wi = 0; wi < Math.min(2, wps.size()) && rowY <= boxY + boxH - 12; wi++) {
+                Waypoint wp = wps.get(wi);
+                String sample = "  - " + wp.getName() + "  (" + wp.getDisplayCommand() + ")";
+                VanillaStyle.drawText(context, this.font, trimToWidth(sample, boxW - 18),
+                        boxX + 10, rowY, VanillaStyle.mutedTextColor());
+                rowY += 11;
+            }
         }
-
-        if (importGroups.size() > 3) {
-            drawCenteredText(context, "... 还有 " + (importGroups.size() - 3) + " 个分组",
-                    centerX, contentY, VanillaStyle.MUTED_COLOR);
-            contentY += 15;
+        if (importGroups.size() > shownRows) {
+            String more = "... 另有 " + (importGroups.size() - shownRows) + " 个分组";
+            VanillaStyle.drawText(context, this.font, more, boxX + 8, boxY + boxH - 13, VanillaStyle.mutedTextColor());
         }
-
-        contentY += 10;
+        context.disableScissor();
 
         // 导入模式说明
-        drawCenteredText(context, "追加导入: 保留现有数据，添加新路径点", centerX, contentY, VanillaStyle.MUTED_COLOR);
-        contentY += 15;
-        drawCenteredText(context, "替换全部: 清空现有数据，只保留导入的数据", centerX, contentY, DANGER_COLOR);
+        int hintY = boxY + boxH + 7;
+        drawCenteredText(context, "追加导入：保留现有数据并追加新路径点", centerX, hintY, VanillaStyle.textColor());
+        drawCenteredText(context, "替换全部：清空当前全部路径点后再导入", centerX, hintY + 12, VanillaStyle.dangerColor());
 
-        // 渲染子组件
+        // 底部分隔线
+        VanillaStyle.separator(context, panelX + 6, panelX + PANEL_WIDTH - 6, panelY + PANEL_HEIGHT - 38);
+
         super.extractRenderState(context, mouseX, mouseY, delta);
-
-        // 全局 Toast 提示（保存/删除/校验失败的反馈）
         ToastWidget.render(context);
+    }
+
+    private String trimToWidth(String text, int maxWidth) {
+        if (text == null || maxWidth <= 0) {
+            return "";
+        }
+        if (this.font.width(text) <= maxWidth) {
+            return text;
+        }
+        String ellipsis = "...";
+        int limit = Math.max(0, maxWidth - this.font.width(ellipsis));
+        String clipped = this.font.plainSubstrByWidth(text, limit);
+        return clipped + ellipsis;
     }
 
     private void doImport() {
         WaypointManager manager = ToolsClient.getInstance().getWaypointManager();
-
         if (importMode == 1) {
-            // 替换模式：清空现有数据
             manager.getGroups().clear();
         }
-
-        // 导入数据
         int count = manager.importWaypoints(importGroups);
-
         ToastWidget.showSuccess("成功导入 " + count + " 个路径点");
         onClose();
     }
@@ -163,19 +167,17 @@ public class ImportConfirmScreen extends Screen {
         }
     }
 
-    @Override
-    public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
-        return super.mouseClicked(event, doubleClick);
-    }
-
-    // 绘制工具
     private void drawCenteredText(GuiGraphicsExtractor context, String text, int centerX, int y, int color) {
-        int textWidth = this.font.width(text);
-        context.text(this.font, text, centerX - textWidth / 2, y, color, false);
+        VanillaStyle.drawCenteredText(context, this.font, text, centerX, y, color);
     }
 
     @Override
     public boolean isPauseScreen() {
         return false;
+    }
+
+    @Override
+    public boolean isInGameUi() {
+        return this.minecraft != null && this.minecraft.level != null;
     }
 }

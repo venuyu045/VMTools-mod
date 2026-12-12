@@ -17,6 +17,9 @@ public final class LocalLoadout {
     /** 分类 key（小写）→ 时装全局 ID。 */
     private final Map<String, String> worn = new LinkedHashMap<>();
 
+    /** 穿戴变化版本号：用于在暂停/主菜单等 gameTime 不推进时也能立即失效渲染缓存。 */
+    private volatile long revision = 0L;
+
     private LocalLoadout() {
     }
 
@@ -24,12 +27,18 @@ public final class LocalLoadout {
         return INSTANCE;
     }
 
+    public synchronized long revision() {
+        return revision;
+    }
+
     public synchronized String get(String categoryKey) {
-        return worn.get(categoryKey);
+        String slot = normalizeSlot(categoryKey);
+        return slot.isEmpty() ? null : worn.get(slot);
     }
 
     public synchronized void wear(CosmeticDefinition cosmetic) {
         worn.put(cosmetic.category().key(), cosmetic.id());
+        revision++;
         // 纯本地模式下没有云端兜底，改完立刻请求落盘（LoadoutStore 内部 debounce，连续换装只写一次）
         LoadoutStore.requestSave();
     }
@@ -53,6 +62,7 @@ public final class LocalLoadout {
             return;
         }
         worn.put(slot, id);
+        revision++;
         LoadoutStore.requestSave();
     }
 
@@ -102,8 +112,13 @@ public final class LocalLoadout {
     }
 
     public synchronized String unwear(String categoryKey) {
-        String removed = worn.remove(categoryKey);
+        String slot = normalizeSlot(categoryKey);
+        if (slot.isEmpty()) {
+            return null;
+        }
+        String removed = worn.remove(slot);
         if (removed != null) {
+            revision++;
             LoadoutStore.requestSave();
         }
         return removed;
@@ -113,6 +128,7 @@ public final class LocalLoadout {
         boolean changed = !worn.isEmpty();
         worn.clear();
         if (changed) {
+            revision++;
             LoadoutStore.requestSave();
         }
     }
@@ -137,6 +153,7 @@ public final class LocalLoadout {
             });
         }
         // 云端拉回 / 本地文件恢复的穿戴同样要落盘：断网、后端挂了时这就是唯一副本
+        revision++;
         LoadoutStore.requestSave();
     }
 

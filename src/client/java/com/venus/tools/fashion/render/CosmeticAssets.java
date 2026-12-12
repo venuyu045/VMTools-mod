@@ -135,6 +135,10 @@ public final class CosmeticAssets {
         FAILURES.clear();
         // 动画状态绑在旧的 BakedGeoModel 上（骨骼对象会变），必须一起清
         com.venus.tools.fashion.render.anim.AnimationCache.invalidate();
+        // 清理关联的损坏模型拉黑表、自发光遮罩以及 3D 缩略图动态纹理
+        GeoModelRenderer.invalidate();
+        EmissiveMask.invalidate();
+        CosmeticThumbnailRenderer.invalidate();
         // 只释放本模组注册的动态贴图；原版/其它模组的贴图不在这个集合里
         if (!REGISTERED_TEXTURES.isEmpty()) {
             java.util.Set<Identifier> released = new java.util.HashSet<>();

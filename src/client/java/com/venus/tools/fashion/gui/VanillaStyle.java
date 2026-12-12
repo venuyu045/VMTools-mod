@@ -50,6 +50,19 @@ final class VanillaStyle {
         com.venus.tools.common.gui.VanillaStyle.panel(context, x, y, w, h, alpha);
     }
 
+    static void headerBanner(GuiGraphicsExtractor context, int x, int y, int w, int h, float alpha) {
+        com.venus.tools.common.gui.VanillaStyle.headerBanner(context, x, y, w, h, alpha);
+    }
+
+    static void sectionCard(GuiGraphicsExtractor context, int x, int y, int w, int h, float alpha) {
+        com.venus.tools.common.gui.VanillaStyle.sectionCard(context, x, y, w, h, alpha);
+    }
+
+    static void tabItem(GuiGraphicsExtractor context, int x, int y, int w, int h,
+                        boolean active, boolean hovered, float alpha) {
+        com.venus.tools.common.gui.VanillaStyle.tabItem(context, x, y, w, h, active, hovered, alpha);
+    }
+
     static void slot(GuiGraphicsExtractor context, int x, int y, int w, int h) {
         com.venus.tools.common.gui.VanillaStyle.slot(context, x, y, w, h);
     }
@@ -74,5 +87,89 @@ final class VanillaStyle {
 
     static void separator(GuiGraphicsExtractor context, int x0, int x1, int y, float alpha) {
         com.venus.tools.common.gui.VanillaStyle.separator(context, x0, x1, y, alpha);
+    }
+
+    static void displayWell(GuiGraphicsExtractor context, int x, int y, int w, int h, float alpha) {
+        com.venus.tools.common.gui.VanillaStyle.displayWell(context, x, y, w, h, alpha);
+    }
+
+    static void roundedFill(GuiGraphicsExtractor context, int x, int y, int w, int h, int radius, int color) {
+        com.venus.tools.common.gui.VanillaStyle.roundedFill(context, x, y, w, h, radius, color);
+    }
+
+    static void cardFill(GuiGraphicsExtractor context, int x, int y, int w, int h, int color) {
+        com.venus.tools.common.gui.VanillaStyle.cardFill(context, x, y, w, h, color);
+    }
+
+    static void cardOutline(GuiGraphicsExtractor context, int x, int y, int w, int h, int color) {
+        com.venus.tools.common.gui.VanillaStyle.cardOutline(context, x, y, w, h, color);
+    }
+
+    static void colorBadge(GuiGraphicsExtractor context, int x, int y, int size, int argb, float alpha) {
+        com.venus.tools.common.gui.VanillaStyle.colorBadge(context, x, y, size, argb, alpha);
+    }
+
+    static void checkbox(GuiGraphicsExtractor context, int x, int y, int state, boolean hovered) {
+        com.venus.tools.common.gui.VanillaStyle.checkbox(context, x, y, state, hovered);
+    }
+
+    static com.venus.tools.common.gui.ThemePalette palette() {
+        return com.venus.tools.common.gui.VanillaStyle.palette();
+    }
+
+    static boolean isDarkGreen() {
+        return com.venus.tools.common.gui.VanillaStyle.isDarkGreen();
+    }
+
+    static int overlayColor() {
+        return com.venus.tools.common.gui.VanillaStyle.overlayColor();
+    }
+
+    static int panelColor() {
+        return com.venus.tools.common.gui.VanillaStyle.panelColor();
+    }
+
+    static int textColor() {
+        return com.venus.tools.common.gui.VanillaStyle.textColor();
+    }
+
+    static int mutedTextColor() {
+        return com.venus.tools.common.gui.VanillaStyle.mutedTextColor();
+    }
+
+    static int hoverColor() {
+        return com.venus.tools.common.gui.VanillaStyle.hoverColor();
+    }
+
+    static int successColor() {
+        return com.venus.tools.common.gui.VanillaStyle.successColor();
+    }
+
+    static int successSoftColor() {
+        return com.venus.tools.common.gui.VanillaStyle.successSoftColor();
+    }
+
+    static int dangerColor() {
+        return com.venus.tools.common.gui.VanillaStyle.dangerColor();
+    }
+
+    static int accentColor() {
+        return com.venus.tools.common.gui.VanillaStyle.accentColor();
+    }
+
+    static int accentSoftColor() {
+        return com.venus.tools.common.gui.VanillaStyle.accentSoftColor();
+    }
+
+    static int scrollbarColor() {
+        return com.venus.tools.common.gui.VanillaStyle.scrollbarColor();
+    }
+
+    static int scrollbarBgColor() {
+        return com.venus.tools.common.gui.VanillaStyle.scrollbarBgColor();
+    }
+
+    static boolean useTextShadow() {
+        return com.venus.tools.common.gui.VanillaStyle.useTextShadow();
     }
 }

@@ -3,6 +3,8 @@ package com.venus.tools.fashion.resource;
 import com.venus.tools.ToolsClient;
 import com.venus.tools.fashion.cosmetic.PackLoader;
 import com.venus.tools.fashion.loadout.LoadoutService;
+import com.venus.tools.fashion.ping.render.EntityIconResolver;
+import com.venus.tools.fashion.ping.render.PingRenderer;
 import com.venus.tools.fashion.render.CosmeticAssets;
 import net.fabricmc.fabric.api.resource.v1.ResourceLoader;
 import net.fabricmc.fabric.api.resource.v1.reloader.SimpleReloadListener;
@@ -46,6 +48,8 @@ public final class ClientResourceReloader extends SimpleReloadListener<Void> {
         try {
             // 重载后模型/贴图缓存必须作废，否则玩家改了 packs/ 里的文件按 F3+T 看不到变化
             CosmeticAssets.invalidate();
+            EntityIconResolver.invalidateCaches();
+            PingRenderer.invalidateCaches();
             LoadoutService.getInstance().invalidate();
             PackLoader.LoadResult result = PackLoader.reload();
             ToolsClient.LOGGER.info("资源重载：已刷新 {} 件时装", result.cosmeticCount());

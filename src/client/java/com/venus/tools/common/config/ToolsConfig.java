@@ -317,6 +317,16 @@ public final class ToolsConfig {
         getCommon().setAnimationDuration(value);
     }
 
+    /** 委托到 {@link CommonSettings#getUiTheme()}。 */
+    public UiTheme getUiTheme() {
+        return getCommon().getUiTheme();
+    }
+
+    /** 委托到 {@link CommonSettings#setUiTheme(UiTheme)}。 */
+    public void setUiTheme(UiTheme theme) {
+        getCommon().setUiTheme(theme);
+    }
+
     // ==================== 时装配置委托（旧调用点兼容） ====================
 
     /** 委托到 {@link FashionSettings#isEnabled()}。 */

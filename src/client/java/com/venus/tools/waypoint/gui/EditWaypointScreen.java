@@ -3,70 +3,73 @@ package com.venus.tools.waypoint.gui;
 import com.mojang.blaze3d.platform.InputConstants;
 import com.venus.tools.ToolsClient;
 import com.venus.tools.common.gui.VanillaStyle;
+import com.venus.tools.common.gui.component.ThemedButton;
+import com.venus.tools.common.gui.component.ToastWidget;
 import com.venus.tools.waypoint.TeleportService;
 import com.venus.tools.waypoint.Waypoint;
 import com.venus.tools.waypoint.WaypointColor;
 import com.venus.tools.waypoint.WaypointGroup;
 import com.venus.tools.waypoint.WaypointManager;
-import com.venus.tools.common.gui.component.ToastWidget;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.components.EditBox;
+import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.input.MouseButtonEvent;
-import net.minecraft.client.gui.GuiGraphicsExtractor;
-import net.minecraft.client.gui.screens.Screen;
-import net.minecraft.client.gui.components.Button;
-import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.network.chat.Component;
 
 import java.util.ArrayList;
 import java.util.List;
 
 /**
- * 路径点编辑界面（添加/编辑）- 支持选择分组、命令补全、三态自动确认
+ * 路径点编辑界面（添加 / 编辑）—— MC 原版容器弹窗风格，修复 SDL3 鼠标键位与绘制坐标越界。
  */
 public class EditWaypointScreen extends Screen {
 
-    private static final int PANEL_WIDTH = 260;
-    private static final int PANEL_HEIGHT = 260;
+    /** 鼠标左键（MC 26.3 使用 SDL3 1-based 编号）。 */
+    private static final int LEFT_BUTTON = 1;
+
+    private static final int PANEL_WIDTH = 280;
+    private static final int PANEL_HEIGHT = 246;
+    private static final int HEADER_HEIGHT = 24;
     private static final int PADDING = 12;
 
-    /** 命令输入框最大长度（与逃逸命令输入框保持一致） */
-    private static final int COMMAND_MAX_LENGTH = com.venus.tools.waypoint.TeleportService.MAX_COMMAND_LENGTH;
+    /** 命令输入框最大长度（与 TeleportService 保持一致）。 */
+    private static final int COMMAND_MAX_LENGTH = TeleportService.MAX_COMMAND_LENGTH;
 
-    // 颜色定义
-    private static final int PANEL_COLOR = VanillaStyle.PANEL_COLOR;
-    private static final int HEADER_COLOR = VanillaStyle.PANEL_COLOR;
-    private static final int TEXT_COLOR = VanillaStyle.TEXT_COLOR;
-    private static final int ACCENT_COLOR = VanillaStyle.ACCENT_COLOR;
-    private static final int SUBTLE_COLOR = VanillaStyle.MUTED_COLOR;
-    private static final int HOVER_COLOR = VanillaStyle.HOVER_COLOR;
-
-    private final WaypointScreen parentScreen;
+    private final Screen parentScreen;
     private final Waypoint editingWaypoint;
     private final WaypointGroup initialTargetGroup;
     private final boolean isEditMode;
+    private final WaypointManager waypointManager;
 
     private EditBox nameField;
     private EditBox commandField;
     private WaypointColor selectedColor = WaypointColor.GREEN;
-    private WaypointManager waypointManager;
 
     // 分组选择器
-    private List<WaypointGroup> allGroups;
+    private List<WaypointGroup> allGroups = List.of();
     private int selectedGroupIndex = 0;
     private WaypointGroup selectedGroup;
 
-    // 分组选择器布局
-    private int cyclerX, cyclerY, cyclerWidth;
+    // 面板与控件位置
+    private int panelX;
+    private int panelY;
+    private int cyclerX;
+    private int cyclerY;
+    private int cyclerWidth;
     private static final int CYCLER_HEIGHT = 20;
+    private static final int CYCLER_BTN_W = 18;
 
     // 颜色选择器布局
-    private int colorPickerX, colorPickerY;
-    private static final int COLOR_SIZE = 22;
+    private int colorPickerX;
+    private int colorPickerY;
+    private static final int COLOR_SIZE = 20;
     private static final int COLOR_SPACING = 4;
 
     // 自动确认开关（三态：0=跟随全局, 1=开启, 2=关闭）
     private int autoConfirmState = 0;
-    private int autoConfirmX, autoConfirmY;
+    private int autoConfirmX;
+    private int autoConfirmY;
     private static final int AUTO_CONFIRM_HEIGHT = 14;
 
     // 命令补全
@@ -74,11 +77,16 @@ public class EditWaypointScreen extends Screen {
             "res tp ", "warp ", "home", "tpa ", "tpask ", "ehome"
     };
     private final List<String> suggestionList = new ArrayList<>();
-    private int selectedSuggestionIndex = 0; // 键盘选中的索引
-    private int suggestionPanelX, suggestionPanelY, suggestionPanelW;
+    private int selectedSuggestionIndex = 0;
+    private int suggestionPanelX;
+    private int suggestionPanelY;
+    private int suggestionPanelW;
     private static final int SUGGESTION_ITEM_HEIGHT = 16;
 
-    public EditWaypointScreen(WaypointScreen parentScreen, Waypoint editingWaypoint, WaypointGroup targetGroup) {
+    /** 标记是否已完成首次状态初始化，避免窗口 resize 时覆盖正在编辑的值。 */
+    private boolean stateInitialized = false;
+
+    public EditWaypointScreen(Screen parentScreen, Waypoint editingWaypoint, WaypointGroup targetGroup) {
         super(Component.literal(editingWaypoint == null ? "添加路径点" : "编辑路径点"));
         this.parentScreen = parentScreen;
         this.editingWaypoint = editingWaypoint;
@@ -90,282 +98,249 @@ public class EditWaypointScreen extends Screen {
     @Override
     protected void init() {
         int centerX = this.width / 2;
-        int centerY = this.height / 2;
-        int panelX = centerX - PANEL_WIDTH / 2;
-        int panelY = centerY - PANEL_HEIGHT / 2;
+        this.panelX = Math.max(4, centerX - PANEL_WIDTH / 2);
+        this.panelY = Math.max(4, (this.height - PANEL_HEIGHT) / 2);
 
-        // 初始化分组列表
-        allGroups = waypointManager.getGroups();
-        if (isEditMode) {
-            for (int i = 0; i < allGroups.size(); i++) {
-                if (allGroups.get(i).getId().equals(editingWaypoint.getGroupId())) {
-                    selectedGroupIndex = i;
-                    break;
+        this.allGroups = waypointManager.getGroups();
+        if (!stateInitialized) {
+            stateInitialized = true;
+            if (isEditMode) {
+                for (int i = 0; i < allGroups.size(); i++) {
+                    if (allGroups.get(i).getId().equals(editingWaypoint.getGroupId())) {
+                        selectedGroupIndex = i;
+                        break;
+                    }
+                }
+                if (editingWaypoint.getColor() != null) {
+                    selectedColor = editingWaypoint.getColor();
+                }
+                Boolean wpAC = editingWaypoint.getAutoConfirm();
+                autoConfirmState = wpAC == null ? 0 : (wpAC ? 1 : 2);
+            } else if (initialTargetGroup != null) {
+                for (int i = 0; i < allGroups.size(); i++) {
+                    if (allGroups.get(i).getId().equals(initialTargetGroup.getId())) {
+                        selectedGroupIndex = i;
+                        break;
+                    }
                 }
             }
-        } else if (initialTargetGroup != null) {
-            for (int i = 0; i < allGroups.size(); i++) {
-                if (allGroups.get(i).getId().equals(initialTargetGroup.getId())) {
-                    selectedGroupIndex = i;
-                    break;
-                }
-            }
+        } else if (selectedGroupIndex >= allGroups.size()) {
+            selectedGroupIndex = 0;
         }
         selectedGroup = allGroups.isEmpty() ? null : allGroups.get(selectedGroupIndex);
 
+        int fieldX = panelX + PADDING + 44;
+        int fieldW = PANEL_WIDTH - PADDING * 2 - 44;
+
+        String prevName = nameField != null ? nameField.getValue() : (isEditMode ? editingWaypoint.getName() : "");
+        String prevCmd = commandField != null ? commandField.getValue() : (isEditMode ? editingWaypoint.getCommand() : "/");
+
         // 名称输入框
-        nameField = new EditBox(this.font,
-                panelX + PADDING + 50, panelY + 35,
-                PANEL_WIDTH - PADDING * 2 - 50, 18,
-                Component.literal("路径点名称"));
-        nameField.setHint(Component.literal("输入名称...").withStyle(s -> s.withColor(SUBTLE_COLOR)));
-        if (isEditMode) {
-            nameField.setValue(editingWaypoint.getName());
-        }
+        nameField = new EditBox(this.font, fieldX, panelY + 34, fieldW, 18, Component.literal("路径点名称"));
+        nameField.setHint(Component.literal("输入名称...").withStyle(s -> s.withColor(VanillaStyle.MUTED_COLOR)));
+        nameField.setMaxLength(48);
+        nameField.setValue(prevName);
         this.addRenderableWidget(nameField);
+        this.setInitialFocus(nameField);
 
         // 命令输入框
-        commandField = new EditBox(this.font,
-                panelX + PADDING + 50, panelY + 65,
-                PANEL_WIDTH - PADDING * 2 - 50, 18,
-                Component.literal("传送命令"));
-        commandField.setHint(Component.literal("/res tp xxx").withStyle(s -> s.withColor(SUBTLE_COLOR)));
-        if (isEditMode) {
-            commandField.setValue(editingWaypoint.getCommand());
-        } else {
-            commandField.setValue("/"); // 新建时默认带 /
-        }
-        commandField.setResponder(this::updateSuggestion);
-        // 限制命令长度，避免超长命令写入数据文件与发往服务器
+        commandField = new EditBox(this.font, fieldX, panelY + 60, fieldW, 18, Component.literal("传送命令"));
+        commandField.setHint(Component.literal("/res tp xxx").withStyle(s -> s.withColor(VanillaStyle.MUTED_COLOR)));
         commandField.setMaxLength(COMMAND_MAX_LENGTH);
+        commandField.setValue(prevCmd);
+        commandField.setResponder(this::updateSuggestion);
         this.addRenderableWidget(commandField);
 
-        // 分组选择器布局
-        cyclerX = panelX + PADDING + 50;
-        cyclerY = panelY + 95;
-        cyclerWidth = PANEL_WIDTH - PADDING * 2 - 50;
+        // 分组选择器
+        cyclerX = fieldX;
+        cyclerY = panelY + 86;
+        cyclerWidth = fieldW;
 
-        // 颜色选择器位置
+        // 颜色选择器
         WaypointColor[] colors = WaypointColor.values();
         int totalColorsWidth = colors.length * (COLOR_SIZE + COLOR_SPACING) - COLOR_SPACING;
-        colorPickerX = centerX - totalColorsWidth / 2;
+        colorPickerX = panelX + (PANEL_WIDTH - totalColorsWidth) / 2;
         colorPickerY = panelY + 130;
 
-        if (isEditMode) {
-            selectedColor = editingWaypoint.getColor();
-            // 加载自动确认状态：null=跟随全局(0), true=开启(1), false=关闭(2)
-            Boolean wpAC = editingWaypoint.getAutoConfirm();
-            autoConfirmState = wpAC == null ? 0 : (wpAC ? 1 : 2);
-        }
+        // 自动确认开关
+        autoConfirmX = fieldX;
+        autoConfirmY = panelY + 158;
 
-        // 自动确认勾选框位置
-        autoConfirmX = panelX + PADDING + 50;
-        autoConfirmY = panelY + 160;
-
-        // 命令补全面板布局（位于命令输入框正下方）
-        suggestionPanelX = panelX + PADDING + 50;
-        suggestionPanelY = panelY + 84;
-        suggestionPanelW = 100;
+        // 命令补全面板位置
+        suggestionPanelX = fieldX;
+        suggestionPanelY = panelY + 79;
+        suggestionPanelW = Math.max(120, fieldW);
         suggestionList.clear();
         selectedSuggestionIndex = 0;
 
-        // 保存按钮
-        this.addRenderableWidget(Button.builder(
+        // 底部保存 / 取消按钮
+        int buttonY = panelY + PANEL_HEIGHT - 30;
+        int saveW = 104;
+        int cancelW = 72;
+        this.addRenderableWidget(ThemedButton.create(
                 Component.literal(isEditMode ? "保存修改" : "添加路径点"),
-                button -> saveWaypoint()
-        ).bounds(panelX + PADDING, panelY + PANEL_HEIGHT - 35, 100, 22).build());
+                button -> saveWaypoint(),
+                panelX + PADDING, buttonY, saveW, 20).withAccented(true));
 
-        // 取消按钮
-        this.addRenderableWidget(Button.builder(
+        this.addRenderableWidget(ThemedButton.create(
                 Component.literal("取消"),
-                button -> this.onClose()
-        ).bounds(panelX + PANEL_WIDTH - PADDING - 60, panelY + PANEL_HEIGHT - 35, 60, 22).build());
+                button -> onClose(),
+                panelX + PANEL_WIDTH - PADDING - cancelW, buttonY, cancelW, 20));
     }
 
     @Override
     public void extractRenderState(GuiGraphicsExtractor context, int mouseX, int mouseY, float delta) {
-        // 半透明背景
-        context.fill(0, 0, this.width, this.height, VanillaStyle.OVERLAY_COLOR);
-
-        int centerX = this.width / 2;
-        int centerY = this.height / 2;
-        int panelX = centerX - PANEL_WIDTH / 2;
-        int panelY = centerY - PANEL_HEIGHT / 2;
-
-        // 面板背景
+        context.fill(0, 0, this.width, this.height, VanillaStyle.overlayColor());
         VanillaStyle.panel(context, panelX, panelY, PANEL_WIDTH, PANEL_HEIGHT);
+        VanillaStyle.headerBanner(context, panelX, panelY, PANEL_WIDTH, HEADER_HEIGHT, 1.0f);
 
-        // 头部
-        VanillaStyle.bevel(context, panelX, panelY, PANEL_WIDTH, 25, HEADER_COLOR, false);
-        String title = isEditMode ? "编辑路径点" : "添加新路径点";
-        drawCenteredText(context, title, centerX, panelY + 7, ACCENT_COLOR);
+        int centerX = panelX + PANEL_WIDTH / 2;
+        String title = isEditMode ? "编辑路径点" : "添加路径点";
+        drawCenteredText(context, title, centerX, panelY + 8, VanillaStyle.textColor());
 
-        // 标签
-        drawText(context, "名称:", panelX + PADDING, panelY + 39, TEXT_COLOR);
-        drawText(context, "命令:", panelX + PADDING, panelY + 69, TEXT_COLOR);
-        drawText(context, "分组:", panelX + PADDING, panelY + 99, TEXT_COLOR);
-        drawText(context, "颜色:", panelX + PADDING, panelY + 136, TEXT_COLOR);
+        // 左侧标签
+        drawText(context, "名称：", panelX + PADDING, panelY + 39, VanillaStyle.textColor());
+        drawText(context, "命令：", panelX + PADDING, panelY + 65, VanillaStyle.textColor());
+        drawText(context, "分组：", panelX + PADDING, panelY + 92, VanillaStyle.textColor());
+        drawText(context, "颜色：" + selectedColor.getDisplayName(), panelX + PADDING, panelY + 115, VanillaStyle.textColor());
+        drawText(context, "确认：", panelX + PADDING, panelY + 161, VanillaStyle.textColor());
 
-        // 渲染自动确认勾选框（三态）
+        // 分组选择器 / 颜色选择器 / 自动确认勾选框
+        renderGroupCycler(context, mouseX, mouseY);
+        renderColorPicker(context, mouseX, mouseY);
         renderAutoConfirmToggle(context, mouseX, mouseY);
 
-        // 渲染分组选择器
-        renderGroupCycler(context, mouseX, mouseY);
+        // 命令示例与确认状态说明
+        drawCenteredText(context, "示例：/res tp xxx、/home、/warp xxx",
+                centerX, panelY + PANEL_HEIGHT - 64, VanillaStyle.mutedTextColor());
+        drawCenteredText(context, "当前确认模式：" + getAutoConfirmStateName(),
+                centerX, panelY + PANEL_HEIGHT - 51, getAutoConfirmColor());
 
-        // 渲染颜色选择器
-        renderColorPicker(context, mouseX, mouseY);
-
-        // 提示文字
-        drawCenteredText(context, "命令示例: /res tp xxx, /home, /warp xxx",
-                centerX, panelY + PANEL_HEIGHT - 60, SUBTLE_COLOR);
-
-        // 自动确认当前状态说明
-        drawCenteredText(context, "自动确认: " + getAutoConfirmStateName(),
-                centerX, panelY + PANEL_HEIGHT - 48, getAutoConfirmColor());
+        // 底部分隔线
+        VanillaStyle.separator(context, panelX + 6, panelX + PANEL_WIDTH - 6, panelY + PANEL_HEIGHT - 38);
 
         super.extractRenderState(context, mouseX, mouseY, delta);
-
-        // 全局 Toast 提示（保存/删除/校验失败的反馈）
         ToastWidget.render(context);
 
-        // 命令补全面板（最上层，必须最后渲染）
+        // 命令补全面板在最上层
         renderSuggestionPanel(context, mouseX, mouseY);
     }
 
     /**
-     * 渲染自动确认开关（三态：跟随全局 / 开启 / 关闭）
+     * 渲染分组选择器（适配双主题的凹槽 + 左右小翻页按钮 + 像素颜色徽章）。
      */
-    private void renderAutoConfirmToggle(GuiGraphicsExtractor context, int mouseX, int mouseY) {
-        String label = getAutoConfirmLabel();
-        drawText(context, label, autoConfirmX, autoConfirmY + 3, getAutoConfirmColor());
+    private void renderGroupCycler(GuiGraphicsExtractor context, int mouseX, int mouseY) {
+        VanillaStyle.slot(context, cyclerX, cyclerY, cyclerWidth, CYCLER_HEIGHT);
 
-        // 悬浮提示
-        int labelWidth = this.font.width(label);
-        if (mouseX >= autoConfirmX && mouseX <= autoConfirmX + labelWidth &&
-                mouseY >= autoConfirmY && mouseY <= autoConfirmY + AUTO_CONFIRM_HEIGHT) {
-            String tip1 = "自动确认传送（点击切换：" + getAutoConfirmStateName() + "）";
-            String tip2 = "请务必保证目的地安全";
-            int tipX = autoConfirmX + labelWidth + 10;
-            int tipY = autoConfirmY;
-            int tipW = Math.max(this.font.width(tip1), this.font.width(tip2)) + 10;
-            context.fill(tipX - 3, tipY - 2, tipX + tipW + 3, tipY + 32, 0xE0000000);
-            context.fill(tipX - 3, tipY - 2, tipX + tipW + 3, tipY - 1, ACCENT_COLOR);
-            drawText(context, tip1, tipX + 2, tipY + 1, 0xFFFFCC00);
-            drawText(context, tip2, tipX + 2, tipY + 14, 0xFFFF6666);
+        if (allGroups.isEmpty()) {
+            drawCenteredText(context, "暂无分组", cyclerX + cyclerWidth / 2, cyclerY + 6, VanillaStyle.mutedTextColor());
+            return;
+        }
+
+        boolean leftHovered = mouseX >= cyclerX + 1 && mouseX < cyclerX + 1 + CYCLER_BTN_W
+                && mouseY >= cyclerY + 1 && mouseY < cyclerY + CYCLER_HEIGHT - 1;
+        VanillaStyle.bevel(context, cyclerX + 1, cyclerY + 1, CYCLER_BTN_W, CYCLER_HEIGHT - 2,
+                leftHovered ? VanillaStyle.hoverColor() : VanillaStyle.panelColor(), false);
+        drawCenteredText(context, "<", cyclerX + 1 + CYCLER_BTN_W / 2, cyclerY + 6, VanillaStyle.textColor());
+
+        boolean rightHovered = mouseX >= cyclerX + cyclerWidth - 1 - CYCLER_BTN_W
+                && mouseX < cyclerX + cyclerWidth - 1
+                && mouseY >= cyclerY + 1 && mouseY < cyclerY + CYCLER_HEIGHT - 1;
+        VanillaStyle.bevel(context, cyclerX + cyclerWidth - 1 - CYCLER_BTN_W, cyclerY + 1,
+                CYCLER_BTN_W, CYCLER_HEIGHT - 2,
+                rightHovered ? VanillaStyle.hoverColor() : VanillaStyle.panelColor(), false);
+        drawCenteredText(context, ">", cyclerX + cyclerWidth - 1 - CYCLER_BTN_W / 2, cyclerY + 6,
+                VanillaStyle.textColor());
+
+        if (selectedGroup != null) {
+            int innerLeft = cyclerX + CYCLER_BTN_W + 6;
+            int innerRight = cyclerX + cyclerWidth - CYCLER_BTN_W - 6;
+            int badgeSize = 8;
+            String gName = trimToWidth(selectedGroup.getName(), Math.max(20, innerRight - innerLeft - badgeSize - 6));
+            int totalW = badgeSize + 4 + this.font.width(gName);
+            int startX = innerLeft + Math.max(0, (innerRight - innerLeft - totalW) / 2);
+            VanillaStyle.colorBadge(context, startX, cyclerY + 6, badgeSize,
+                    selectedGroup.getColor().getARGB(), 1.0f);
+            drawText(context, gName, startX + badgeSize + 4, cyclerY + 6, VanillaStyle.textColor());
         }
     }
 
     /**
-     * 渲染命令补全面板
+     * 渲染颜色选择器（修复反向坐标导致的巨型灰框）。
+     */
+    private void renderColorPicker(GuiGraphicsExtractor context, int mouseX, int mouseY) {
+        WaypointColor[] colors = WaypointColor.values();
+        for (int i = 0; i < colors.length; i++) {
+            int x = colorPickerX + i * (COLOR_SIZE + COLOR_SPACING);
+            int y = colorPickerY;
+            boolean hovered = mouseX >= x && mouseX < x + COLOR_SIZE
+                    && mouseY >= y && mouseY < y + COLOR_SIZE;
+            boolean selected = colors[i] == selectedColor;
+
+            VanillaStyle.slot(context, x, y, COLOR_SIZE, COLOR_SIZE);
+            if (hovered && !selected) {
+                VanillaStyle.cardFill(context, x, y, COLOR_SIZE, COLOR_SIZE, VanillaStyle.hoverColor());
+            }
+            VanillaStyle.colorBadge(context, x + 3, y + 3, COLOR_SIZE - 6, colors[i].getARGB(), 1.0f);
+            if (selected) {
+                VanillaStyle.cardOutline(context, x, y, COLOR_SIZE, COLOR_SIZE, VanillaStyle.accentColor());
+            }
+            if (hovered) {
+                context.setTooltipForNextFrame(Component.literal(colors[i].getDisplayName()), mouseX, mouseY);
+            }
+        }
+    }
+
+    /**
+     * 渲染三态自动确认勾选框（使用像素复选框，避免 Unicode 方框乱码）。
+     */
+    private void renderAutoConfirmToggle(GuiGraphicsExtractor context, int mouseX, int mouseY) {
+        int checkVisualState = autoConfirmState; // 0=跟随全局, 1=开启, 2=强制关闭
+        String text = "自动确认传送（" + getAutoConfirmStateName() + "）";
+        int totalW = 14 + this.font.width(text);
+        boolean hovered = mouseX >= autoConfirmX && mouseX <= autoConfirmX + totalW
+                && mouseY >= autoConfirmY && mouseY <= autoConfirmY + AUTO_CONFIRM_HEIGHT;
+
+        VanillaStyle.checkbox(context, autoConfirmX, autoConfirmY + 2, checkVisualState, hovered);
+        drawText(context, text, autoConfirmX + 14, autoConfirmY + 3, getAutoConfirmColor());
+
+        if (hovered) {
+            context.setTooltipForNextFrame(
+                    Component.literal("点击切换：跟随全局 -> 开启 -> 关闭（请确保目的地安全）"),
+                    mouseX, mouseY);
+        }
+    }
+
+    /**
+     * 渲染命令补全面板（MC Tooltip 深紫黑容器样式）。
      */
     private void renderSuggestionPanel(GuiGraphicsExtractor context, int mouseX, int mouseY) {
         if (suggestionList.isEmpty() || commandField == null || !commandField.isFocused()) {
             return;
         }
-
-        // 按最长条目计算面板宽度
-        int maxW = 0;
-        for (String s : suggestionList) {
-            maxW = Math.max(maxW, this.font.width(s));
-        }
-        suggestionPanelW = Math.max(100, maxW + 20);
-
         int sugX = suggestionPanelX;
         int sugY = suggestionPanelY;
         int sugW = suggestionPanelW;
         int sugH = suggestionList.size() * SUGGESTION_ITEM_HEIGHT + 4;
 
-        // 面板背景 + 顶部强调线
-        context.fill(sugX - 2, sugY - 2, sugX + sugW + 2, sugY + sugH + 2, 0xF0000000);
-        context.fill(sugX - 2, sugY - 2, sugX + sugW + 2, sugY - 1, ACCENT_COLOR);
+        VanillaStyle.panel(context, sugX, sugY, sugW, sugH);
 
         for (int i = 0; i < suggestionList.size(); i++) {
             int itemY = sugY + 2 + i * SUGGESTION_ITEM_HEIGHT;
             boolean isSelected = (i == selectedSuggestionIndex);
-            boolean isHovered = mouseX >= sugX && mouseX <= sugX + sugW &&
-                    mouseY >= itemY && mouseY <= itemY + SUGGESTION_ITEM_HEIGHT;
+            boolean isHovered = mouseX >= sugX && mouseX < sugX + sugW
+                    && mouseY >= itemY && mouseY < itemY + SUGGESTION_ITEM_HEIGHT;
 
-            if (isSelected) {
-                context.fill(sugX, itemY, sugX + sugW, itemY + SUGGESTION_ITEM_HEIGHT, VanillaStyle.PANEL_COLOR);
-            } else if (isHovered) {
-                context.fill(sugX, itemY, sugX + sugW, itemY + SUGGESTION_ITEM_HEIGHT, VanillaStyle.PANEL_COLOR);
+            if (isSelected || isHovered) {
+                VanillaStyle.listRow(context, sugX + 2, itemY, sugW - 4, SUGGESTION_ITEM_HEIGHT,
+                        isHovered, isSelected, VanillaStyle.accentColor());
             }
 
-            int textColor = isSelected ? VanillaStyle.SUCCESS_COLOR : 0xFFCCCCCC;
-            drawText(context, suggestionList.get(i), sugX + 6, itemY + 2, textColor);
-
+            int textColor = isSelected ? VanillaStyle.successColor() : VanillaStyle.textColor();
+            drawText(context, "/" + suggestionList.get(i), sugX + 6, itemY + 4, textColor);
             if (isSelected) {
-                int tabW = this.font.width("[Tab]");
-                drawText(context, "[Tab]", sugX + sugW - tabW - 4, itemY + 2, VanillaStyle.MUTED_COLOR);
-            }
-        }
-    }
-
-    /**
-     * 渲染分组选择器（◀ 分组名 ▶）
-     */
-    private void renderGroupCycler(GuiGraphicsExtractor context, int mouseX, int mouseY) {
-        // 背景框
-        context.fill( cyclerX, cyclerY, cyclerWidth, CYCLER_HEIGHT, VanillaStyle.SLOT_COLOR);
-
-        if (allGroups.isEmpty()) {
-            drawText(context, "无分组", cyclerX + cyclerWidth / 2 - 15, cyclerY + 4, SUBTLE_COLOR);
-            return;
-        }
-
-        // 左箭头
-        int arrowSize = 14;
-        boolean leftHovered = mouseX >= cyclerX + 2 && mouseX <= cyclerX + arrowSize &&
-                mouseY >= cyclerY + 2 && mouseY <= cyclerY + CYCLER_HEIGHT - 2;
-        int leftColor = leftHovered ? TEXT_COLOR : SUBTLE_COLOR;
-        drawText(context, "<", cyclerX + 4, cyclerY + 4, leftColor);
-
-        // 分组名称（居中）
-        String groupName = selectedGroup != null ?
-                selectedGroup.getColor().getEmoji() + " " + selectedGroup.getName() : "无分组";
-        int nameWidth = this.font.width(groupName);
-        int nameX = cyclerX + (cyclerWidth - nameWidth) / 2;
-        drawText(context, groupName, nameX, cyclerY + 4, ACCENT_COLOR);
-
-        // 右箭头
-        boolean rightHovered = mouseX >= cyclerX + cyclerWidth - arrowSize && mouseX <= cyclerX + cyclerWidth - 2 &&
-                mouseY >= cyclerY + 2 && mouseY <= cyclerY + CYCLER_HEIGHT - 2;
-        int rightColor = rightHovered ? TEXT_COLOR : SUBTLE_COLOR;
-        drawText(context, ">", cyclerX + cyclerWidth - 12, cyclerY + 4, rightColor);
-    }
-
-    /**
-     * 渲染颜色选择器
-     */
-    private void renderColorPicker(GuiGraphicsExtractor context, int mouseX, int mouseY) {
-        WaypointColor[] colors = WaypointColor.values();
-
-        for (int i = 0; i < colors.length; i++) {
-            int x = colorPickerX + i * (COLOR_SIZE + COLOR_SPACING);
-            int y = colorPickerY;
-
-            boolean isHovered = mouseX >= x && mouseX <= x + COLOR_SIZE &&
-                    mouseY >= y && mouseY <= y + COLOR_SIZE;
-            boolean isSelected = colors[i] == selectedColor;
-
-            // 背景
-            int bgColor = isHovered ? HOVER_COLOR : VanillaStyle.SLOT_COLOR;
-            context.fill( x, y, COLOR_SIZE, COLOR_SIZE, bgColor);
-
-            // 颜色方块（居中，留边距）
-            int innerSize = COLOR_SIZE - 6;
-            int innerX = x + 3;
-            int innerY = y + 3;
-            context.fill(innerX, innerY, innerX + innerSize, innerY + innerSize, colors[i].getARGB());
-
-            // 选中边框
-            if (isSelected) {
-                drawBorder(context, x, y, COLOR_SIZE, COLOR_SIZE, 0xFFFFFFFF);
-            }
-
-            // 悬浮提示
-            if (isHovered) {
-                drawText(context, colors[i].getDisplayName(), x, y - 12, TEXT_COLOR);
+                String hint = "[Tab]";
+                drawText(context, hint, sugX + sugW - this.font.width(hint) - 5, itemY + 4, VanillaStyle.mutedTextColor());
             }
         }
     }
@@ -376,57 +351,47 @@ public class EditWaypointScreen extends Screen {
         double mouseY = event.y();
         int button = event.button();
 
-        // 左键点击命令补全面板：面板绘制在最上层，命中检测也必须最先进行，
-        // 否则落在面板区域内的点击会被下层分组选择器/颜色选择器先吃掉
-        if (button == 0 && !suggestionList.isEmpty() && commandField != null && commandField.isFocused()) {
-            for (int i = 0; i < suggestionList.size(); i++) {
-                int itemY = suggestionPanelY + 2 + i * SUGGESTION_ITEM_HEIGHT;
-                if (mouseX >= suggestionPanelX && mouseX <= suggestionPanelX + suggestionPanelW &&
-                        mouseY >= itemY && mouseY <= itemY + SUGGESTION_ITEM_HEIGHT) {
-                    acceptSuggestion(suggestionList.get(i));
-                    return true;
+        if (button == LEFT_BUTTON) {
+            // 1) 命令补全面板在最上层，优先命中
+            if (!suggestionList.isEmpty() && commandField != null && commandField.isFocused()) {
+                for (int i = 0; i < suggestionList.size(); i++) {
+                    int itemY = suggestionPanelY + 2 + i * SUGGESTION_ITEM_HEIGHT;
+                    if (mouseX >= suggestionPanelX && mouseX < suggestionPanelX + suggestionPanelW
+                            && mouseY >= itemY && mouseY < itemY + SUGGESTION_ITEM_HEIGHT) {
+                        acceptSuggestion(suggestionList.get(i));
+                        return true;
+                    }
                 }
             }
-        }
 
-        if (button == 0 && !allGroups.isEmpty()) {
-            // 左箭头
-            if (mouseX >= cyclerX + 2 && mouseX <= cyclerX + 16 &&
-                    mouseY >= cyclerY + 2 && mouseY <= cyclerY + CYCLER_HEIGHT - 2) {
-                selectedGroupIndex = (selectedGroupIndex - 1 + allGroups.size()) % allGroups.size();
+            // 2) 分组选择器左右按钮与主体点击（点中部也可向后切换）
+            if (!allGroups.isEmpty() && mouseX >= cyclerX && mouseX < cyclerX + cyclerWidth
+                    && mouseY >= cyclerY && mouseY < cyclerY + CYCLER_HEIGHT) {
+                if (mouseX < cyclerX + 1 + CYCLER_BTN_W) {
+                    selectedGroupIndex = (selectedGroupIndex - 1 + allGroups.size()) % allGroups.size();
+                } else {
+                    selectedGroupIndex = (selectedGroupIndex + 1) % allGroups.size();
+                }
                 selectedGroup = allGroups.get(selectedGroupIndex);
                 return true;
             }
-            // 右箭头
-            if (mouseX >= cyclerX + cyclerWidth - 16 && mouseX <= cyclerX + cyclerWidth - 2 &&
-                    mouseY >= cyclerY + 2 && mouseY <= cyclerY + CYCLER_HEIGHT - 2) {
-                selectedGroupIndex = (selectedGroupIndex + 1) % allGroups.size();
-                selectedGroup = allGroups.get(selectedGroupIndex);
-                return true;
-            }
-        }
 
-        // 左键点击颜色选择器
-        if (button == 0) {
+            // 3) 颜色选择器
             WaypointColor[] colors = WaypointColor.values();
             for (int i = 0; i < colors.length; i++) {
                 int x = colorPickerX + i * (COLOR_SIZE + COLOR_SPACING);
                 int y = colorPickerY;
-
-                if (mouseX >= x && mouseX <= x + COLOR_SIZE &&
-                        mouseY >= y && mouseY <= y + COLOR_SIZE) {
+                if (mouseX >= x && mouseX < x + COLOR_SIZE
+                        && mouseY >= y && mouseY < y + COLOR_SIZE) {
                     selectedColor = colors[i];
                     return true;
                 }
             }
-        }
 
-        // 左键点击自动确认勾选框（三态循环：跟随全局 → 开启 → 关闭 → 跟随全局）
-        if (button == 0) {
-            String acLabel = getAutoConfirmLabel();
-            int acWidth = this.font.width(acLabel);
-            if (mouseX >= autoConfirmX && mouseX <= autoConfirmX + acWidth &&
-                    mouseY >= autoConfirmY && mouseY <= autoConfirmY + AUTO_CONFIRM_HEIGHT) {
+            // 4) 自动确认三态开关
+            int acW = 14 + this.font.width("自动确认传送（" + getAutoConfirmStateName() + "）");
+            if (mouseX >= autoConfirmX && mouseX <= autoConfirmX + acW
+                    && mouseY >= autoConfirmY && mouseY <= autoConfirmY + AUTO_CONFIRM_HEIGHT) {
                 autoConfirmState = (autoConfirmState + 1) % 3;
                 return true;
             }
@@ -439,44 +404,38 @@ public class EditWaypointScreen extends Screen {
     public boolean keyPressed(KeyEvent input) {
         if (!suggestionList.isEmpty() && commandField != null && commandField.isFocused()) {
             int key = input.key();
-
-            // 上箭头：选中上一项
             if (key == InputConstants.KEY_UP) {
                 selectedSuggestionIndex = (selectedSuggestionIndex - 1 + suggestionList.size()) % suggestionList.size();
                 return true;
             }
-            // 下箭头：选中下一项
             if (key == InputConstants.KEY_DOWN) {
                 selectedSuggestionIndex = (selectedSuggestionIndex + 1) % suggestionList.size();
                 return true;
             }
-            // Tab 键接受选中项
-            if (key == InputConstants.KEY_TAB) {
+            if (key == InputConstants.KEY_TAB || key == InputConstants.KEY_RETURN) {
                 acceptSuggestion(suggestionList.get(selectedSuggestionIndex));
                 return true;
             }
-            // Enter 键也接受选中项
-            if (key == InputConstants.KEY_RETURN) {
-                acceptSuggestion(suggestionList.get(selectedSuggestionIndex));
-                return true;
-            }
-            // Esc 键关闭补全面板
-            if (key == InputConstants.KEY_ESCAPE) {
+            if (input.isEscape()) {
                 suggestionList.clear();
                 return true;
             }
         }
+        if (input.isEscape()) {
+            onClose();
+            return true;
+        }
+        if (input.key() == InputConstants.KEY_RETURN && commandField != null && !commandField.isFocused()) {
+            saveWaypoint();
+            return true;
+        }
         return super.keyPressed(input);
     }
 
-    /**
-     * 保存路径点
-     */
     private void saveWaypoint() {
         String name = nameField.getValue().trim();
         String command = commandField.getValue().trim();
 
-        // 验证输入
         if (name.isEmpty()) {
             ToastWidget.showError("路径点名称不能为空");
             return;
@@ -485,29 +444,23 @@ public class EditWaypointScreen extends Screen {
             ToastWidget.showError("传送命令不能为空");
             return;
         }
-
-        // 验证命令格式
         if (!TeleportService.isValidCommand(command)) {
-            ToastWidget.showError("无效的命令格式");
+            ToastWidget.showError("无效的命令格式或包含非法控制字符");
             return;
         }
-
         if (selectedGroup == null) {
             ToastWidget.showError("请先创建一个分组");
             return;
         }
 
-        // 三态映射：0=跟随全局(null), 1=开启(true), 2=关闭(false)
         Boolean autoConfirmValue = autoConfirmState == 0 ? null : (autoConfirmState == 1);
 
         if (isEditMode) {
-            // 编辑模式
             editingWaypoint.setName(name);
             editingWaypoint.setCommand(command);
             editingWaypoint.setColor(selectedColor);
             editingWaypoint.setAutoConfirm(autoConfirmValue);
 
-            // 处理分组变更
             if (!editingWaypoint.getGroupId().equals(selectedGroup.getId())) {
                 WaypointGroup oldGroup = waypointManager.findGroup(editingWaypoint.getGroupId());
                 if (oldGroup != null) {
@@ -520,7 +473,6 @@ public class EditWaypointScreen extends Screen {
             waypointManager.save();
             ToastWidget.showSuccess("路径点已更新");
         } else {
-            // 添加模式
             Waypoint newWaypoint = new Waypoint(name, command, selectedGroup.getId());
             newWaypoint.setColor(selectedColor);
             newWaypoint.setAutoConfirm(autoConfirmValue);
@@ -529,26 +481,17 @@ public class EditWaypointScreen extends Screen {
             ToastWidget.showSuccess("路径点已创建");
         }
 
-        this.onClose();
+        onClose();
     }
 
-    /**
-     * 自动确认勾选框文字
-     */
-    private String getAutoConfirmLabel() {
-        return autoConfirmState == 0 ? "☐ 自动确认" : "☑ 自动确认";
-    }
-
-    /**
-     * 自动确认勾选框颜色
-     */
     private int getAutoConfirmColor() {
-        return autoConfirmState == 0 ? VanillaStyle.MUTED_COLOR : VanillaStyle.SUCCESS_COLOR;
+        return switch (autoConfirmState) {
+            case 1 -> VanillaStyle.successColor();
+            case 2 -> VanillaStyle.dangerColor();
+            default -> VanillaStyle.mutedTextColor();
+        };
     }
 
-    /**
-     * 自动确认三态的中文名称
-     */
     private String getAutoConfirmStateName() {
         return switch (autoConfirmState) {
             case 1 -> "开启";
@@ -557,17 +500,16 @@ public class EditWaypointScreen extends Screen {
         };
     }
 
-    /**
-     * 更新命令补全建议列表
-     */
     private void updateSuggestion(String text) {
         suggestionList.clear();
         selectedSuggestionIndex = 0;
-        if (text == null || text.isEmpty()) return;
-
+        if (text == null || text.isEmpty()) {
+            return;
+        }
         String input = text.startsWith("/") ? text.substring(1) : text;
-        if (input.isEmpty()) return;
-
+        if (input.isEmpty()) {
+            return;
+        }
         String lowerInput = input.toLowerCase();
         for (String cmd : COMMAND_SUGGESTIONS) {
             if (cmd.toLowerCase().startsWith(lowerInput) && !cmd.equalsIgnoreCase(input)) {
@@ -576,47 +518,49 @@ public class EditWaypointScreen extends Screen {
         }
     }
 
-    /**
-     * 接受选中的补全建议
-     */
     private void acceptSuggestion(String suggestion) {
         if (suggestion != null && commandField != null) {
             String text = commandField.getValue();
-            if (text.startsWith("/")) {
-                commandField.setValue("/" + suggestion);
-            } else {
-                commandField.setValue(suggestion);
-            }
+            commandField.setValue(text.startsWith("/") ? "/" + suggestion : suggestion);
             suggestionList.clear();
             selectedSuggestionIndex = 0;
         }
     }
 
-    @Override
-    public void onClose() {
-        this.minecraft.gui.setScreen(parentScreen);
+    private String trimToWidth(String text, int maxWidth) {
+        if (text == null || maxWidth <= 0) {
+            return "";
+        }
+        if (this.font.width(text) <= maxWidth) {
+            return text;
+        }
+        String ellipsis = "...";
+        int limit = Math.max(0, maxWidth - this.font.width(ellipsis));
+        return this.font.plainSubstrByWidth(text, limit) + ellipsis;
     }
 
-    // ==================== 绘制工具方法 ====================
-
-    private void drawBorder(GuiGraphicsExtractor context, int x, int y, int width, int height, int color) {
-        context.fill(x, y, x + width, y + 2, color);
-        context.fill(x, y + height - 2, x + width, y + height, color);
-        context.fill(x, y, x + 2, y + height, color);
-        context.fill(x + width - 2, y, x + width, y + height, color);
+    @Override
+    public void onClose() {
+        if (this.minecraft != null) {
+            this.minecraft.gui.setScreen(parentScreen);
+        }
     }
 
     private void drawText(GuiGraphicsExtractor context, String text, int x, int y, int color) {
-        context.text(this.font, text, x, y, color, false);
+        VanillaStyle.drawText(context, this.font, text, x, y, color);
     }
 
     private void drawCenteredText(GuiGraphicsExtractor context, String text, int centerX, int y, int color) {
-        int textWidth = this.font.width(text);
-        context.text(this.font, text, centerX - textWidth / 2, y, color, false);
+        VanillaStyle.drawCenteredText(context, this.font, text, centerX, y, color);
     }
 
     @Override
     public boolean isPauseScreen() {
         return false;
+    }
+
+    @Override
+    public boolean isInGameUi() {
+        return this.minecraft != null && this.minecraft.level != null;
     }
 }

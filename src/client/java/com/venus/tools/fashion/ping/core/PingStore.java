@@ -75,11 +75,27 @@ public final class PingStore {
         trimToLimit();
     }
 
-    /** 移除一条（例如服务端撤回，v1 暂未使用，保留给后续版本）。 */
+    /** 移除一条（例如服务端撤回或刷新同一实体的旧标点）。 */
     public void remove(String id) {
         if (id != null) {
             pings.remove(id);
         }
+    }
+
+    /**
+     * 移除指定标点者在当前仓库中指向同一 {@code targetUuid} 的旧标点（避免反复标中同一实体时叠加多个标签）。
+     */
+    public void removeByTarget(UUID ownerUuid, UUID targetUuid) {
+        if (targetUuid == null) {
+            return;
+        }
+        pings.entrySet().removeIf(entry -> {
+            PingData ping = entry.getValue();
+            if (!targetUuid.equals(ping.targetUuid())) {
+                return false;
+            }
+            return ownerUuid == null || ping.isOwn(ownerUuid);
+        });
     }
 
     /** 清理所有已过期的标点；返回清理条数（诊断用）。 */

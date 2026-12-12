@@ -1,1469 +1,1146 @@
 package com.venus.tools.waypoint.gui;
 
-import com.venus.tools.common.gui.ConfirmScreen;
 import com.venus.tools.ToolsClient;
-import com.venus.tools.common.gui.VanillaStyle;
-import com.venus.tools.escape.gui.AutoEscapeScreen;
 import com.venus.tools.common.config.ToolsConfig;
+import com.venus.tools.common.gui.ConfirmScreen;
+import com.venus.tools.common.gui.UIState;
+import com.venus.tools.common.gui.VanillaStyle;
+import com.venus.tools.common.gui.component.ThemedButton;
+import com.venus.tools.common.gui.component.ToastWidget;
+import com.venus.tools.escape.gui.AutoEscapeScreen;
 import com.venus.tools.waypoint.Waypoint;
 import com.venus.tools.waypoint.WaypointGroup;
 import com.venus.tools.waypoint.WaypointIO;
 import com.venus.tools.waypoint.WaypointManager;
-import com.venus.tools.common.gui.UIState;
-import com.venus.tools.common.gui.component.ToastWidget;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
-import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.EditBox;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.input.KeyEvent;
+import net.minecraft.client.input.MouseButtonEvent;
+import net.minecraft.client.multiplayer.ClientPacketListener;
 import net.minecraft.network.chat.Component;
 
-import java.awt.Desktop;
-import java.awt.FileDialog;
-import java.awt.Frame;
-import java.io.File;
+import java.nio.file.DirectoryStream;
+import java.nio.file.Files;
 import java.nio.file.Path;
-import java.time.LocalDateTime;
-import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
-import java.util.HashMap;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
 
 /**
- * 路径点管理主界面 - 分组窗口布局（1.21.11 Yarn mappings）
+ * 路径点管理工作台 —— ClickGUI 自由浮窗多栏交互（支持 MC 原版风格与深绿风格切换）。
+ *
+ * <p>核心交互约定：
+ * <ul>
+ *   <li>每个路径点分组是一个独立可拖拽浮窗，支持自由摆放并持久化到 {@link UIState}；</li>
+ *   <li>严守 4px 拖拽死区：鼠标按下标题栏移动不足 4px 视为纯点击（原地展开/折叠，绝不漂移坐标）；</li>
+ *   <li>组内条目单击传送、按住垂直拖动超过 5px 即可组内排序，右键唤出上下文菜单。</li>
+ * </ul>
  */
 public class WaypointScreen extends Screen {
 
-    // 窗口尺寸常量
-    /**
-     * 鼠标左键 / 右键编号。
-     *
-     * <p><b>MC 26.3 的鼠标事件由 SDL3 上报，按钮编号是 1-based（左 1 / 中 2 / 右 3）</b>，
-     * 不再是 GLFW 的 0/2/1。原版 {@code AbstractWidget#isValidClickButton} 的字节码就是
-     * {@code button() == 1}（javap 核对过）。旧代码按 0/1 判断，导致游戏里
-     * 「左键点路径点」被当成右键弹菜单、「右键」因为编号是 3 被直接丢弃。
-     */
+    // ---- 布局与交互常量 ----
     private static final int LEFT_BUTTON = 1;
     private static final int RIGHT_BUTTON = 3;
 
-    private static final int WINDOW_WIDTH = 300; // 默认宽度，仅作为初始值
-    private static final int TITLE_BAR_HEIGHT = 22;
-    private static final int WAYPOINT_ROW_HEIGHT = 22;
-    private static final int WAYPOINT_AREA_MAX_HEIGHT = 150;
-    private static final int WINDOW_SPACING = 4;
-    /** 顶部搜索框底边（搜索框 y=28 + 高 18），分组窗口从这里下面开始排。 */
-    private static final int SEARCH_BOTTOM_Y = 46;
-    private static final int BUTTON_HEIGHT = 20;
-    private static final int PADDING = 8;
-    private static final int DRAG_HANDLE_WIDTH = 14; // 拖拽手柄宽度
+    private static final int DEFAULT_WIN_WIDTH = 124;
+    private static final int WIN_HEADER_H = 16;
+    private static final int WIN_ROW_H = 15;
+    private static final int WIN_DEFAULT_MAX_BODY_H = 176;
+    private static final int WIN_GAP_X = 6;
+    private static final int WIN_GAP_Y = 8;
 
-    // 颜色定义
-    // 配色统一走 VanillaStyle 的原版色板（数值来自客户端 jar 的
-    // container/inventory.png 逐像素采样），与游戏内物品栏/箱子界面同一套语言。
-    private static final int PANEL_COLOR = VanillaStyle.PANEL_COLOR;
-    /** 标题栏与面板同色，靠"凸起"和分隔线区分（原版容器标题就是这么做的）。 */
-    private static final int HEADER_COLOR = VanillaStyle.PANEL_COLOR;
-    private static final int TEXT_COLOR = VanillaStyle.TEXT_COLOR;
-    private static final int ACCENT_COLOR = VanillaStyle.ACCENT_COLOR;
-    private static final int HOVER_COLOR = VanillaStyle.HOVER_COLOR;
-    private static final int SUCCESS_COLOR = VanillaStyle.SUCCESS_COLOR;
-    private static final int DANGER_COLOR = VanillaStyle.DANGER_COLOR;
-    private static final int SUBTLE_COLOR = VanillaStyle.MUTED_COLOR;
-    private static final int SCROLLBAR_COLOR = VanillaStyle.SCROLLBAR_COLOR;
-    private static final int SCROLLBAR_BG_COLOR = VanillaStyle.SCROLLBAR_BG_COLOR;
-    private static final int DRAG_HANDLE_COLOR = VanillaStyle.DRAG_HANDLE_COLOR;
-    private static final int DROP_INDICATOR_COLOR = VanillaStyle.ACCENT_COLOR;
+    private static final double DRAG_DEADZONE_PX = 4.0;
+    private static final double ITEM_DRAG_DEADZONE_PX = 5.0;
 
-    // 菜单类型
-    private static final int MENU_TYPE_WAYPOINT = 0;
-    private static final int MENU_TYPE_GROUP = 1;
+    private static final String WINDOW_KEY_PREFIX = "wp_";
+    private static final Set<String> BUILTIN_CONFIG_JSON_NAMES = Set.of(
+            "config.json", "waypoints.json", "auto_escape.json", "health_monitor.json",
+            "tool_windows.json", "ui_state.json", "session.json", "loadout.json",
+            "wardrobe.json", "trusted_keys.json", "pack_catalog.json", "vmtools.json"
+    );
 
-    // 拖拽阈值（像素），移动距离小于此值视为点击
-    private static final int DRAG_THRESHOLD = 5;
+    private static final ScheduledExecutorService CONFIRM_EXECUTOR =
+            Executors.newSingleThreadScheduledExecutor(r -> {
+                Thread t = new Thread(r, "VMTools-AutoConfirm");
+                t.setDaemon(true);
+                return t;
+            });
 
-    private WaypointManager waypointManager;
-    private List<WaypointGroup> groups;
+    // ---- 管理器与状态 ----
+    private final WaypointManager manager;
+    private final UIState uiState;
+    private final List<GroupWindow> windows = new ArrayList<>();
+
     private EditBox searchField;
+    private Button clearSearchBtn;
     private String searchKeyword = "";
 
-    // 右键菜单状态
+    private Button enderchestBtn;
+    private Button glowBtn;
+    private Button backBtn;
+
+    private int workTop;
+    private int workBottom;
+    private int topBarHeight;
+    private int topBarBgX;
+    private int topBarBgY;
+    private int topBarBgW;
+    private int topBarBgH;
+
+    // 浮窗拖拽（带死区保护）
+    private GroupWindow pressedHeaderWindow = null;
+    private double headerPressX = 0;
+    private double headerPressY = 0;
+    private int headerWinStartX = 0;
+    private int headerWinStartY = 0;
+    private boolean headerDragging = false;
+
+    // 组内路径点点击/拖拽排序状态
+    private GroupWindow pressedItemWindow = null;
+    private Waypoint pressedItem = null;
+    private int pressedItemIndex = -1;
+    private double itemPressX = 0;
+    private double itemPressY = 0;
+    private boolean itemDragging = false;
+    private int itemDropIndex = -1;
+
+    // 悬浮右键菜单
     private boolean showContextMenu = false;
-    private int contextMenuX, contextMenuY;
-    private int contextMenuType = MENU_TYPE_WAYPOINT;
-    private Waypoint contextMenuWaypoint;
-    private WaypointGroup contextMenuGroup;
+    private int contextMenuX = 0;
+    private int contextMenuY = 0;
+    private int contextMenuW = 92;
+    private Waypoint contextWaypoint = null;
+    private WaypointGroup contextGroup = null;
+    private List<ContextAction> contextActions = new ArrayList<>();
 
-    // 分组窗口状态
-    private Map<String, GroupWindowState> windowStates = new HashMap<>();
-    private UIState uiState;
-
-    // 分组窗口拖拽状态
-    private String draggingGroupId = null;
-    private int dragOffsetX, dragOffsetY; // 鼠标相对于窗口左上角的偏移
-    private double dragStartMouseX, dragStartMouseY; // 拖拽开始时的鼠标位置
-
-    // 分组渲染顺序（最后渲染 = 最上层）
-    private List<String> groupRenderOrder = new ArrayList<>();
-
-    // 路径点拖拽排序状态
-    private String draggingWpGroupId = null;     // 路径点所在分组ID
-    private String draggingWpId = null;          // 正在拖拽的路径点ID
-    private int draggingWpStartY = 0;            // 拖拽开始时的Y位置
-    private int draggingWpCurrentIndex = -1;     // 当前拖拽到的索引位置
-    private boolean wpDragTracking = false;       // 是否正在追踪路径点拖拽（按下但未超过阈值）
-    private double wpDragStartMouseX = 0;         // 路径点拖拽开始时鼠标X
-    private double wpDragStartMouseY = 0;         // 路径点拖拽开始时鼠标Y
-
-    // 窗口宽度调整状态
-    private String resizingGroupId = null;
-    private boolean resizingWidth = false; // true=调整宽度, false=调整高度
-    private int resizeStartWidth = 0;
-    private int resizeStartHeight = 0;
-    private int resizeStartMouseX = 0;
-    private int resizeStartMouseY = 0;
-    private static final int MIN_WINDOW_WIDTH = 120;
-    private static final int MAX_WINDOW_WIDTH = 400;
-    private static final int MIN_WINDOW_HEIGHT = 50;
-    private static final int MAX_WINDOW_HEIGHT = 500;
-    private static final int RESIZE_HANDLE_SIZE = 6; // 拖拽区域宽度/高度
-
-    /**
-     * 分组窗口状态
-     */
-    private static class GroupWindowState {
-        int x, y;                    // 窗口位置
-        int width = 200;             // 窗口宽度（动态计算）
-        boolean customWidth = false; // 用户是否手动设置了宽度
-        int maxHeight = 150;         // 内容区最大高度（可拖动调整）
-        boolean customHeight = false;// 用户是否手动设置了高度
-        boolean expanded = false;    // 是否展开
-        int scrollOffset = 0;        // 滚动偏移
-        int maxScroll = 0;           // 最大滚动值
-
-        GroupWindowState(int x, int y) {
-            this.x = x;
-            this.y = y;
-        }
-    }
+    private boolean uiStateDirty = false;
 
     public WaypointScreen() {
-        super(Component.literal("VMTools - 路径点管理"));
-        this.waypointManager = ToolsClient.getInstance().getWaypointManager();
-        this.groups = waypointManager.getGroups();
+        super(Component.literal("路径点管理"));
+        this.manager = ToolsClient.getInstance().getWaypointManager();
         this.uiState = UIState.load();
     }
 
     @Override
     protected void init() {
-        int centerX = this.width / 2;
+        boolean singleRow = this.width >= 520;
+        int topPad = 6;
+        int btnH = 18;
+        this.topBarHeight = singleRow ? 26 : 48;
+        this.workTop = topPad + topBarHeight + 4;
+        this.workBottom = this.height - 30;
 
-        // 顶部快捷按钮 - 常用操作（末影箱/发光/Back）
-        int quickBtnWidth = 60;
-        int quickBtnSpacing = 4;
-        int quickTotalWidth = quickBtnWidth * 3 + quickBtnSpacing * 2;
-        int quickStartX = centerX - quickTotalWidth / 2;
-        int quickBtnY = 6;
+        // 1) 构建顶栏悬浮操作条
+        int row1Y = topPad + 3;
+        int presetTotalW = 46 + 3 + 36 + 3 + 36; // 124
+        int navTotalW = 38 + 3 + 38 + 3 + 38 + 3 + 38; // 161
 
-        this.addRenderableWidget(Button.builder(
-                Component.literal("末影箱"),
-                button -> sendQuickCommand("ec", "/ec")
-        ).bounds(quickStartX, quickBtnY, quickBtnWidth, BUTTON_HEIGHT).build());
+        if (singleRow) {
+            int searchW = Math.max(84, Math.min(188, this.width - presetTotalW - navTotalW - 60));
+            int totalBarW = presetTotalW + 8 + searchW + 2 + 18 + 8 + navTotalW;
+            int barX = Math.max(6, (this.width - totalBarW) / 2);
 
-        this.addRenderableWidget(Button.builder(
-                Component.literal("发光"),
-                button -> sendQuickCommand("cglow --keep-searching entities @e", "/cglow --keep-searching entities @e")
-        ).bounds(quickStartX + (quickBtnWidth + quickBtnSpacing), quickBtnY, quickBtnWidth, BUTTON_HEIGHT).build());
+            this.topBarBgX = barX - 4;
+            this.topBarBgY = topPad;
+            this.topBarBgW = totalBarW + 8;
+            this.topBarBgH = 24;
 
-        this.addRenderableWidget(Button.builder(
-                Component.literal("Back"),
-                button -> sendQuickCommand("back", "/back")
-        ).bounds(quickStartX + (quickBtnWidth + quickBtnSpacing) * 2, quickBtnY, quickBtnWidth, BUTTON_HEIGHT).build());
-
-        // 搜索框 - 顶部居中（下移给顶部快捷按钮让位）
-        searchField = new EditBox(this.font,
-                centerX - 100, 28,
-                200, 18,
-                Component.literal("搜索..."));
-        searchField.setHint(Component.literal("搜索路径点...").withStyle(style -> style.withColor(SUBTLE_COLOR)));
-        searchField.setResponder(this::onSearchChanged);
-        this.addRenderableWidget(searchField);
-
-        // 底部按钮 - 在屏幕最底部居中
-        int btnWidth = 60;
-        int btnSpacing = 4;
-        int totalBtnWidth = btnWidth * 6 + btnSpacing * 5;
-        int btnStartX = centerX - totalBtnWidth / 2;
-        // 底部按钮上移 6px：下面还要留一行"操作提示"，原先两者重叠
-        int btnY = this.height - 36;
-
-        this.addRenderableWidget(Button.builder(
-                Component.literal("+ 路径点"),
-                button -> openAddWaypointScreen()
-        ).bounds(btnStartX, btnY, btnWidth, BUTTON_HEIGHT).build());
-
-        this.addRenderableWidget(Button.builder(
-                Component.literal("+ 分组"),
-                button -> openAddGroupScreen()
-        ).bounds(btnStartX + (btnWidth + btnSpacing), btnY, btnWidth, BUTTON_HEIGHT).build());
-
-        this.addRenderableWidget(Button.builder(
-                Component.literal("导入"),
-                button -> importWaypoints()
-        ).bounds(btnStartX + (btnWidth + btnSpacing) * 2, btnY, btnWidth, BUTTON_HEIGHT).build());
-
-        this.addRenderableWidget(Button.builder(
-                Component.literal("导出"),
-                button -> exportWaypoints()
-        ).bounds(btnStartX + (btnWidth + btnSpacing) * 3, btnY, btnWidth, BUTTON_HEIGHT).build());
-
-        this.addRenderableWidget(Button.builder(
-                Component.literal("设置"),
-                button -> this.minecraft.gui.setScreen(new WaypointSettingsScreen(this))
-        ).bounds(btnStartX + (btnWidth + btnSpacing) * 4, btnY, btnWidth, BUTTON_HEIGHT).build());
-
-        this.addRenderableWidget(Button.builder(
-                Component.literal("逃逸"),
-                button -> this.minecraft.gui.setScreen(new AutoEscapeScreen())
-        ).bounds(btnStartX + (btnWidth + btnSpacing) * 5, btnY, btnWidth, BUTTON_HEIGHT).build());
-
-        // 初始化窗口位置（仅新分组）
-        updateWindowPositions();
-
-        // 初始化分组渲染顺序
-        initGroupRenderOrder();
-    }
-
-    /**
-     * 初始化分组渲染顺序：从 UIState 恢复，或按 groups 默认顺序，新分组追加到末尾（最上层）
-     */
-    private void initGroupRenderOrder() {
-        List<String> savedOrder = uiState.getGroupRenderOrder();
-        if (savedOrder != null && !savedOrder.isEmpty()) {
-            // 从保存的顺序恢复，但只保留当前仍存在的分组
-            groupRenderOrder = new ArrayList<>();
-            for (String id : savedOrder) {
-                if (findGroupById(id) != null && !groupRenderOrder.contains(id)) {
-                    groupRenderOrder.add(id);
-                }
-            }
-            // 把不在保存列表中的新分组追加到末尾（最上层）
-            for (WaypointGroup group : groups) {
-                if (!groupRenderOrder.contains(group.getId())) {
-                    groupRenderOrder.add(group.getId());
-                }
-            }
+            int x = barX;
+            x = addPresetButtons(x, row1Y, btnH) + 8;
+            x = addSearchWidgets(x, row1Y + 1, searchW, 16) + 8;
+            addTopNavButtons(x, row1Y, btnH);
         } else {
-            // 首次使用，按 groups 默认顺序
-            groupRenderOrder = new ArrayList<>();
-            for (WaypointGroup group : groups) {
-                groupRenderOrder.add(group.getId());
+            int barW = Math.max(240, this.width - 16);
+            int barX = Math.max(4, (this.width - barW) / 2);
+            this.topBarBgX = barX;
+            this.topBarBgY = topPad;
+            this.topBarBgW = barW;
+            this.topBarBgH = 44;
+
+            addPresetButtons(barX + 4, row1Y, btnH);
+            addTopNavButtons(barX + barW - 4 - navTotalW, row1Y, btnH);
+            addSearchWidgets(barX + 4, row1Y + 21, Math.max(60, barW - 28), 16);
+        }
+
+        // 2) 构建底栏核心管理按钮（右下）
+        int bottomBtnY = this.height - 24;
+        int bGap = 4;
+        int bwAddWp = 58;
+        int bwAddGrp = 48;
+        int bwImport = 36;
+        int bwExport = 36;
+        int bx = this.width - 8 - (bwAddWp + bGap + bwAddGrp + bGap + bwImport + bGap + bwExport);
+
+        this.addRenderableWidget(ThemedButton.create(Component.literal("+ 路径点"), b -> openAddWaypointDialog(null),
+                bx, bottomBtnY, bwAddWp, 18));
+        bx += bwAddWp + bGap;
+        this.addRenderableWidget(ThemedButton.create(Component.literal("+ 分组"), b -> openAddGroupDialog(),
+                bx, bottomBtnY, bwAddGrp, 18));
+        bx += bwAddGrp + bGap;
+        this.addRenderableWidget(ThemedButton.create(Component.literal("导入"), b -> handleImport(),
+                bx, bottomBtnY, bwImport, 18));
+        bx += bwImport + bGap;
+        this.addRenderableWidget(ThemedButton.create(Component.literal("导出"), b -> handleExport(),
+                bx, bottomBtnY, bwExport, 18));
+
+        // 3) 构建自由浮窗列表（读取持久坐标，未保存组才按瀑布流摆开）
+        syncGroupWindows();
+        updatePresetButtonStates();
+    }
+
+    private int addPresetButtons(int startX, int y, int h) {
+        int x = startX;
+        this.enderchestBtn = ThemedButton.create(Component.literal("末影箱"), b -> sendPresetCommand("/enderchest"),
+                x, y, 46, h);
+        this.addRenderableWidget(this.enderchestBtn);
+        x += 46 + 3;
+
+        this.glowBtn = ThemedButton.create(Component.literal("发光"), b -> sendPresetCommand("/glow"),
+                x, y, 36, h);
+        this.addRenderableWidget(this.glowBtn);
+        x += 36 + 3;
+
+        this.backBtn = ThemedButton.create(Component.literal("Back"), b -> sendPresetCommand("/back"),
+                x, y, 36, h);
+        this.addRenderableWidget(this.backBtn);
+        return x + 36;
+    }
+
+    private int addSearchWidgets(int x, int y, int searchW, int h) {
+        this.searchField = new EditBox(this.font, x, y, searchW, h, Component.translatable("vmtools.search.hint"));
+        this.searchField.setHint(Component.translatable("vmtools.search.hint")
+                .withStyle(s -> s.withColor(VanillaStyle.MUTED_COLOR)));
+        this.searchField.setMaxLength(48);
+        this.searchField.setValue(searchKeyword);
+        this.searchField.setResponder(this::onSearchChanged);
+        this.addRenderableWidget(this.searchField);
+
+        this.clearSearchBtn = ThemedButton.create(Component.literal("X"), b -> {
+            if (this.searchField != null) {
+                this.searchField.setValue("");
             }
+            onSearchChanged("");
+        }, x + searchW + 2, y, 18, h);
+        this.clearSearchBtn.active = !searchKeyword.isEmpty();
+        this.addRenderableWidget(this.clearSearchBtn);
+        return x + searchW + 2 + 18;
+    }
+
+    private void addTopNavButtons(int startX, int y, int h) {
+        int x = startX;
+        this.addRenderableWidget(ThemedButton.create(Component.literal("重排"), b -> {
+            relayoutAllWindows();
+            ToastWidget.showInfo("已整齐重排分组浮窗");
+        }, x, y, 38, h));
+        x += 38 + 3;
+
+        this.addRenderableWidget(ThemedButton.create(Component.literal("逃逸"), b -> openEscapeScreen(),
+                x, y, 38, h));
+        x += 38 + 3;
+
+        this.addRenderableWidget(ThemedButton.create(Component.literal("设置"), b -> openSettings(),
+                x, y, 38, h));
+        x += 38 + 3;
+
+        this.addRenderableWidget(ThemedButton.create(Component.literal("关闭"), b -> onClose(),
+                x, y, 38, h));
+    }
+
+    private void syncGroupWindows() {
+        List<WaypointGroup> groups = manager.getGroups();
+        Map<String, GroupWindow> existingById = new LinkedHashMap<>();
+        for (GroupWindow win : windows) {
+            existingById.put(win.group.getId(), win);
+        }
+
+        List<GroupWindow> ordered = new ArrayList<>();
+        List<GroupWindow> unpositioned = new ArrayList<>();
+
+        // 按保存的 Z-order 优先重建已存在组
+        for (String key : uiState.getGroupRenderOrder()) {
+            String gid = key.startsWith(WINDOW_KEY_PREFIX) ? key.substring(WINDOW_KEY_PREFIX.length()) : key;
+            WaypointGroup g = manager.findGroup(gid);
+            if (g != null && ordered.stream().noneMatch(w -> w.group.getId().equals(gid))) {
+                GroupWindow w = buildWindowForGroup(g, existingById.get(gid), unpositioned);
+                ordered.add(w);
+            }
+        }
+        // 再补齐剩余分组
+        for (WaypointGroup g : groups) {
+            if (ordered.stream().noneMatch(w -> w.group.getId().equals(g.getId()))) {
+                GroupWindow w = buildWindowForGroup(g, existingById.get(g.getId()), unpositioned);
+                ordered.add(w);
+            }
+        }
+
+        if (!unpositioned.isEmpty()) {
+            placeWaterfall(unpositioned, ordered);
+        }
+
+        windows.clear();
+        windows.addAll(ordered);
+        for (GroupWindow win : windows) {
+            clampWindow(win);
         }
     }
 
-    /**
-     * 将分组移到最上层（渲染顺序末尾）
-     */
-    private void bringGroupToFront(String groupId) {
-        groupRenderOrder.remove(groupId);
-        groupRenderOrder.add(groupId);
-        markUIStateDirty();
-    }
-
-    /**
-     * 根据 ID 查找分组
-     */
-    private WaypointGroup findGroupById(String groupId) {
-        for (WaypointGroup group : groups) {
-            if (group.getId().equals(groupId)) {
-                return group;
-            }
+    private GroupWindow buildWindowForGroup(WaypointGroup group, GroupWindow existing, List<GroupWindow> unpositioned) {
+        if (existing != null) {
+            existing.group = group;
+            return existing;
         }
-        return null;
+        UIState.WindowState saved = uiState.getWindowState(WINDOW_KEY_PREFIX + group.getId());
+        if (saved != null) {
+            int w = saved.width >= 96 ? saved.width : DEFAULT_WIN_WIDTH;
+            int mh = saved.maxHeight >= 60 ? saved.maxHeight : WIN_DEFAULT_MAX_BODY_H;
+            return new GroupWindow(group, saved.x, saved.y, w, mh);
+        }
+        GroupWindow fresh = new GroupWindow(group, 12, workTop, DEFAULT_WIN_WIDTH, WIN_DEFAULT_MAX_BODY_H);
+        unpositioned.add(fresh);
+        return fresh;
     }
 
-    /**
-     * 更新窗口位置（为新分组分配默认位置，已有状态的分组保持原位置）
-     */
-    private void updateWindowPositions() {
-        int centerX = this.width / 2 - WINDOW_WIDTH / 2;
-        // 新窗口从"顶部快捷按钮 + 搜索框"下面开始（搜索框 y=28、高 18，到 46），
-        // 之后依次往下排。旧实现从 30 开始，窗口标题栏会被搜索框盖住。
-        int nextY = SEARCH_BOTTOM_Y + 6;
+    /** 对首次出现或主动点击「重排」的窗口按横向均衡多列瀑布流排布（最左/最矮列优先）。 */
+    private void placeWaterfall(List<GroupWindow> targets, List<GroupWindow> allWindows) {
+        int startX = 12;
+        int stepX = DEFAULT_WIN_WIDTH + WIN_GAP_X;
+        int cols = Math.max(1, (this.width - startX - 8 + WIN_GAP_X) / stepX);
+        int[] colBottomY = new int[cols];
+        for (int i = 0; i < cols; i++) {
+            colBottomY[i] = workTop + 2;
+        }
 
-        for (WaypointGroup group : groups) {
-            String groupId = group.getId();
-            GroupWindowState state = windowStates.get(groupId);
-
-            if (state == null) {
-                // 检查是否有已保存的状态
-                UIState.WindowState saved = uiState.getWindowState(groupId);
-                if (saved != null) {
-                    state = new GroupWindowState(saved.x, saved.y);
-                    state.expanded = saved.expanded;
-                    if (saved.width > 0) {
-                        state.width = saved.width;
-                        state.customWidth = true;
-                    }
-                    if (saved.maxHeight > 0) {
-                        state.maxHeight = saved.maxHeight;
-                        state.customHeight = true;
-                    }
-                } else {
-                    // 首次出现的分组：接在已有窗口下方垂直排列。
-                    // 旧实现这里固定传 startY（从不递增），所有分组窗口都叠在 (centerX, 30)，
-                    // 玩家第一次打开界面看到的是一个"叠影"，必须手动一个个拖开才能用。
-                    state = new GroupWindowState(centerX, nextY);
-                    // 新分组默认展开：折叠态只露出标题栏，玩家第一次打开界面
-                    // 会以为"路径点没了"，必须逐个点开才能用。用户手动折叠过的状态
-                    // 会存进 UIState，下次仍按折叠恢复。
-                    state.expanded = true;
+        for (GroupWindow win : targets) {
+            int bestCol = 0;
+            for (int c = 1; c < cols; c++) {
+                if (colBottomY[c] < colBottomY[bestCol]) {
+                    bestCol = c;
                 }
-                windowStates.put(groupId, state);
             }
-
-            // 让下一个新窗口接在当前窗口下方（已有窗口也要更新，否则新分组会盖住它）
-            int windowHeight = TITLE_BAR_HEIGHT
-                    + (state.expanded ? getWindowHeight(group, state) : 0);
-            nextY = Math.max(nextY, state.y + windowHeight + WINDOW_SPACING);
+            win.x = startX + bestCol * stepX;
+            win.y = colBottomY[bestCol];
+            clampWindow(win);
+            colBottomY[bestCol] = win.y + win.totalHeight(searchKeyword) + WIN_GAP_Y;
+            markWindowDirty(win);
         }
     }
 
-    /**
-     * 计算分组窗口所需的动态宽度
-     *
-     * @param group 路径点分组
-     * @return 计算后的窗口宽度（在 minWidth 和 maxWidth 之间）
-     */
-    /**
-     * 按当前展开状态把所有分组窗口<b>重新垂直排列</b>（只重排 y，保留用户拖过的 x）。
-     *
-     * <p>折叠/展开会改变窗口高度。不重排的话，上面窗口一折叠，下面的窗口会留在原地，
-     * 中间空出一大块 —— 玩家会以为"窗口丢了"。窗口位置原本只在 {@code init()} 里算一次，
-     * 所以这个重排要在每次展开状态变化后主动调。
-     */
-    private void relayoutWindows() {
-        int nextY = SEARCH_BOTTOM_Y + 6;
-        for (String groupId : groupRenderOrder) {
-            WaypointGroup group = findGroupById(groupId);
-            GroupWindowState state = windowStates.get(groupId);
-            if (group == null || state == null) {
-                continue;
-            }
-            state.y = nextY;
-            if (!state.customWidth) {
-                state.width = calculateWindowWidth(group);
-            }
-            int windowHeight = TITLE_BAR_HEIGHT
-                    + (state.expanded ? getWindowHeight(group, state) : 0);
-            nextY += windowHeight + WINDOW_SPACING;
-        }
-        markUIStateDirty();
+    public void relayoutAllWindows() {
+        List<GroupWindow> copy = new ArrayList<>(windows);
+        placeWaterfall(copy, copy);
+        saveUIStateIfNeeded();
     }
 
-    private int calculateWindowWidth(WaypointGroup group) {
-        int minWidth = 180;
-        int maxWidth = 350;
-
-        // 基于分组名称计算标题宽度
-        String expandIcon = "▶";
-        String titleText = expandIcon + " " + group.getColor().getEmoji() + " " + group.getName();
-        int titleWidth = this.font.width(titleText) + PADDING * 4 + 30;
-
-        // 基于最长路径点名称计算内容宽度（加上拖拽手柄宽度）
-        int maxWpWidth = 0;
-        for (Waypoint wp : group.getWaypoints()) {
-            int wpWidth = this.font.width(wp.getColor().getEmoji() + " " + wp.getName())
-                    + DRAG_HANDLE_WIDTH + PADDING * 2;
-            maxWpWidth = Math.max(maxWpWidth, wpWidth);
-        }
-
-        int width = Math.max(titleWidth, maxWpWidth);
-        width = Math.max(minWidth, Math.min(maxWidth, width));
-        return width;
+    private void clampWindow(GroupWindow win) {
+        int minX = 4;
+        int maxX = Math.max(minX, this.width - win.width - 4);
+        int minY = workTop;
+        int maxY = Math.max(minY, workBottom - WIN_HEADER_H - 2);
+        win.x = Math.max(minX, Math.min(maxX, win.x));
+        win.y = Math.max(minY, Math.min(maxY, win.y));
     }
+
+    private void bringToFront(GroupWindow win) {
+        if (win == null) {
+            return;
+        }
+        if (windows.remove(win)) {
+            windows.add(win);
+            uiStateDirty = true;
+        }
+    }
+
+    private void markWindowDirty(GroupWindow win) {
+        uiState.setWindowState(WINDOW_KEY_PREFIX + win.group.getId(),
+                win.x, win.y, win.group.isExpanded(), win.width, win.maxHeight);
+        uiStateDirty = true;
+    }
+
+    private void saveUIStateIfNeeded() {
+        if (!uiStateDirty) {
+            return;
+        }
+        uiStateDirty = false;
+        List<String> order = new ArrayList<>(windows.size());
+        for (GroupWindow win : windows) {
+            order.add(WINDOW_KEY_PREFIX + win.group.getId());
+            uiState.setWindowState(WINDOW_KEY_PREFIX + win.group.getId(),
+                    win.x, win.y, win.group.isExpanded(), win.width, win.maxHeight);
+        }
+        uiState.setGroupRenderOrder(order);
+        uiState.save();
+    }
+
+    private void onSearchChanged(String newKeyword) {
+        this.searchKeyword = newKeyword == null ? "" : newKeyword;
+        if (this.clearSearchBtn != null) {
+            this.clearSearchBtn.active = !this.searchKeyword.isEmpty();
+        }
+        for (GroupWindow win : windows) {
+            win.scrollOffset = 0;
+        }
+        closeContextMenu();
+    }
+
+    private void updatePresetButtonStates() {
+        boolean inWorld = this.minecraft != null && this.minecraft.player != null;
+        if (enderchestBtn != null) enderchestBtn.active = inWorld;
+        if (glowBtn != null) glowBtn.active = inWorld;
+        if (backBtn != null) backBtn.active = inWorld;
+    }
+
+    // ==================== 渲染 ====================
 
     @Override
     public void extractRenderState(GuiGraphicsExtractor context, int mouseX, int mouseY, float delta) {
-        // 渲染分组窗口（按 groupRenderOrder 顺序，最后渲染的在最上层）
-        int autoLayoutY = SEARCH_BOTTOM_Y + 6;
-        int centerX = this.width / 2 - WINDOW_WIDTH / 2;
+        updatePresetButtonStates();
 
-        for (String groupId : groupRenderOrder) {
-            WaypointGroup group = findGroupById(groupId);
-            if (group == null) continue;
+        // 1) 全屏轻遮罩（深绿风格下几乎透明以透出游戏世界；MC 风格保持容器暗幕）
+        context.fill(0, 0, this.width, this.height, VanillaStyle.overlayColor());
 
-            // 搜索过滤：检查分组是否有匹配的路径点
-            if (!searchKeyword.isEmpty()) {
-                boolean hasMatch = group.getWaypoints().stream()
-                        .anyMatch(wp -> wp.getName().toLowerCase().contains(searchKeyword.toLowerCase()) ||
-                                wp.getCommand().toLowerCase().contains(searchKeyword.toLowerCase()));
-                if (!hasMatch) continue;
-            }
+        // 2) 顶栏与底栏容器底条（优雅悬浮工具坞 + 细分隔线）
+        VanillaStyle.panel(context, topBarBgX, topBarBgY, topBarBgW, topBarBgH);
+        int bottomBarY = this.height - 28;
+        int bottomBarW = Math.max(40, this.width - 8);
+        VanillaStyle.panel(context, 4, bottomBarY, bottomBarW, 24);
+        context.fill(7, bottomBarY + 5, 9, bottomBarY + 19, VanillaStyle.accentColor());
 
-            GroupWindowState state = windowStates.get(group.getId());
-            if (state == null) {
-                // 新分组，分配默认位置
-                state = new GroupWindowState(centerX, autoLayoutY);
-                windowStates.put(group.getId(), state);
-            }
-
-            // 动态计算宽度（用户手动设置过则不覆盖）
-            if (!state.customWidth) {
-                state.width = calculateWindowWidth(group);
-            }
-
-            renderGroupWindow(context, group, state, mouseX, mouseY);
-
-            // 更新自动布局 Y（仅用于下一个新窗口的默认位置）
-            int windowHeight = TITLE_BAR_HEIGHT;
-            if (state.expanded) {
-                windowHeight += getWindowHeight(group, state);
-            }
-            autoLayoutY = state.y + windowHeight + WINDOW_SPACING;
+        // 3) 所有自由分组浮窗（按 Z-order 从底层到顶层绘制）
+        for (GroupWindow win : windows) {
+            drawGroupWindow(context, win, mouseX, mouseY);
         }
 
-        // 如果正在拖拽路径点，渲染拖拽指示线（在所有窗口之上）
-        if (draggingWpId != null && draggingWpCurrentIndex >= 0) {
-            WaypointGroup dragGroup = findGroupById(draggingWpGroupId);
-            if (dragGroup != null) {
-                GroupWindowState dragState = windowStates.get(draggingWpGroupId);
-                if (dragState != null && dragState.expanded) {
-                    renderDropIndicator(context, dragGroup, dragState);
-                }
-            }
-        }
+        // 4) 底栏操作提示（左端，根据可用宽度裁剪以免压到右侧管理按钮）
+        int totalWaypoints = manager.getTotalWaypointCount();
+        String hint = manager.getGroups().size() + "组/" + totalWaypoints + "点 | 左键展开或传送 | 拖动标题移动";
+        int hintMaxW = Math.max(40, this.width - 216);
+        VanillaStyle.drawText(context, this.font, trimToWidth(hint, hintMaxW),
+                15, bottomBarY + 8, VanillaStyle.mutedTextColor());
 
-        // 渲染底部提示
-        drawCenteredText(context, "左键展开/传送  |  右键菜单  |  ESC 关闭",
-                this.width / 2, this.height - 12, SUBTLE_COLOR);
+        // 5) 原版/深绿控件（按钮与搜索框）
+        super.extractRenderState(context, mouseX, mouseY, delta);
 
-        // 渲染右键菜单（最上层）
+        // 6) 右键菜单与全局 Toast
         if (showContextMenu) {
-            renderContextMenu(context, mouseX, mouseY);
+            drawContextMenu(context, mouseX, mouseY);
         }
-
-        // 渲染 Toast 通知
         ToastWidget.render(context, this.width, this.height);
 
-        // 保存 UI 状态（限制频率）
         saveUIStateIfNeeded();
-
-        super.extractRenderState(context, mouseX, mouseY, delta);
     }
 
-    /**
-     * 渲染路径点拖拽的放置指示线
-     */
-    private void renderDropIndicator(GuiGraphicsExtractor context, WaypointGroup group, GroupWindowState state) {
-        int x = state.x;
-        int y = state.y;
-        int w = state.width;
-        int contentY = y + TITLE_BAR_HEIGHT;
-        int contentHeight = getWindowHeight(group, state);
+    private void drawGroupWindow(GuiGraphicsExtractor context, GroupWindow win, int mouseX, int mouseY) {
+        List<Waypoint> items = win.filteredWaypoints(searchKeyword);
+        boolean searching = !searchKeyword.isBlank();
+        boolean expanded = win.group.isExpanded();
 
-        // 计算指示线的 Y 位置
-        int indicatorY = contentY - state.scrollOffset + draggingWpCurrentIndex * (WAYPOINT_ROW_HEIGHT + 2);
-        // 限制在内容区域内
-        if (indicatorY >= contentY && indicatorY <= contentY + contentHeight) {
-            context.fill(x + 4, indicatorY - 1, x + w - 4, indicatorY + 1, DROP_INDICATOR_COLOR);
-        }
-    }
+        // 1) 标题栏命中判定（顶层优先且无菜单遮挡）
+        GroupWindow topHit = topWindowAt(mouseX, mouseY);
+        boolean headerHovered = !showContextMenu && topHit == win
+                && isInside(mouseX, mouseY, win.x, win.y, win.width, WIN_HEADER_H);
 
-    /**
-     * 渲染单个分组窗口
-     */
-    private void renderGroupWindow(GuiGraphicsExtractor context, WaypointGroup group, GroupWindowState state, int mouseX, int mouseY) {
-        int x = state.x;
-        int y = state.y;
-        int w = state.width;
+        VanillaStyle.windowHeader(context, win.x, win.y, win.width, WIN_HEADER_H, headerHovered, expanded);
 
-        // 计算窗口高度
-        int windowHeight = TITLE_BAR_HEIGHT;
-        if (state.expanded) {
-            windowHeight += getWindowHeight(group, state);
-        }
+        // 颜色方标
+        int badgeSize = 6;
+        VanillaStyle.colorBadge(context, win.x + 4, win.y + (WIN_HEADER_H - badgeSize) / 2,
+                badgeSize, win.group.getColor().getARGB(), 1.0f);
 
-        // 窗口背景：原版容器面板（黑外框 + 白高光 + 深灰阴影 + 像素圆角）
-        VanillaStyle.panel(context, x, y, w, windowHeight);
+        // 右侧折叠箭头与数量标
+        String countText = String.valueOf(items.size());
+        int arrowW = 6;
+        int rightCountX = win.x + win.width - 4 - arrowW - 3 - this.font.width(countText);
+        int arrowX = win.x + win.width - 9;
+        int arrowY = win.y + (WIN_HEADER_H - 3) / 2;
+        int textColor = (searching && items.isEmpty())
+                ? VanillaStyle.mutedTextColor()
+                : VanillaStyle.textColor();
 
-        // 标题栏
-        boolean isTitleHovered = mouseX >= x && mouseX <= x + w &&
-                mouseY >= y && mouseY <= y + TITLE_BAR_HEIGHT;
-        // 标题栏：原版"凸起"块（悬停提亮一档），不用彩色条
-        int titleBg = isTitleHovered ? HOVER_COLOR : HEADER_COLOR;
-        VanillaStyle.bevel(context, x, y, w, TITLE_BAR_HEIGHT, titleBg, false);
+        VanillaStyle.pixelArrow(context, arrowX, arrowY, expanded, textColor);
+        VanillaStyle.drawText(context, this.font, countText,
+                rightCountX, win.y + 4, VanillaStyle.mutedTextColor());
 
-        // 展开图标 + 色彩表情符号 + 分组名称 + 路径点数量
-        String expandIcon = state.expanded ? "▼" : "▶";
-        String titleText = expandIcon + " " + group.getColor().getEmoji() + " " + group.getName();
-        drawText(context, titleText, x + PADDING, y + 5, TEXT_COLOR);
+        // 分组名称
+        int nameX = win.x + 13;
+        int nameMaxW = Math.max(16, rightCountX - nameX - 3);
+        VanillaStyle.drawText(context, this.font, trimToWidth(win.group.getName(), nameMaxW),
+                nameX, win.y + 4, textColor);
 
-        // 路径点数量（右对齐）
-        String count = "[" + group.getWaypointCount() + "]";
-        int countWidth = this.font.width(count);
-        drawText(context, count, x + w - countWidth - PADDING, y + 5, SUBTLE_COLOR);
-
-        // 右边框悬浮高亮（宽度拖拽区域）- 全窗口高度
-        boolean isRightBorderHovered = mouseX >= x + w - RESIZE_HANDLE_SIZE && mouseX <= x + w + 2 &&
-                mouseY >= y && mouseY <= y + windowHeight;
-        if (isRightBorderHovered || (resizingGroupId != null && resizingGroupId.equals(group.getId()) && resizingWidth)) {
-            context.fill(x + w - 1, y, x + w, y + windowHeight, 0x88373737);
+        if (headerHovered) {
+            context.setTooltipForNextFrame(
+                    Component.literal("左键展开/收起 / 按住拖动 / 右键菜单"), mouseX, mouseY);
         }
 
-        // 展开的路径点列表
-        if (state.expanded) {
-            int contentY = y + TITLE_BAR_HEIGHT;
-            int contentHeight = getWindowHeight(group, state);
-
-            // 内容区做成原版物品格那样的凹槽：面板是凸起的，列表是凹进去的，
-            // 层次一眼能分出来（旧实现整块同色，看不出哪里是"内容"）
-            VanillaStyle.slot(context, x + 1, contentY, w - 2, contentHeight);
-
-            // 启用裁剪区域（防止绘制超出窗口内容区）
-            context.enableScissor(x, contentY, x + w, contentY + contentHeight);
-
-            int waypointY = contentY - state.scrollOffset;
-            int nameX = x + PADDING + DRAG_HANDLE_WIDTH + 2; // 名称 X 起点（留出手柄空间）
-            int hoverStartX = nameX; // 悬停检测起始 X
-
-            for (int wpIndex = 0; wpIndex < group.getWaypoints().size(); wpIndex++) {
-                Waypoint wp = group.getWaypoints().get(wpIndex);
-
-                // 搜索过滤
-                if (!searchKeyword.isEmpty() &&
-                        !wp.getName().toLowerCase().contains(searchKeyword.toLowerCase()) &&
-                        !wp.getCommand().toLowerCase().contains(searchKeyword.toLowerCase())) {
-                    continue;
-                }
-
-                // 如果该路径点正在被拖拽，以半透明绘制
-                boolean isDraggingThis = draggingWpId != null && draggingWpId.equals(wp.getId());
-
-                // 渲染路径点行
-                boolean isWpHovered = mouseX >= hoverStartX && mouseX <= x + w - 4 &&
-                        mouseY >= waypointY && mouseY >= contentY &&
-                        mouseY <= waypointY + WAYPOINT_ROW_HEIGHT && mouseY <= contentY + contentHeight;
-
-                // 路径点行背景
-                // 路径点行：悬停时提亮一档（原版 hover 就是整体提亮，不加边框）
-                if (isWpHovered && !isDraggingThis) {
-                    context.fill(hoverStartX, waypointY,
-                            x + w - 4, waypointY + WAYPOINT_ROW_HEIGHT, HOVER_COLOR);
-                }
-
-                // 拖拽手柄区域
-                int handleX = x + PADDING;
-                int handleY = waypointY;
-                int handleW = DRAG_HANDLE_WIDTH;
-                int handleH = WAYPOINT_ROW_HEIGHT;
-
-                // 手柄悬停高亮
-                boolean isHandleHovered = mouseX >= handleX && mouseX <= handleX + handleW &&
-                        mouseY >= handleY && mouseY >= contentY &&
-                        mouseY <= handleY + handleH && mouseY <= contentY + contentHeight;
-                if (isHandleHovered && !isDraggingThis) {
-                    context.fill(handleX, handleY, handleX + handleW, handleY + handleH, 0x33FFFFFF);
-                }
-
-                // 绘制拖拽手柄 ⋮⋮（6 个点，两列三行）
-                int dotSize = 2;
-                int dotSpacing = 4;
-                int dotsStartX = handleX + (handleW - dotSize * 2 - dotSpacing + 1) / 2;
-                int dotsStartY = handleY + (handleH - dotSize * 3 - 2 * 2) / 2;
-                int handleColor = isDraggingThis ? (DRAG_HANDLE_COLOR & 0x80FFFFFF) : DRAG_HANDLE_COLOR;
-                for (int row = 0; row < 3; row++) {
-                    for (int col = 0; col < 2; col++) {
-                        int dotX = dotsStartX + col * (dotSize + dotSpacing);
-                        int dotY = dotsStartY + row * (dotSize + 2);
-                        context.fill(dotX, dotY, dotX + dotSize, dotY + dotSize, handleColor);
-                    }
-                }
-
-                // 路径点名称（半透明如果正在拖拽）
-                int textColor = isDraggingThis ? (TEXT_COLOR & 0x80FFFFFF) : TEXT_COLOR;
-                drawText(context, wp.getColor().getEmoji() + " " + wp.getName(),
-                        nameX, waypointY + 4, textColor);
-
-                // 行间分隔线：1px 深灰（原版容器里列表项之间就是这种细线，
-                // 不加的话整块 #8B8B8B 会糊成一片，看不出有几行）
-                context.fill(x + PADDING, waypointY + WAYPOINT_ROW_HEIGHT,
-                        x + w - PADDING, waypointY + WAYPOINT_ROW_HEIGHT + 1,
-                        VanillaStyle.SLOT_BORDER);
-
-                waypointY += WAYPOINT_ROW_HEIGHT + 2;
-            }
-
-            // 关闭裁剪区域
-            context.disableScissor();
-
-            // 渲染滚动条
-            if (state.maxScroll > 0) {
-                renderScrollbar(context, x + w - 6, contentY, 4, contentHeight, state);
-            }
-
-            // 底部边框高亮（高度拖拽区域）- 在 scissor 外渲染
-            int bottomY = contentY + contentHeight;
-            boolean isBottomHovered = mouseX >= x && mouseX <= x + w &&
-                    mouseY >= bottomY - RESIZE_HANDLE_SIZE && mouseY <= bottomY + 2;
-            boolean isResizingThis = resizingGroupId != null && resizingGroupId.equals(group.getId()) && !resizingWidth;
-            if (isBottomHovered || isResizingThis) {
-                context.fill(x + 2, bottomY - 2, x + w - 2, bottomY, 0x88373737);
-            }
+        // 2) 折叠状态下只画标题条
+        if (!expanded) {
+            return;
         }
-    }
 
-    /**
-     * 获取窗口内容区域高度
-     */
-    /**
-     * 将可见索引转换为实际索引（考虑搜索过滤）
-     * @param visibleIndex 可见列表中的索引（0-based）
-     * @return 实际 waypoints 列表中的索引，如果超出范围则返回 -1
-     */
-    private int visibleIndexToActualIndex(WaypointGroup group, int visibleIndex) {
-        int visibleCount = 0;
-        for (int i = 0; i < group.getWaypoints().size(); i++) {
-            Waypoint wp = group.getWaypoints().get(i);
-            if (!searchKeyword.isEmpty() &&
-                    !wp.getName().toLowerCase().contains(searchKeyword.toLowerCase()) &&
-                    !wp.getCommand().toLowerCase().contains(searchKeyword.toLowerCase())) {
+        // 3) 展开内容体
+        int bodyY = win.y + WIN_HEADER_H;
+        int bodyH = win.bodyHeight(searchKeyword);
+        VanillaStyle.windowBody(context, win.x, bodyY, win.width, bodyH);
+
+        if (items.isEmpty()) {
+            String emptyMsg = searching ? "无匹配" : "空分组";
+            VanillaStyle.drawCenteredText(context, this.font, emptyMsg,
+                    win.x + win.width / 2, bodyY + 4, VanillaStyle.mutedTextColor());
+            return;
+        }
+
+        int totalContentH = items.size() * WIN_ROW_H;
+        int maxScroll = Math.max(0, totalContentH - bodyH);
+        win.scrollOffset = Math.max(0, Math.min(maxScroll, win.scrollOffset));
+        boolean hasScrollBar = maxScroll > 0;
+        int rowTextAreaW = win.width - (hasScrollBar ? 5 : 2);
+
+        context.enableScissor(win.x + 1, bodyY, win.x + win.width - 1, bodyY + bodyH - 1);
+        for (int i = 0; i < items.size(); i++) {
+            int rowY = bodyY + i * WIN_ROW_H - win.scrollOffset;
+            if (rowY + WIN_ROW_H < bodyY || rowY > bodyY + bodyH) {
                 continue;
             }
-            if (visibleCount == visibleIndex) {
-                return i;
-            }
-            visibleCount++;
-        }
-        // 超出范围，返回列表末尾
-        return group.getWaypoints().size();
-    }
+            Waypoint wp = items.get(i);
+            boolean rowHovered = !showContextMenu && topHit == win
+                    && mouseY >= Math.max(bodyY, rowY) && mouseY < Math.min(bodyY + bodyH, rowY + WIN_ROW_H)
+                    && mouseX >= win.x + 1 && mouseX < win.x + win.width - 1;
 
-    /**
-     * 获取可见路径点数量（考虑搜索过滤）
-     */
-    private int getVisibleWaypointCount(WaypointGroup group) {
-        int count = 0;
-        for (Waypoint wp : group.getWaypoints()) {
-            if (!searchKeyword.isEmpty() &&
-                    !wp.getName().toLowerCase().contains(searchKeyword.toLowerCase()) &&
-                    !wp.getCommand().toLowerCase().contains(searchKeyword.toLowerCase())) {
-                continue;
-            }
-            count++;
-        }
-        return count;
-    }
-
-    private int getWindowHeight(WaypointGroup group, GroupWindowState state) {
-        int visibleCount = 0;
-        for (Waypoint wp : group.getWaypoints()) {
-            if (!searchKeyword.isEmpty() &&
-                    !wp.getName().toLowerCase().contains(searchKeyword.toLowerCase()) &&
-                    !wp.getCommand().toLowerCase().contains(searchKeyword.toLowerCase())) {
-                continue;
-            }
-            visibleCount++;
-        }
-        int totalHeight = visibleCount * (WAYPOINT_ROW_HEIGHT + 2);
-        int maxH = state.maxHeight > 0 ? state.maxHeight : WAYPOINT_AREA_MAX_HEIGHT;
-        state.maxScroll = Math.max(0, totalHeight - maxH);
-        return Math.min(totalHeight, maxH);
-    }
-
-    /**
-     * 渲染滚动条
-     */
-    private void renderScrollbar(GuiGraphicsExtractor context, int x, int y, int width, int height, GroupWindowState state) {
-        // 滚动条背景
-        context.fill(x, y, x + width, y + height, SCROLLBAR_BG_COLOR);
-
-        // 滚动条滑块（原版 #C0C0C0，配 1px 深色描边，否则在黑色轨道上看不出边界）
-        int thumbHeight = Math.max(10, (int) ((float) height / (state.maxScroll + height) * height));
-        int thumbY = y + (int) ((float) state.scrollOffset / state.maxScroll * (height - thumbHeight));
-        context.fill(x, thumbY, x + width, thumbY + thumbHeight, SCROLLBAR_COLOR);
-        context.fill(x, thumbY, x + width, thumbY + 1, VanillaStyle.PANEL_SHADOW);
-        context.fill(x, thumbY + thumbHeight - 1, x + width, thumbY + thumbHeight, VanillaStyle.PANEL_SHADOW);
-    }
-
-    /**
-     * 渲染右键菜单
-     */
-    private void renderContextMenu(GuiGraphicsExtractor context, int mouseX, int mouseY) {
-        int menuWidth = 90;
-        int menuItemHeight = 20;
-        String[] labels;
-        int[] colors;
-
-        if (contextMenuType == MENU_TYPE_GROUP) {
-            labels = new String[]{"展开/折叠", "编辑", "删除"};
-            colors = new int[]{TEXT_COLOR, TEXT_COLOR, DANGER_COLOR};
-        } else {
-            labels = new String[]{"编辑", "复制", "删除"};
-            colors = new int[]{TEXT_COLOR, TEXT_COLOR, DANGER_COLOR};
-        }
-
-        int menuItems = labels.length;
-        int menuHeight = menuItemHeight * menuItems + 4;
-
-        // 确保菜单不超出屏幕
-        int menuX = Math.min(contextMenuX, this.width - menuWidth - 5);
-        int menuY = Math.min(contextMenuY, this.height - menuHeight - 5);
-
-        // 菜单背景
-        // 右键菜单：原版容器面板
-        VanillaStyle.panel(context, menuX, menuY, menuWidth, menuHeight);
-        context.fill(menuX + 1, menuY + 1, menuX + menuWidth - 1, menuY + menuHeight - 1, VanillaStyle.PANEL_COLOR);
-
-        for (int i = 0; i < menuItems; i++) {
-            int itemY = menuY + 2 + i * menuItemHeight;
-            boolean isHovered = mouseX >= menuX && mouseX <= menuX + menuWidth &&
-                    mouseY >= itemY && mouseY <= itemY + menuItemHeight;
-
-            if (isHovered) {
-                context.fill(menuX + 2, itemY, menuX + menuWidth - 2, itemY + menuItemHeight, HOVER_COLOR);
+            boolean autoEnabled = wp.getAutoConfirm() != null && wp.getAutoConfirm();
+            int wpColor = wp.getColor().getARGB();
+            VanillaStyle.listRow(context, win.x + 1, rowY, rowTextAreaW - 1, WIN_ROW_H,
+                    rowHovered, autoEnabled, wpColor);
+            if (!rowHovered && i > 0) {
+                context.fill(win.x + 5, rowY, win.x + rowTextAreaW - 4, rowY + 1,
+                        VanillaStyle.withAlpha(VanillaStyle.palette().separatorDark(), 0.55f));
             }
 
-            drawText(context, labels[i], menuX + PADDING + 2, itemY + 4, colors[i]);
+            // 颜色小晶石徽标
+            VanillaStyle.colorBadge(context, win.x + 4, rowY + 5, 5, wpColor, 1.0f);
+
+            // 自动确认独立覆盖标示
+            int suffixW = 0;
+            if (wp.getAutoConfirm() != null) {
+                String tag = wp.getAutoConfirm() ? "*" : "-";
+                suffixW = this.font.width(tag) + 3;
+                int tagColor = wp.getAutoConfirm()
+                        ? VanillaStyle.successColor()
+                        : VanillaStyle.dangerColor();
+                VanillaStyle.drawText(context, this.font, tag,
+                        win.x + rowTextAreaW - suffixW, rowY + 3, tagColor);
+            }
+
+            // 名称（确保在任意主题的高亮/常规底上都有高对比）
+            int labelX = win.x + 12;
+            int labelMaxW = Math.max(12, rowTextAreaW - 14 - suffixW);
+            int rowTextColor = VanillaStyle.textColor();
+            VanillaStyle.drawText(context, this.font, trimToWidth(wp.getName(), labelMaxW),
+                    labelX, rowY + 3, rowTextColor);
+
+            if (rowHovered && !itemDragging) {
+                context.setTooltipForNextFrame(
+                        Component.literal(wp.getName() + " : " + wp.getCommand()), mouseX, mouseY);
+            }
+        }
+
+        // 若正在组内拖动排序，绘制插入目标指示线
+        if (itemDragging && pressedItemWindow == win && itemDropIndex >= 0) {
+            int dropY = bodyY + itemDropIndex * WIN_ROW_H - win.scrollOffset;
+            dropY = Math.max(bodyY + 1, Math.min(bodyY + bodyH - 2, dropY));
+            context.fill(win.x + 2, dropY - 1, win.x + rowTextAreaW, dropY + 1, VanillaStyle.accentColor());
+        }
+        context.disableScissor();
+
+        // 极细圆角滚动条
+        if (hasScrollBar) {
+            int sbX = win.x + win.width - 4;
+            VanillaStyle.roundedFill(context, sbX, bodyY + 1, 3, Math.max(2, bodyH - 2), 1,
+                    VanillaStyle.scrollbarBgColor());
+            int thumbH = Math.max(10, (int) ((float) bodyH / totalContentH * (bodyH - 2)));
+            int thumbY = bodyY + 1 + (int) ((float) win.scrollOffset / maxScroll * (bodyH - 2 - thumbH));
+            VanillaStyle.roundedFill(context, sbX, thumbY, 3, thumbH, 1, VanillaStyle.scrollbarColor());
         }
     }
+
+    private void drawContextMenu(GuiGraphicsExtractor context, int mouseX, int mouseY) {
+        int itemH = 16;
+        int menuH = contextActions.size() * itemH + 6;
+        VanillaStyle.panel(context, contextMenuX, contextMenuY, contextMenuW, menuH);
+
+        for (int i = 0; i < contextActions.size(); i++) {
+            ContextAction act = contextActions.get(i);
+            int iy = contextMenuY + 3 + i * itemH;
+            boolean hovered = isInside(mouseX, mouseY, contextMenuX + 3, iy, contextMenuW - 6, itemH);
+            if (hovered) {
+                int indColor = act.danger() ? VanillaStyle.dangerColor() : VanillaStyle.accentColor();
+                VanillaStyle.listRow(context, contextMenuX + 3, iy, contextMenuW - 6, itemH,
+                        true, false, indColor);
+            }
+            int color = act.danger() ? VanillaStyle.dangerColor() : VanillaStyle.textColor();
+            VanillaStyle.drawText(context, this.font, act.label(), contextMenuX + 7, iy + 4, color);
+        }
+    }
+
+    // ==================== 鼠标与键盘交互 ====================
 
     @Override
     public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
-        double mouseX = event.x();
-        double mouseY = event.y();
-        int button = event.button();
+        double mx = event.x();
+        double my = event.y();
+        int btn = event.button();
 
-        // 右键菜单处理
+        // 1) 优先处理右键悬浮菜单点击
         if (showContextMenu) {
-            if (button == LEFT_BUTTON) { // 左键点击菜单项
-                handleContextMenuClick((int) mouseX, (int) mouseY);
-                showContextMenu = false;
+            int itemH = 16;
+            int menuH = contextActions.size() * itemH + 6;
+            if (isInside(mx, my, contextMenuX, contextMenuY, contextMenuW, menuH)) {
+                if (btn == LEFT_BUTTON) {
+                    int idx = (int) ((my - contextMenuY - 3) / itemH);
+                    if (idx >= 0 && idx < contextActions.size()) {
+                        ContextAction act = contextActions.get(idx);
+                        closeContextMenu();
+                        act.runnable().run();
+                    }
+                }
                 return true;
+            }
+            closeContextMenu();
+            if (btn == RIGHT_BUTTON) {
+                // 允许右击空白处再直接打开新位置的菜单
             } else {
-                // 其他点击关闭菜单
-                showContextMenu = false;
+                return true;
             }
         }
 
-        // 左键和右键都处理
-        if (button != LEFT_BUTTON && button != RIGHT_BUTTON) return super.mouseClicked(event, doubleClick);
+        // 2) 先让顶栏、底栏原版/深绿按钮和搜索框处理
+        if (super.mouseClicked(event, doubleClick)) {
+            return true;
+        }
 
-        // 检查是否点击了分组窗口（按渲染顺序反向遍历，优先处理最上层的窗口）
-        for (int gi = groupRenderOrder.size() - 1; gi >= 0; gi--) {
-            String groupId = groupRenderOrder.get(gi);
-            WaypointGroup group = findGroupById(groupId);
-            if (group == null) continue;
+        // 3) 命中从顶到底顺序的分组浮窗
+        GroupWindow hitWin = topWindowAt(mx, my);
+        if (hitWin == null) {
+            return false;
+        }
+        bringToFront(hitWin);
 
-            // 搜索过滤
-            if (!searchKeyword.isEmpty()) {
-                boolean hasMatch = group.getWaypoints().stream()
-                        .anyMatch(wp -> wp.getName().toLowerCase().contains(searchKeyword.toLowerCase()) ||
-                                wp.getCommand().toLowerCase().contains(searchKeyword.toLowerCase()));
-                if (!hasMatch) continue;
-            }
-
-            GroupWindowState state = windowStates.get(group.getId());
-            if (state == null) continue;
-
-            int x = state.x;
-            int y = state.y;
-            int w = state.width;
-            int windowHeight = TITLE_BAR_HEIGHT;
-            if (state.expanded) {
-                windowHeight += getWindowHeight(group, state);
-            }
-
-            // 右边框宽度拖拽
-            if (button == LEFT_BUTTON && mouseX >= x + w - RESIZE_HANDLE_SIZE && mouseX <= x + w + 2 &&
-                    mouseY >= y && mouseY <= y + windowHeight) {
-                resizingGroupId = group.getId();
-                resizingWidth = true;
-                resizeStartWidth = w;
-                resizeStartMouseX = (int) mouseX;
-                bringGroupToFront(group.getId());
+        // 3a) 命中标题条
+        if (isInside(mx, my, hitWin.x, hitWin.y, hitWin.width, WIN_HEADER_H)) {
+            if (btn == LEFT_BUTTON) {
+                pressedHeaderWindow = hitWin;
+                headerPressX = mx;
+                headerPressY = my;
+                headerWinStartX = hitWin.x;
+                headerWinStartY = hitWin.y;
+                headerDragging = false;
                 return true;
             }
-
-            // 底部边框高度拖拽
-            if (state.expanded && button == LEFT_BUTTON &&
-                    mouseX >= x && mouseX <= x + w &&
-                    mouseY >= y + windowHeight - RESIZE_HANDLE_SIZE && mouseY <= y + windowHeight + 2) {
-                resizingGroupId = group.getId();
-                resizingWidth = false;
-                resizeStartHeight = windowHeight - TITLE_BAR_HEIGHT;
-                resizeStartMouseY = (int) mouseY;
-                bringGroupToFront(group.getId());
+            if (btn == RIGHT_BUTTON) {
+                openGroupContextMenu(hitWin.group, (int) mx, (int) my);
                 return true;
             }
+        }
 
-            // 检查点击是否在窗口内
-            if (mouseX >= x && mouseX <= x + w && mouseY >= y && mouseY <= y + windowHeight) {
-                // 点击标题栏
-                if (mouseY <= y + TITLE_BAR_HEIGHT) {
-                    if (button == LEFT_BUTTON) { // 左键：开始拖拽（或作为点击处理）
-                        draggingGroupId = group.getId();
-                        dragOffsetX = (int) mouseX - x;
-                        dragOffsetY = (int) mouseY - y;
-                        dragStartMouseX = mouseX;
-                        dragStartMouseY = mouseY;
-                        bringGroupToFront(group.getId());
+        // 3b) 命中展开后的内容区域
+        if (hitWin.group.isExpanded()) {
+            int bodyY = hitWin.y + WIN_HEADER_H;
+            int bodyH = hitWin.bodyHeight(searchKeyword);
+            if (isInside(mx, my, hitWin.x, bodyY, hitWin.width, bodyH)) {
+                List<Waypoint> items = hitWin.filteredWaypoints(searchKeyword);
+                int idx = (int) ((my - bodyY + hitWin.scrollOffset) / WIN_ROW_H);
+                if (idx >= 0 && idx < items.size()) {
+                    Waypoint wp = items.get(idx);
+                    if (btn == LEFT_BUTTON) {
+                        pressedItemWindow = hitWin;
+                        pressedItem = wp;
+                        pressedItemIndex = hitWin.group.getWaypoints().indexOf(wp);
+                        itemPressX = mx;
+                        itemPressY = my;
+                        itemDragging = false;
+                        itemDropIndex = -1;
                         return true;
-                    } else if (button == RIGHT_BUTTON) { // 右键显示分组菜单
-                        showContextMenu = true;
-                        contextMenuType = MENU_TYPE_GROUP;
-                        contextMenuX = (int) mouseX;
-                        contextMenuY = (int) mouseY;
-                        contextMenuGroup = group;
-                        contextMenuWaypoint = null;
-                        bringGroupToFront(group.getId());
                     }
+                    if (btn == RIGHT_BUTTON) {
+                        openWaypointContextMenu(hitWin.group, wp, (int) mx, (int) my);
+                        return true;
+                    }
+                } else if (btn == RIGHT_BUTTON) {
+                    openGroupContextMenu(hitWin.group, (int) mx, (int) my);
                     return true;
                 }
-
-                // 点击路径点区域
-                if (state.expanded && mouseY > y + TITLE_BAR_HEIGHT) {
-                    int contentY = y + TITLE_BAR_HEIGHT;
-                    int contentHeight = getWindowHeight(group, state);
-                    int waypointY = contentY - state.scrollOffset;
-                    int nameX = x + PADDING + DRAG_HANDLE_WIDTH + 2;
-
-                    // 确保新点击不会被误认为是正在拖拽路径点
-                    draggingWpId = null;
-                    draggingWpCurrentIndex = -1;
-
-                    for (int wpIndex = 0; wpIndex < group.getWaypoints().size(); wpIndex++) {
-                        Waypoint wp = group.getWaypoints().get(wpIndex);
-
-                        // 搜索过滤
-                        if (!searchKeyword.isEmpty() &&
-                                !wp.getName().toLowerCase().contains(searchKeyword.toLowerCase()) &&
-                                !wp.getCommand().toLowerCase().contains(searchKeyword.toLowerCase())) {
-                            continue;
-                        }
-
-                        // 检查当前路径点行
-                        if (mouseY >= waypointY && mouseY < waypointY + WAYPOINT_ROW_HEIGHT) {
-                            // 检查是否点击了拖拽手柄区域
-                            int handleX = x + PADDING;
-                            int handleRight = handleX + DRAG_HANDLE_WIDTH;
-                            if (button == LEFT_BUTTON && mouseX >= handleX && mouseX <= handleRight) {
-                                // 开始追踪路径点拖拽（不立即开始拖拽，等超过阈值）
-                                wpDragTracking = true;
-                                wpDragStartMouseX = mouseX;
-                                wpDragStartMouseY = mouseY;
-                                draggingWpGroupId = group.getId();
-                                // 找到在未过滤列表中的索引
-                                draggingWpCurrentIndex = wpIndex;
-                                return true;
-                            }
-
-                            // 左键点击路径点名称区域 - 传送
-                            if (button == LEFT_BUTTON && mouseX >= nameX) {
-                                executeTeleport(wp);
-                                return true;
-                            }
-
-                            // 右键点击路径点 - 显示菜单
-                            if (button == RIGHT_BUTTON) {
-                                showContextMenu = true;
-                                contextMenuType = MENU_TYPE_WAYPOINT;
-                                contextMenuX = (int) mouseX;
-                                contextMenuY = (int) mouseY;
-                                contextMenuWaypoint = wp;
-                                contextMenuGroup = group;
-                                return true;
-                            }
-                        }
-
-                        waypointY += WAYPOINT_ROW_HEIGHT + 2;
-                    }
-                }
-
-                // 点击了窗口内部但不是任何交互元素，仍然将其提升到前面
-                if (button == RIGHT_BUTTON) {
-                    bringGroupToFront(group.getId());
-                }
-                return true;
             }
         }
-
-        // 点击外部关闭菜单
-        showContextMenu = false;
-        return super.mouseClicked(event, doubleClick);
+        return true;
     }
 
     @Override
     public boolean mouseDragged(MouseButtonEvent event, double deltaX, double deltaY) {
-        double mouseX = event.x();
-        double mouseY = event.y();
-        int button = event.button();
-
-        // 路径点拖拽追踪处理
-        if (wpDragTracking && button == LEFT_BUTTON) {
-            double distX = Math.abs(mouseX - wpDragStartMouseX);
-            double distY = Math.abs(mouseY - wpDragStartMouseY);
-            if (distX > DRAG_THRESHOLD || distY > DRAG_THRESHOLD) {
-                // 超过阈值，正式开始路径点拖拽
-                wpDragTracking = false;
-                draggingWpId = getWaypointIdByIndex(draggingWpGroupId, draggingWpCurrentIndex);
-                draggingWpStartY = (int) wpDragStartMouseY;
-            }
+        if (event.button() != LEFT_BUTTON) {
+            return super.mouseDragged(event, deltaX, deltaY);
         }
+        double mx = event.x();
+        double my = event.y();
 
-        // 正式路径点拖拽进行中
-        if (draggingWpId != null && button == LEFT_BUTTON) {
-            // 计算当前鼠标悬浮的目标索引（基于可见路径点）
-            WaypointGroup group = findGroupById(draggingWpGroupId);
-            GroupWindowState state = windowStates.get(draggingWpGroupId);
-            if (group != null && state != null && state.expanded) {
-                int contentY = state.y + TITLE_BAR_HEIGHT;
-                int relY = (int) mouseY - contentY + state.scrollOffset;
-                // 计算可见路径点数量（考虑搜索过滤）
-                int visibleCount = getVisibleWaypointCount(group);
-                int targetIndex = Math.round((float) relY / (WAYPOINT_ROW_HEIGHT + 2));
-                // 钳制到有效范围（0 到可见数量，size 表示末尾）
-                targetIndex = Math.max(0, Math.min(visibleCount, targetIndex));
-                draggingWpCurrentIndex = targetIndex;
-            }
-            return true;
-        }
-
-        // 分组窗口尺寸调整
-        if (resizingGroupId != null && button == LEFT_BUTTON) {
-            GroupWindowState state = windowStates.get(resizingGroupId);
-            if (state != null) {
-                if (resizingWidth) {
-                    int deltaW = (int) mouseX - resizeStartMouseX;
-                    state.width = Math.max(MIN_WINDOW_WIDTH, Math.min(MAX_WINDOW_WIDTH, resizeStartWidth + deltaW));
-                    state.customWidth = true;
-                } else {
-                    int deltaH = (int) mouseY - resizeStartMouseY;
-                    state.maxHeight = Math.max(MIN_WINDOW_HEIGHT, Math.min(MAX_WINDOW_HEIGHT, resizeStartHeight + deltaH));
-                    state.customHeight = true;
+        // 1) 分组浮窗拖拽（必须跨越 4px 死区才进入移动态，点击不会跑！）
+        if (pressedHeaderWindow != null) {
+            if (!headerDragging) {
+                double dist = Math.hypot(mx - headerPressX, my - headerPressY);
+                if (dist >= DRAG_DEADZONE_PX) {
+                    headerDragging = true;
                 }
             }
-            return true;
-        }
-
-        // 分组窗口拖拽
-        if (draggingGroupId != null && button == LEFT_BUTTON) {
-            GroupWindowState state = windowStates.get(draggingGroupId);
-            if (state != null) {
-                state.x = (int) mouseX - dragOffsetX;
-                state.y = (int) mouseY - dragOffsetY;
-                // 钳制到屏幕边界
-                state.x = Math.max(0, Math.min(this.width - state.width, state.x));
-                state.y = Math.max(0, Math.min(this.height - TITLE_BAR_HEIGHT, state.y));
+            if (headerDragging) {
+                pressedHeaderWindow.x = (int) Math.round(headerWinStartX + (mx - headerPressX));
+                pressedHeaderWindow.y = (int) Math.round(headerWinStartY + (my - headerPressY));
+                clampWindow(pressedHeaderWindow);
+                markWindowDirty(pressedHeaderWindow);
             }
             return true;
         }
+
+        // 2) 组内路径点垂直拖动排序（仅未搜索时生效且需跨越 5px 死区）
+        if (pressedItemWindow != null && pressedItem != null && searchKeyword.isBlank()) {
+            if (!itemDragging) {
+                if (Math.hypot(mx - itemPressX, my - itemPressY) >= ITEM_DRAG_DEADZONE_PX) {
+                    itemDragging = true;
+                }
+            }
+            if (itemDragging) {
+                int bodyY = pressedItemWindow.y + WIN_HEADER_H;
+                int rawIdx = (int) Math.round((my - bodyY + pressedItemWindow.scrollOffset) / (double) WIN_ROW_H);
+                int max = pressedItemWindow.group.getWaypointCount();
+                itemDropIndex = Math.max(0, Math.min(max, rawIdx));
+            }
+            return true;
+        }
+
         return super.mouseDragged(event, deltaX, deltaY);
     }
 
     @Override
     public boolean mouseReleased(MouseButtonEvent event) {
-        double mouseX = event.x();
-        double mouseY = event.y();
-        int button = event.button();
-
-        // 路径点拖拽释放
-        if (button == LEFT_BUTTON && (draggingWpId != null || wpDragTracking)) {
-            if (wpDragTracking) {
-                // 未超过阈值，视为点击（不做任何操作，恢复追踪状态）
-                wpDragTracking = false;
-            }
-            if (draggingWpId != null) {
-                // 执行路径点排序
-                WaypointGroup group = findGroupById(draggingWpGroupId);
-                if (group != null && draggingWpCurrentIndex >= 0) {
-                    // 找到拖拽路径点在当前列表中的实际索引
-                    int fromIndex = -1;
-                    for (int i = 0; i < group.getWaypoints().size(); i++) {
-                        if (group.getWaypoints().get(i).getId().equals(draggingWpId)) {
-                            fromIndex = i;
-                            break;
-                        }
-                    }
-                    // 将可见索引转换为实际索引
-                    int toActualIndex = visibleIndexToActualIndex(group, draggingWpCurrentIndex);
-                    if (fromIndex >= 0 && toActualIndex >= 0 && fromIndex != toActualIndex) {
-                        group.moveWaypoint(fromIndex, toActualIndex);
-                        waypointManager.save();
-                    }
+        if (event.button() == LEFT_BUTTON) {
+            if (pressedHeaderWindow != null) {
+                GroupWindow win = pressedHeaderWindow;
+                boolean wasDragging = headerDragging;
+                pressedHeaderWindow = null;
+                headerDragging = false;
+                if (!wasDragging) {
+                    // 纯点击标题：只原地展开/折叠，坐标绝不移动
+                    win.group.toggleExpanded();
+                    win.scrollOffset = 0;
+                    manager.save();
+                    markWindowDirty(win);
+                } else {
+                    markWindowDirty(win);
                 }
+                saveUIStateIfNeeded();
+                return true;
             }
-            // 重置所有路径点拖拽状态
-            draggingWpId = null;
-            draggingWpGroupId = null;
-            draggingWpCurrentIndex = -1;
-            draggingWpStartY = 0;
-            wpDragTracking = false;
-            return true;
-        }
 
-        // 宽度调整释放
-        if (button == LEFT_BUTTON && resizingGroupId != null) {
-            resizingGroupId = null;
-            markUIStateDirty();
-            return true;
-        }
+            if (pressedItemWindow != null && pressedItem != null) {
+                GroupWindow win = pressedItemWindow;
+                Waypoint wp = pressedItem;
+                int fromIdx = pressedItemIndex;
+                boolean wasDragging = itemDragging;
+                int dropIdx = itemDropIndex;
 
-        // 分组窗口拖拽释放
-        if (draggingGroupId != null && button == LEFT_BUTTON) {
-            // 判断是点击还是拖拽：移动距离小于阈值则视为点击（切换展开/折叠）
-            double distX = Math.abs(mouseX - dragStartMouseX);
-            double distY = Math.abs(mouseY - dragStartMouseY);
-            if (distX < DRAG_THRESHOLD && distY < DRAG_THRESHOLD) {
-                // 是点击操作，切换展开/折叠
-                GroupWindowState state = windowStates.get(draggingGroupId);
-                if (state != null) {
-                    state.expanded = !state.expanded;
-                    state.scrollOffset = 0;
-                    relayoutWindows();
+                pressedItemWindow = null;
+                pressedItem = null;
+                pressedItemIndex = -1;
+                itemDragging = false;
+                itemDropIndex = -1;
+
+                if (wasDragging && fromIdx >= 0 && dropIdx >= 0) {
+                    win.group.moveWaypoint(fromIdx, dropIdx);
+                    manager.save();
+                } else if (!wasDragging) {
+                    executeTeleport(wp);
                 }
+                return true;
             }
-            draggingGroupId = null;
-            markUIStateDirty();
-            return true;
         }
         return super.mouseReleased(event);
     }
 
     @Override
     public boolean mouseScrolled(double mouseX, double mouseY, double horizontalAmount, double verticalAmount) {
-        // 检查鼠标是否在某个展开的分组窗口内（按渲染顺序反向，优先最上层）
-        for (int gi = groupRenderOrder.size() - 1; gi >= 0; gi--) {
-            String groupId = groupRenderOrder.get(gi);
-            WaypointGroup group = findGroupById(groupId);
-            if (group == null) continue;
-
-            GroupWindowState state = windowStates.get(group.getId());
-            if (state == null || !state.expanded) continue;
-
-            int x = state.x;
-            int y = state.y;
-            int w = state.width;
-            int windowHeight = TITLE_BAR_HEIGHT + getWindowHeight(group, state);
-
-            if (mouseX >= x && mouseX <= x + w && mouseY >= y + TITLE_BAR_HEIGHT && mouseY <= y + windowHeight) {
-                // 滚动路径点列表
-                int scrollDelta = (int) (verticalAmount * 20);
-                state.scrollOffset = Math.max(0, Math.min(state.maxScroll, state.scrollOffset - scrollDelta));
-                return true;
+        if (showContextMenu) {
+            closeContextMenu();
+            return true;
+        }
+        GroupWindow hitWin = topWindowAt(mouseX, mouseY);
+        if (hitWin != null && hitWin.group.isExpanded()) {
+            int bodyY = hitWin.y + WIN_HEADER_H;
+            int bodyH = hitWin.bodyHeight(searchKeyword);
+            if (isInside(mouseX, mouseY, hitWin.x, bodyY, hitWin.width, bodyH)) {
+                int totalH = hitWin.filteredWaypoints(searchKeyword).size() * WIN_ROW_H;
+                int maxScroll = Math.max(0, totalH - bodyH);
+                if (maxScroll > 0) {
+                    hitWin.scrollOffset = Math.max(0, Math.min(maxScroll,
+                            hitWin.scrollOffset - (int) (verticalAmount * WIN_ROW_H)));
+                    return true;
+                }
             }
         }
         return super.mouseScrolled(mouseX, mouseY, horizontalAmount, verticalAmount);
     }
 
-    /**
-     * 根据分组ID和可见索引获取路径点ID
-     */
-    private String getWaypointIdByIndex(String groupId, int visibleIndex) {
-        WaypointGroup group = findGroupById(groupId);
-        if (group == null) return null;
-
-        int actualIndex = 0;
-        for (int i = 0; i < group.getWaypoints().size(); i++) {
-            Waypoint wp = group.getWaypoints().get(i);
-            if (!searchKeyword.isEmpty() &&
-                    !wp.getName().toLowerCase().contains(searchKeyword.toLowerCase()) &&
-                    !wp.getCommand().toLowerCase().contains(searchKeyword.toLowerCase())) {
-                continue;
+    @Override
+    public boolean keyPressed(KeyEvent input) {
+        if (input.isEscape()) {
+            if (showContextMenu) {
+                closeContextMenu();
+                return true;
             }
-            if (actualIndex == visibleIndex) {
-                return wp.getId();
-            }
-            actualIndex++;
-        }
-        return null;
-    }
-
-    /**
-     * 处理右键菜单点击
-     */
-    private void handleContextMenuClick(int mouseX, int mouseY) {
-        int menuWidth = 90;
-        int menuItemHeight = 20;
-        int menuX = Math.min(contextMenuX, this.width - menuWidth - 5);
-
-        int menuItems;
-        if (contextMenuType == MENU_TYPE_GROUP) {
-            menuItems = 3;
-        } else {
-            menuItems = 3;
-        }
-
-        int menuHeight = menuItemHeight * menuItems + 4;
-        int menuY = Math.min(contextMenuY, this.height - menuHeight - 5);
-
-        for (int i = 0; i < menuItems; i++) {
-            int itemY = menuY + 2 + i * menuItemHeight;
-            if (mouseX >= menuX && mouseX <= menuX + menuWidth &&
-                    mouseY >= itemY && mouseY <= itemY + menuItemHeight) {
-
-                if (contextMenuType == MENU_TYPE_GROUP) {
-                    // 分组菜单
-                    GroupWindowState state = windowStates.get(contextMenuGroup.getId());
-                    switch (i) {
-                        case 0: // 展开/折叠
-                            if (contextMenuGroup != null && state != null) {
-                                state.expanded = !state.expanded;
-                                state.scrollOffset = 0;
-                                relayoutWindows();
-                            }
-                            break;
-                        case 1: // 编辑
-                            if (contextMenuGroup != null) {
-                                openEditGroupScreen(contextMenuGroup);
-                            }
-                            break;
-                        case 2: // 删除
-                            if (contextMenuGroup != null) {
-                                confirmDeleteGroup(contextMenuGroup);
-                            }
-                            break;
-                    }
-                } else {
-                    // 路径点菜单
-                    switch (i) {
-                        case 0: // 编辑
-                            openEditWaypointScreen(contextMenuWaypoint, contextMenuGroup);
-                            break;
-                        case 1: // 复制
-                            copyWaypoint(contextMenuWaypoint, contextMenuGroup);
-                            break;
-                        case 2: // 删除
-                            confirmDeleteWaypoint(contextMenuWaypoint, contextMenuGroup);
-                            break;
-                    }
+            if (!searchKeyword.isEmpty()) {
+                if (searchField != null) {
+                    searchField.setValue("");
                 }
-                break;
+                onSearchChanged("");
+                return true;
             }
+            onClose();
+            return true;
         }
-    }
-
-    /**
-     * 确认删除分组
-     */
-    private void confirmDeleteGroup(WaypointGroup group) {
-        if (group == null) return;
-        String groupId = group.getId();
-        this.minecraft.gui.setScreen(ConfirmScreen.createDeleteConfirm(
-                this,
-                Component.literal("分组 \"" + group.getName() + "\""),
-                () -> {
-                    waypointManager.removeGroup(groupId);
-                    this.groups = waypointManager.getGroups();
-                    windowStates.remove(groupId);
-                    uiState.removeWindowState(groupId);
-                    groupRenderOrder.remove(groupId);
-                    ToastWidget.showSuccess("分组已删除");
-                }
-        ));
-    }
-
-    /**
-     * 确认删除路径点
-     */
-    private void confirmDeleteWaypoint(Waypoint waypoint, WaypointGroup group) {
-        if (waypoint == null || group == null) return;
-        this.minecraft.gui.setScreen(ConfirmScreen.createDeleteConfirm(
-                this,
-                Component.literal("路径点 \"" + waypoint.getName() + "\""),
-                () -> {
-                    waypointManager.removeWaypoint(group.getId(), waypoint.getId());
-                    ToastWidget.showSuccess("路径点已删除");
-                }
-        ));
-    }
-
-    /**
-     * 执行传送
-     */
-    private void executeTeleport(Waypoint waypoint) {
-        if (waypoint != null) {
-            boolean success = waypointManager.executeTeleport(waypoint);
-            if (success) {
-                ToastWidget.showSuccess("已发送: " + waypoint.getCommand());
-
-                // 自动确认传送（检查路径点级别设置 → 全局设置）
-                ToolsConfig config = ToolsClient.getInstance().getConfig();
-                boolean shouldConfirm = waypoint.shouldAutoConfirm(config.isAutoConfirmTeleport());
-                if (shouldConfirm && !config.getConfirmCommand().trim().isEmpty()) {
-                    String confirmCmd = config.getConfirmCommand().trim();
-                    if (confirmCmd.startsWith("/")) confirmCmd = confirmCmd.substring(1);
-                    int delay = config.getConfirmDelay();
-                    final String cmd = confirmCmd;
-                    new Thread(() -> {
-                        try {
-                            Thread.sleep(delay);
-                            Minecraft.getInstance().execute(() -> {
-                                Minecraft mc = Minecraft.getInstance();
-                                if (mc.player != null && mc.getConnection() != null) {
-                                    mc.getConnection().sendCommand(cmd);
-                                    ToastWidget.showInfo("已自动确认: /" + cmd);
-                                }
-                            });
-                        } catch (InterruptedException ignored) {}
-                    }, "vmtools-auto-confirm").start();
-                }
-
-                this.onClose();
-            } else {
-                ToastWidget.showError("传送失败：未连接到服务器");
-            }
+        if (input.keycode() == 70 && input.hasControlDown() && searchField != null) {
+            this.setFocused(searchField);
+            return true;
         }
-    }
-
-    /**
-     * 发送快捷命令（顶部快捷按钮共用）
-     *
-     * @param command     实际发送的命令（不含 /）
-     * @param displayName 提示信息中显示的命令文本
-     */
-    private void sendQuickCommand(String command, String displayName) {
-        Minecraft mc = Minecraft.getInstance();
-        if (mc.player == null || mc.getConnection() == null) {
-            ToastWidget.showError("未连接到服务器");
-            return;
-        }
-        mc.getConnection().sendCommand(command);
-        ToastWidget.showSuccess("已发送命令: " + displayName);
-    }
-
-    /**
-     * 复制路径点
-     */
-    private void copyWaypoint(Waypoint waypoint, WaypointGroup group) {
-        if (waypoint != null && group != null) {
-            Waypoint copy = new Waypoint(
-                    waypoint.getName() + " (副本)",
-                    waypoint.getCommand(),
-                    group.getId()
-            );
-            copy.setColor(waypoint.getColor());
-            group.addWaypoint(copy);
-            waypointManager.save();
-            ToastWidget.showSuccess("路径点已复制");
-        }
-    }
-
-    /**
-     * 搜索变更回调
-     */
-    private void onSearchChanged(String keyword) {
-        this.searchKeyword = keyword;
-        // 重置所有窗口的滚动位置
-        for (GroupWindowState state : windowStates.values()) {
-            state.scrollOffset = 0;
-        }
-    }
-
-    /**
-     * 打开添加路径点界面
-     */
-    private void openAddWaypointScreen() {
-        WaypointGroup targetGroup = groups.isEmpty() ? null : groups.get(0);
-        this.minecraft.gui.setScreen(new EditWaypointScreen(this, null, targetGroup));
-    }
-
-    /**
-     * 打开编辑路径点界面
-     */
-    private void openEditWaypointScreen(Waypoint waypoint, WaypointGroup group) {
-        if (waypoint != null) {
-            this.minecraft.gui.setScreen(new EditWaypointScreen(this, waypoint, group));
-        }
-    }
-
-    /**
-     * 打开编辑分组界面
-     */
-    private void openEditGroupScreen(WaypointGroup group) {
-        if (group != null) {
-            this.minecraft.gui.setScreen(new EditGroupScreen(this, group));
-        }
-    }
-
-    /**
-     * 打开添加分组界面
-     */
-    private void openAddGroupScreen() {
-        this.minecraft.gui.setScreen(new EditGroupScreen(this, null));
-    }
-
-    /**
-     * 导入路径点 — 弹出系统文件选择窗口
-     */
-    private void importWaypoints() {
-        // 使用 FabricLoader 获取绝对路径
-        Path configDir = com.venus.tools.common.path.ToolsPaths.root();
-
-        // 在新线程中打开系统文件选择器（避免阻塞渲染线程导致崩溃）
-        new Thread(() -> {
-            try {
-                // 确保目录存在
-                java.nio.file.Files.createDirectories(configDir);
-
-                // 强制设置 AWT 非 headless 模式
-                System.setProperty("java.awt.headless", "false");
-
-                FileDialog dialog = new FileDialog((Frame) null, "选择导入文件", FileDialog.LOAD);
-                dialog.setDirectory(configDir.toAbsolutePath().toString());
-                dialog.setFilenameFilter((dir, name) -> name.toLowerCase().endsWith(".json"));
-                dialog.setVisible(true);
-
-                String dir = dialog.getDirectory();
-                String file = dialog.getFile();
-
-                if (dir != null && file != null) {
-                    Path selectedFile = Path.of(dir, file);
-                    doImport(selectedFile);
-                }
-            } catch (Exception e) {
-                ToolsClient.LOGGER.warn("文件选择器不可用，使用备选方案", e);
-                // 备选方案：扫描配置目录中的 JSON 文件，让用户选择
-                this.minecraft.execute(() -> showImportFallback(configDir));
-            }
-        }, "vmtools-file-dialog").start();
-    }
-
-    /**
-     * 导入备选方案 — 扫描配置目录中的 JSON 文件，弹出选择列表
-     */
-    private void showImportFallback(Path configDir) {
-        try {
-            java.nio.file.Files.createDirectories(configDir);
-            java.util.List<Path> jsonFiles = new java.util.ArrayList<>();
-            try (var stream = java.nio.file.Files.list(configDir)) {
-                stream.filter(p -> p.toString().endsWith(".json") && !p.getFileName().toString().equals("ui_state.json"))
-                        .sorted()
-                        .forEach(jsonFiles::add);
-            }
-
-            if (jsonFiles.isEmpty()) {
-                ToastWidget.showError("未找到可导入的文件，请将 JSON 文件放到: " + configDir.toAbsolutePath());
-                return;
-            }
-
-            // 用第一个找到的文件直接导入（简化处理）
-            // 如果有多个文件，提示用户放到目录里
-            if (jsonFiles.size() == 1) {
-                doImport(jsonFiles.get(0));
-            } else {
-                // 多个文件，依次尝试第一个
-                ToastWidget.showInfo("找到 " + jsonFiles.size() + " 个文件，导入: " + jsonFiles.get(0).getFileName());
-                doImport(jsonFiles.get(0));
-            }
-        } catch (Exception e) {
-            ToolsClient.LOGGER.error("导入备选方案失败", e);
-            ToastWidget.showError("导入失败: " + e.getMessage());
-        }
-    }
-
-    /**
-     * 执行导入
-     */
-    private void doImport(Path selectedFile) {
-        List<WaypointGroup> importedGroups = WaypointIO.importFromFile(selectedFile);
-
-        this.minecraft.execute(() -> {
-            if (importedGroups != null && !importedGroups.isEmpty()) {
-                this.minecraft.gui.setScreen(new ImportConfirmScreen(this, importedGroups));
-            } else {
-                ToastWidget.showError("导入失败：无法读取文件 " + selectedFile.getFileName());
-            }
-        });
-    }
-
-    /**
-     * 导出路径点 — 导出后自动打开文件夹
-     */
-    private void exportWaypoints() {
-        // 使用 FabricLoader 获取绝对路径
-        Path configDir = com.venus.tools.common.path.ToolsPaths.root();
-
-        try {
-            java.nio.file.Files.createDirectories(configDir);
-        } catch (Exception e) {
-            ToolsClient.LOGGER.error("创建导出目录失败", e);
-        }
-
-        String timestamp = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd_HHmm"));
-        String fileName = "vmtools-export-" + timestamp + ".json";
-        Path exportFile = configDir.resolve(fileName);
-
-        boolean success = WaypointIO.exportToFile(exportFile, waypointManager.getGroups());
-        if (success) {
-            ToastWidget.showSuccess("已导出到: " + exportFile.toAbsolutePath());
-            // 打开导出目录
-            try {
-                Desktop.getDesktop().open(configDir.toAbsolutePath().toFile());
-            } catch (Exception e) {
-                ToolsClient.LOGGER.warn("无法打开导出目录", e);
-            }
-        } else {
-            ToastWidget.showError("导出失败");
-        }
-    }
-
-    /**
-     * 保存当前 UI 状态到文件（限制频率，避免每帧写磁盘）
-     */
-    private long lastSaveTime = 0;
-    private boolean uiStateDirty = false;
-
-    private void markUIStateDirty() {
-        uiStateDirty = true;
-    }
-
-    private void saveUIStateIfNeeded() {
-        if (!uiStateDirty) return;
-        long now = System.currentTimeMillis();
-        if (now - lastSaveTime < 1000) return; // 最多每秒保存一次
-        uiStateDirty = false;
-        lastSaveTime = now;
-        doSaveUIState();
-    }
-
-    private void doSaveUIState() {
-        for (Map.Entry<String, GroupWindowState> entry : windowStates.entrySet()) {
-            GroupWindowState state = entry.getValue();
-            uiState.setWindowState(entry.getKey(), state.x, state.y, state.expanded, state.width, state.maxHeight);
-        }
-        uiState.setGroupRenderOrder(new ArrayList<>(groupRenderOrder));
-        uiState.save();
+        return super.keyPressed(input);
     }
 
     @Override
     public void removed() {
-        // 关闭界面时强制保存 UI 状态
-        doSaveUIState();
+        saveUIStateIfNeeded();
         super.removed();
-    }
-
-    // ==================== 绘制工具方法 ====================
-
-    /**
-     * 画一行文字（<b>不带阴影</b>）。
-     *
-     * <p>原版阴影色是"颜色除以 4"，{@code #404040} 的阴影接近纯黑 —— 压在
-     * {@code #C6C6C6} 浅灰面板上会糊成一团脏边。原版在浅色容器底上写字同样不带阴影。
-     */
-    private void drawText(GuiGraphicsExtractor context, String text, int x, int y, int color) {
-        context.text(this.font, text, x, y, color, false);
-    }
-
-    private void drawCenteredText(GuiGraphicsExtractor context, String text, int centerX, int y, int color) {
-        int textWidth = this.font.width(text);
-        context.text(this.font, text, centerX - textWidth / 2, y, color, false);
     }
 
     @Override
     public boolean isPauseScreen() {
         return false;
+    }
+
+    @Override
+    public boolean isInGameUi() {
+        return true;
+    }
+
+    // ==================== 业务操作与菜单 ====================
+
+    private void openGroupContextMenu(WaypointGroup group, int mx, int my) {
+        this.contextGroup = group;
+        this.contextWaypoint = null;
+        this.contextActions = new ArrayList<>();
+        contextActions.add(new ContextAction("新增路径点", false, () -> openAddWaypointDialog(group)));
+        contextActions.add(new ContextAction(group.isExpanded() ? "收起分组" : "展开分组", false, () -> {
+            group.toggleExpanded();
+            manager.save();
+        }));
+        contextActions.add(new ContextAction("编辑分组", false, () -> openEditGroupDialog(group)));
+        contextActions.add(new ContextAction("全部展开", false, () -> setAllExpanded(true)));
+        contextActions.add(new ContextAction("全部收起", false, () -> setAllExpanded(false)));
+        contextActions.add(new ContextAction("删除分组", true, () -> confirmDeleteGroup(group)));
+        showMenuAt(mx, my);
+    }
+
+    private void openWaypointContextMenu(WaypointGroup group, Waypoint wp, int mx, int my) {
+        this.contextGroup = group;
+        this.contextWaypoint = wp;
+        this.contextActions = new ArrayList<>();
+        contextActions.add(new ContextAction("立即传送", false, () -> executeTeleport(wp)));
+        contextActions.add(new ContextAction("编辑路径点", false, () -> openEditWaypointDialog(group, wp)));
+        int idx = group.getWaypoints().indexOf(wp);
+        if (idx > 0) {
+            contextActions.add(new ContextAction("上移一位", false, () -> {
+                group.moveWaypoint(idx, idx - 1);
+                manager.save();
+            }));
+        }
+        if (idx >= 0 && idx + 1 < group.getWaypointCount()) {
+            contextActions.add(new ContextAction("下移一位", false, () -> {
+                group.moveWaypoint(idx, idx + 2);
+                manager.save();
+            }));
+        }
+        contextActions.add(new ContextAction("删除路径点", true, () -> confirmDeleteWaypoint(group, wp)));
+        showMenuAt(mx, my);
+    }
+
+    private void showMenuAt(int mx, int my) {
+        int menuH = contextActions.size() * 16 + 6;
+        this.contextMenuX = Math.max(4, Math.min(this.width - contextMenuW - 4, mx));
+        this.contextMenuY = Math.max(4, Math.min(this.height - menuH - 4, my));
+        this.showContextMenu = true;
+    }
+
+    private void closeContextMenu() {
+        this.showContextMenu = false;
+        this.contextActions.clear();
+        this.contextGroup = null;
+        this.contextWaypoint = null;
+    }
+
+    private void setAllExpanded(boolean expanded) {
+        for (GroupWindow win : windows) {
+            win.group.setExpanded(expanded);
+            win.scrollOffset = 0;
+            markWindowDirty(win);
+        }
+        manager.save();
+        saveUIStateIfNeeded();
+    }
+
+    private void openAddWaypointDialog(WaypointGroup defaultGroup) {
+        WaypointGroup target = defaultGroup;
+        if (target == null && !manager.getGroups().isEmpty()) {
+            target = manager.getGroups().get(0);
+        }
+        if (target == null) {
+            ToastWidget.showWarning("请先创建至少一个分组");
+            openAddGroupDialog();
+            return;
+        }
+        this.minecraft.gui.setScreen(new EditWaypointScreen(this, null, target));
+    }
+
+    private void openEditWaypointDialog(WaypointGroup group, Waypoint wp) {
+        this.minecraft.gui.setScreen(new EditWaypointScreen(this, wp, group));
+    }
+
+    private void openAddGroupDialog() {
+        this.minecraft.gui.setScreen(new EditGroupScreen(this, null));
+    }
+
+    private void openEditGroupDialog(WaypointGroup group) {
+        this.minecraft.gui.setScreen(new EditGroupScreen(this, group));
+    }
+
+    private void confirmDeleteGroup(WaypointGroup group) {
+        String msg = "确定要删除分组「" + group.getName() + "」（含 " + group.getWaypointCount() + " 个路径点）吗？";
+        this.minecraft.gui.setScreen(new ConfirmScreen(
+                this,
+                Component.literal("删除分组"),
+                Component.literal(msg),
+                Component.translatable("vmtools.gui.delete"),
+                () -> {
+                    manager.removeGroup(group.getId());
+                    uiState.removeWindowState(WINDOW_KEY_PREFIX + group.getId());
+                    uiStateDirty = true;
+                    refreshWaypoints();
+                    ToastWidget.showSuccess("已删除分组: " + group.getName());
+                },
+                () -> {}
+        ));
+    }
+
+    private void confirmDeleteWaypoint(WaypointGroup group, Waypoint wp) {
+        String msg = "确定要删除路径点「" + wp.getName() + "」吗？";
+        this.minecraft.gui.setScreen(new ConfirmScreen(
+                this,
+                Component.literal("删除路径点"),
+                Component.literal(msg),
+                Component.translatable("vmtools.gui.delete"),
+                () -> {
+                    manager.removeWaypoint(group.getId(), wp.getId());
+                    ToastWidget.showSuccess("已删除路径点: " + wp.getName());
+                },
+                () -> {}
+        ));
+    }
+
+    private void openSettings() {
+        this.minecraft.gui.setScreen(new WaypointSettingsScreen(this));
+    }
+
+    private void openEscapeScreen() {
+        this.minecraft.gui.setScreen(new AutoEscapeScreen(this));
+    }
+
+    public void refreshWaypoints() {
+        syncGroupWindows();
+    }
+
+    private void sendPresetCommand(String cmd) {
+        if (this.minecraft == null || this.minecraft.player == null || this.minecraft.getConnection() == null) {
+            ToastWidget.showError("未进入游戏世界");
+            return;
+        }
+        String clean = cmd.startsWith("/") ? cmd.substring(1) : cmd;
+        this.minecraft.getConnection().sendCommand(clean);
+        ToastWidget.showSuccess("已执行: " + cmd);
+        this.onClose();
+    }
+
+    private void executeTeleport(Waypoint wp) {
+        if (manager.executeTeleport(wp)) {
+            ToolsConfig config = ToolsClient.getInstance().getConfig();
+            boolean shouldConfirm = wp.shouldAutoConfirm(config.isAutoConfirmTeleport());
+            if (shouldConfirm) {
+                String confirmCmd = config.getConfirmCommand();
+                int delay = Math.max(100, Math.min(2000, config.getConfirmDelay()));
+                ClientPacketListener expectedConnection = this.minecraft == null ? null : this.minecraft.getConnection();
+                if (confirmCmd != null && !confirmCmd.isEmpty() && expectedConnection != null) {
+                    String clean = confirmCmd.startsWith("/") ? confirmCmd.substring(1) : confirmCmd;
+                    CONFIRM_EXECUTOR.schedule(() -> {
+                        Minecraft mc = Minecraft.getInstance();
+                        mc.execute(() -> {
+                            if (mc.player != null && mc.getConnection() == expectedConnection) {
+                                mc.getConnection().sendCommand(clean);
+                            }
+                        });
+                    }, delay, TimeUnit.MILLISECONDS);
+                }
+            }
+            this.onClose();
+        }
+    }
+
+    private void handleExport() {
+        try {
+            Path exportDir = com.venus.tools.common.path.ToolsPaths.exports();
+            Files.createDirectories(exportDir);
+            String fileName = "waypoints_" + java.time.LocalDateTime.now()
+                    .format(java.time.format.DateTimeFormatter.ofPattern("yyyyMMdd_HHmmss")) + ".json";
+            Path exportFile = exportDir.resolve(fileName);
+            if (WaypointIO.exportToFile(exportFile, manager.getGroups())) {
+                ToastWidget.showSuccess("已导出到: " + fileName);
+            } else {
+                ToastWidget.showError("导出失败");
+            }
+        } catch (Exception e) {
+            ToolsClient.LOGGER.error("导出路径点失败", e);
+            ToastWidget.showError("导出出错: " + e.getMessage());
+        }
+    }
+
+    private void handleImport() {
+        Path exportDir = com.venus.tools.common.path.ToolsPaths.exports();
+        Path legacyDir = com.venus.tools.common.path.ToolsPaths.root();
+        List<Path> candidates = new ArrayList<>();
+        collectImportFiles(exportDir, candidates);
+        if (candidates.isEmpty()) {
+            collectImportFiles(legacyDir, candidates);
+        }
+        if (candidates.isEmpty()) {
+            ToastWidget.showWarning("未找到可导入的 JSON 文件（请放在 config/toolsmod/exports/）");
+            return;
+        }
+        candidates.sort(Comparator.comparingLong(p -> {
+            try {
+                return -Files.getLastModifiedTime(p).toMillis();
+            } catch (Exception e) {
+                return 0L;
+            }
+        }));
+        Path latest = candidates.get(0);
+        List<WaypointGroup> imported = WaypointIO.importFromFile(latest);
+        if (imported == null || imported.isEmpty()) {
+            ToastWidget.showError("导入文件无效或无有效分组: " + latest.getFileName());
+            return;
+        }
+        this.minecraft.gui.setScreen(new ImportConfirmScreen(this, imported));
+    }
+
+    private static void collectImportFiles(Path dir, List<Path> out) {
+        if (dir == null || !Files.isDirectory(dir)) {
+            return;
+        }
+        try (DirectoryStream<Path> stream = Files.newDirectoryStream(dir, "*.json")) {
+            for (Path p : stream) {
+                String name = p.getFileName().toString().toLowerCase(Locale.ROOT);
+                if (!BUILTIN_CONFIG_JSON_NAMES.contains(name)) {
+                    out.add(p);
+                }
+            }
+        } catch (Exception ignored) {
+        }
+    }
+
+    // ==================== 辅助方法与内部模型 ====================
+
+    private GroupWindow topWindowAt(double mx, double my) {
+        for (int i = windows.size() - 1; i >= 0; i--) {
+            GroupWindow w = windows.get(i);
+            int h = w.totalHeight(searchKeyword);
+            if (isInside(mx, my, w.x, w.y, w.width, h)) {
+                return w;
+            }
+        }
+        return null;
+    }
+
+    private static boolean isInside(double mx, double my, int x, int y, int w, int h) {
+        return mx >= x && mx < x + w && my >= y && my < y + h;
+    }
+
+    private String trimToWidth(String text, int maxW) {
+        if (text == null || text.isEmpty() || this.font.width(text) <= maxW) {
+            return text == null ? "" : text;
+        }
+        String ell = "...";
+        int ew = this.font.width(ell);
+        if (maxW <= ew) {
+            return this.font.plainSubstrByWidth(text, maxW);
+        }
+        return this.font.plainSubstrByWidth(text, maxW - ew) + ell;
+    }
+
+    private record ContextAction(String label, boolean danger, Runnable runnable) {
+    }
+
+    private static final class GroupWindow {
+        WaypointGroup group;
+        int x;
+        int y;
+        int width;
+        int maxHeight;
+        int scrollOffset = 0;
+
+        GroupWindow(WaypointGroup group, int x, int y, int width, int maxHeight) {
+            this.group = group;
+            this.x = x;
+            this.y = y;
+            this.width = width;
+            this.maxHeight = maxHeight;
+        }
+
+        List<Waypoint> filteredWaypoints(String query) {
+            if (query == null || query.isBlank()) {
+                return group.getWaypoints();
+            }
+            String q = query.trim().toLowerCase(Locale.ROOT);
+            List<Waypoint> matched = new ArrayList<>();
+            for (Waypoint wp : group.getWaypoints()) {
+                String n = wp.getName() == null ? "" : wp.getName().toLowerCase(Locale.ROOT);
+                String c = wp.getCommand() == null ? "" : wp.getCommand().toLowerCase(Locale.ROOT);
+                if (n.contains(q) || c.contains(q)) {
+                    matched.add(wp);
+                }
+            }
+            return matched;
+        }
+
+        int bodyHeight(String query) {
+            if (!group.isExpanded()) {
+                return 0;
+            }
+            int count = filteredWaypoints(query).size();
+            int raw = count == 0 ? 18 : count * WIN_ROW_H + 2;
+            return Math.min(maxHeight, raw);
+        }
+
+        int totalHeight(String query) {
+            return WIN_HEADER_H + bodyHeight(query);
+        }
     }
 }

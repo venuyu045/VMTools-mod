@@ -30,6 +30,8 @@ public final class WorldProjector {
 
     /** 屏幕坐标的"无穷远"钳制值，防止 depth 接近 0 时算出 ±Infinity 把界面画崩。 */
     private static final float MAX_SCREEN_COORD = 1.0e6f;
+    /** 判定标点落在相机 90° 侧平面（w ≈ 0）的阈值，防止除零掉帧闪烁。 */
+    private static final float NEAR_PLANE_EPS = 1.0e-5f;
 
     /** 视图矩阵（只有旋转，平移由相机坐标承担）。 */
     private final float[] modelView = new float[MATRIX_SIZE];
@@ -54,6 +56,10 @@ public final class WorldProjector {
         public float x;
         /** 屏幕 y（逻辑像素，原点左上，y 向下）。 */
         public float y;
+        /** 裁剪空间未做透视除法的 x（用于边缘指示的无畸变方向向量）。 */
+        public float clipX;
+        /** 裁剪空间未做透视除法的 y（用于边缘指示的无畸变方向向量）。 */
+        public float clipY;
         /** 裁剪空间 w：&gt;0 在相机前方，&lt;=0 在相机背后。 */
         public float depth;
         /** 到相机的世界距离（格）。 */
@@ -70,10 +76,32 @@ public final class WorldProjector {
                     && y >= margin && y <= height - margin;
         }
 
+        /**
+         * 计算屏幕边缘指示器的 X 方向分量（使用裁剪空间齐次坐标，避免透视除法钳制引起的 45° 畸变及 w=0 突变）。
+         */
+        public float edgeDirectionX(int viewportWidth) {
+            if (Math.abs(clipX) < 1.0e-6f && Math.abs(clipY) < 1.0e-6f) {
+                return 0f;
+            }
+            return clipX * Math.max(1, viewportWidth);
+        }
+
+        /**
+         * 计算屏幕边缘指示器的 Y 方向分量（y 轴向下为正；与屏幕前/后位置严格连续）。
+         */
+        public float edgeDirectionY(int viewportHeight) {
+            if (Math.abs(clipX) < 1.0e-6f && Math.abs(clipY) < 1.0e-6f) {
+                return 1f;
+            }
+            return -clipY * Math.max(1, viewportHeight);
+        }
+
         /** 重置（复用时先清空）。 */
         void reset() {
             x = 0f;
             y = 0f;
+            clipX = 0f;
+            clipY = 0f;
             depth = 0f;
             distance = 0d;
             behindCamera = true;
@@ -156,19 +184,27 @@ public final class WorldProjector {
         float py = projection[1] * mx + projection[5] * my + projection[9] * mz + projection[13] * mw;
         float pw = projection[3] * mx + projection[7] * my + projection[11] * mz + projection[15] * mw;
 
+        out.clipX = px;
+        out.clipY = py;
         out.depth = pw;
-        out.behindCamera = pw <= 0f;
-        out.projected = true;
+        out.behindCamera = pw <= NEAR_PLANE_EPS;
 
-        if (pw == 0f) {
-            // 退化：正好在相机平面上，没有可用的屏幕位置
-            out.x = viewportWidth * 0.5f;
-            out.y = viewportHeight * 0.5f;
-            out.projected = false;
+        if (Math.abs(pw) <= NEAR_PLANE_EPS) {
+            // 点落在相机侧方 90° 平面上：保留齐次方向供边缘指示器连续追踪，避免转头时掉帧闪烁
+            if (Math.abs(px) < 1.0e-6f && Math.abs(py) < 1.0e-6f) {
+                out.x = viewportWidth * 0.5f;
+                out.y = viewportHeight * 0.5f;
+                out.projected = false;
+                return out;
+            }
+            out.x = clamp(viewportWidth * 0.5f + Math.copySign(MAX_SCREEN_COORD, px));
+            out.y = clamp(viewportHeight * 0.5f - Math.copySign(MAX_SCREEN_COORD, py));
+            out.projected = true;
             return out;
         }
 
         // ③ 透视除法 + NDC → 屏幕（y 轴翻转）
+        out.projected = true;
         float ndcX = px / pw;
         float ndcY = py / pw;
         out.x = clamp(viewportWidth * (0.5f + ndcX * 0.5f));

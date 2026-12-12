@@ -158,7 +158,7 @@ public final class UiPreview {
             String locale = "zh_cn";
             String scenario = "default";
             String adapterClass = System.getProperty("uipreview.adapter",
-                    "com.venus.vmfashion.uipreview.VmfashionAdapter");
+                    "com.venus.tools.uipreview.ToolsAdapter");
             boolean report = false;
             boolean all = false;
 

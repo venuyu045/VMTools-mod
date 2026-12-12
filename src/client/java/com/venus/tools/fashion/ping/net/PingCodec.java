@@ -13,7 +13,7 @@ import java.util.UUID;
 /**
  * 标点协议 v1 的 JSON 编解码（纯函数，不碰网络、不碰 Minecraft，可直接单测）。
  *
- * <p>契约（沿用独立版 VMPing 的 {@code /api/ping} 协议，合订版后端只是把认证换成时装 token）：
+ * <p>契约（沿用独立版 VMPing 的 {@code /api/ping} 契约）：
  * <ul>
  *   <li>发送：{@code POST /rooms/{roomId}/pings}，body 由 {@link #encodeSend} 生成；</li>
  *   <li>拉取：{@code GET /rooms/{roomId}/pings?since=}，响应由 {@link #decodePollResponse} 解析。</li>
@@ -22,9 +22,6 @@ import java.util.UUID;
  * <p>解析一律「容错」：服务端将来加字段、某些字段缺失，都不能让客户端崩。
  * 唯一不能容错的是坐标 —— 非有限数（NaN/Inf）的标点直接丢弃，否则渲染层会把整个
  * 世界坐标算成 NaN，画面直接黑掉。
- *
- * <p>合订版适配：只改包名（{@code com.venus.tools.fashion.ping.net}）；字段名与容错规则必须与后端一致，
- * 因此逻辑逐行保留。
  */
 public final class PingCodec {
 
@@ -33,6 +30,13 @@ public final class PingCodec {
 
     // ==================== 发送 ====================
 
+    /** 兼容旧签名的发送编码（无 {@code targetType}）。 */
+    public static JsonObject encodeSend(String dimension, double x, double y, double z,
+                                        PingKind kind, UUID targetUuid, String targetName,
+                                        long clientTime) {
+        return encodeSend(dimension, x, y, z, kind, targetUuid, targetName, null, clientTime);
+    }
+
     /**
      * 组装发送标点的请求体。
      *
@@ -40,14 +44,16 @@ public final class PingCodec {
      * @param x          世界坐标
      * @param y          世界坐标
      * @param z          世界坐标
-     * @param kind       标点类型
+     * @param kind       标点类型（白名单值）
      * @param targetUuid 点到实体时的实体 UUID，可空
-     * @param targetName 点到实体时的实体名，可空
+     * @param targetName 点到实体时的实体名，可空（超长会裁剪到 64 字符内，匹配服务端校验上限）
+     * @param targetType 点到实体时的实体类型 id（例如 {@code minecraft:creeper}），可空；
+     *                   旧版服务端设置 {@code extra="ignore"} 会自动忽略，不影响兼容性
      * @param clientTime 客户端时间戳（仅用于服务端统计延迟，服务端不信它）
      */
     public static JsonObject encodeSend(String dimension, double x, double y, double z,
                                         PingKind kind, UUID targetUuid, String targetName,
-                                        long clientTime) {
+                                        String targetType, long clientTime) {
         JsonObject body = new JsonObject();
         body.addProperty("dimension", dimension == null ? "" : dimension);
         body.addProperty("x", x);
@@ -58,7 +64,18 @@ public final class PingCodec {
             body.addProperty("targetUuid", targetUuid.toString());
         }
         if (targetName != null && !targetName.isBlank()) {
-            body.addProperty("targetName", targetName);
+            String trimmed = targetName.trim();
+            if (trimmed.length() > 64) {
+                trimmed = trimmed.substring(0, 64);
+            }
+            body.addProperty("targetName", trimmed);
+        }
+        if (targetType != null && !targetType.isBlank()) {
+            String trimmedType = targetType.trim();
+            if (trimmedType.length() > 128) {
+                trimmedType = trimmedType.substring(0, 128);
+            }
+            body.addProperty("targetType", trimmedType);
         }
         body.addProperty("clientTime", clientTime);
         return body;
@@ -132,6 +149,7 @@ public final class PingCodec {
                 PingKind.fromId(optString(object, "kind", "default")),
                 parseUuid(optString(object, "targetUuid", "")),
                 optString(object, "targetName", ""),
+                optString(object, "targetType", ""),
                 optLong(object, "serverTime", 0L),
                 optLong(object, "expiresAt", 0L),
                 false);

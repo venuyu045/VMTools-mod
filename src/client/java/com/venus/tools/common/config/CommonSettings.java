@@ -22,6 +22,9 @@ public final class CommonSettings {
     /** 是否显示 Toast 通知。 */
     private boolean toastEnabled = true;
 
+    /** 界面外观主题（{@code mc_vanilla} / {@code dark_green}）。 */
+    private String uiTheme = UiTheme.MC_VANILLA.id();
+
     /** 把越界值拉回合法区间。 */
     void sanitize() {
         if (!Float.isFinite(uiScale)) {
@@ -30,6 +33,7 @@ public final class CommonSettings {
             uiScale = Math.max(0.5f, Math.min(2.0f, uiScale));
         }
         animationDuration = Math.max(0, Math.min(1000, animationDuration));
+        uiTheme = UiTheme.byId(uiTheme).id();
     }
 
     public float getUiScale() {
@@ -54,5 +58,13 @@ public final class CommonSettings {
 
     public void setToastEnabled(boolean toastEnabled) {
         this.toastEnabled = toastEnabled;
+    }
+
+    public UiTheme getUiTheme() {
+        return UiTheme.byId(uiTheme);
+    }
+
+    public void setUiTheme(UiTheme theme) {
+        this.uiTheme = (theme == null ? UiTheme.MC_VANILLA : theme).id();
     }
 }

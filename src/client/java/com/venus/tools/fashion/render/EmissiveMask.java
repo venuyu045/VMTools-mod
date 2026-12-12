@@ -116,6 +116,12 @@ public final class EmissiveMask {
         return quads.size();
     }
 
+    /** 清空发光遮罩缓存（资源重载时调用）。 */
+    public static void invalidate() {
+        CACHE.clear();
+        OVERSIZED_WARNED.clear();
+    }
+
     // ==================== 内部 ====================
 
     private static EmissiveMask build(BakedGeoModel model, Path file, String cosmeticId) {

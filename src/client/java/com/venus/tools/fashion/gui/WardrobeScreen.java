@@ -1,5 +1,6 @@
 package com.venus.tools.fashion.gui;
 
+import com.mojang.blaze3d.platform.InputConstants;
 import com.venus.tools.common.config.UiStyle;
 import com.venus.tools.ToolsClient;
 import com.venus.tools.common.config.ToolsConfig;
@@ -10,8 +11,10 @@ import com.venus.tools.fashion.cosmetic.CosmeticRegistry;
 import com.venus.tools.fashion.cosmetic.LocalLoadout;
 import com.venus.tools.fashion.cosmetic.WardrobeCollection;
 import com.venus.tools.common.gui.component.SearchField;
+import com.venus.tools.common.gui.component.ThemedButton;
 import com.venus.tools.common.gui.component.ToastWidget;
 import com.venus.tools.fashion.render.CosmeticAssets;
+import com.venus.tools.fashion.render.CosmeticThumbnailRenderer;
 import com.venus.tools.fashion.sync.AssetSyncService;
 import com.venus.tools.fashion.sync.SyncService;
 import com.venus.tools.common.gui.UIState;
@@ -19,6 +22,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
@@ -136,7 +140,7 @@ public final class WardrobeScreen extends Screen {
     private static final int LEFT_BUTTON = 1;
 
     /** 每帧最多新烘焙多少件时装的资源（模型 + 贴图）。 */
-    private static final int MAX_BAKES_PER_FRAME = 2;
+    private static final int MAX_BAKES_PER_FRAME = 12;
 
     /** 全屏遮罩：原版容器界面的半透明黑（见 {@link ToolsConfig.UI#OVERLAY_COLOR}）。 */
     private static final int OVERLAY_COLOR = UiStyle.OVERLAY_COLOR;
@@ -229,11 +233,26 @@ public final class WardrobeScreen extends Screen {
     private final List<TabEntry> tabs = new ArrayList<>();
 
     private SearchField searchField;
+    private Button clearSearchButton;
     private Button equipButton;
     private Button unequipButton;
+    private Button unequipAllButton;
     private Button closeButton;
     /** 设置按钮（v2.0）：打开时装设置界面，里面还有「标点设置…」二级入口。 */
     private Button settingsButton;
+
+    // 右侧 3D 展示窗拖拽旋转状态
+    private int previewBoxX;
+    private int previewBoxY;
+    private int previewBoxSize;
+    private String previewRenderedId;
+    private double previewYaw = 35.0;
+    private double previewRenderedYaw = Double.NaN;
+    private Identifier previewRenderedTex;
+    private boolean draggingPreview = false;
+    private double previewDragLastX = 0.0;
+    private String lastClickEntryId;
+    private long lastClickMs = 0L;
 
     /** 当前分类（{@code null} = 全部）。 */
     private CosmeticCategory selectedCategory;
@@ -410,14 +429,13 @@ public final class WardrobeScreen extends Screen {
         this.previewWidth = previewHidden ? 0 : previewWanted;
         int previewLeft = contentRight - previewWidth;
 
-        // 搜索框放在网格列顶部，宽度跟网格列一致，避免和标题 / 返回按钮抢空间
+        // 搜索框放在网格列顶部，宽度跟网格列一致，右侧留出一个 × 清空按钮
         this.searchHeight = Math.max(12, Math.round(BASE_SEARCH_HEIGHT * scale));
         this.searchX = tabsRight + padding;
         this.searchY = contentTop;
-        // 小窗口下宁可让搜索框窄一点，也不能压到预览栏上：搜索框是控件，画在预览栏之后，
-        // 越界的那几像素会盖住预览面板（而且点上去是控件命中，不是卡片命中）。
-        int searchSpace = Math.max(0, previewLeft - padding - searchX);
-        this.searchWidth = Math.max(24, Math.min(Math.max(60, searchSpace), searchSpace));
+        int clearW = searchHeight;
+        int searchSpace = Math.max(0, previewLeft - padding - searchX - clearW - 2);
+        this.searchWidth = Math.max(24, searchSpace);
 
         this.gridX = searchX;
         this.gridY = contentTop + searchHeight + padding;
@@ -534,11 +552,23 @@ public final class WardrobeScreen extends Screen {
     }
 
     private void buildWidgets() {
-        // 搜索框：复用 gui/component/SearchField（内部包了 EditBox）
+        // 搜索框：复用 gui/component/SearchField；重建前先恢复既有 query，防止 resize / 返回时文字清空但过滤残留
         this.searchField = new SearchField(this.font, searchX, searchY, searchWidth, searchHeight);
-        this.searchField.setOnSearchChanged(this::onSearchChanged);
         this.searchField.getWidget().setMaxLength(MAX_SEARCH_LENGTH);
+        if (!this.query.isEmpty()) {
+            this.searchField.getWidget().setValue(this.query);
+        }
+        this.searchField.setOnSearchChanged(this::onSearchChanged);
         this.addRenderableWidget(this.searchField.getWidget());
+
+        this.clearSearchButton = ThemedButton.create(Component.literal("X"), button -> {
+                    if (this.searchField != null) {
+                        this.searchField.clear();
+                    }
+                    onSearchChanged("");
+                }, searchX + searchWidth + 2, searchY, searchHeight, searchHeight);
+        this.clearSearchButton.active = !this.query.isEmpty();
+        this.addRenderableWidget(this.clearSearchButton);
 
         int buttonsTop = contentBottom - buttonHeight;
         int buttonsLeft;
@@ -551,14 +581,12 @@ public final class WardrobeScreen extends Screen {
             buttonsLeft = panelX + panelWidth - padding - previewWidth + padding;
             buttonWidth = Math.max(40, (previewWidth - 3 * padding) / 2);
         }
-        this.equipButton = Button.builder(Component.translatable("vmfashion.gui.equip"),
-                        button -> equipSelected())
-                .bounds(buttonsLeft, buttonsTop, buttonWidth, buttonHeight)
-                .build();
-        this.unequipButton = Button.builder(Component.translatable("vmfashion.gui.unequip"),
-                        button -> unequipSelected())
-                .bounds(buttonsLeft + buttonWidth + padding, buttonsTop, buttonWidth, buttonHeight)
-                .build();
+        this.equipButton = ThemedButton.create(Component.translatable("vmfashion.gui.equip"),
+                        button -> equipSelected(),
+                buttonsLeft, buttonsTop, buttonWidth, buttonHeight).withAccented(true);
+        this.unequipButton = ThemedButton.create(Component.translatable("vmfashion.gui.unequip"),
+                        button -> unequipSelected(),
+                buttonsLeft + buttonWidth + padding, buttonsTop, buttonWidth, buttonHeight);
         this.addRenderableWidget(this.equipButton);
         this.addRenderableWidget(this.unequipButton);
 
@@ -566,20 +594,31 @@ public final class WardrobeScreen extends Screen {
         int closeWidth = Math.max(38, Math.round(52 * uiScale));
         int closeX = panelX + panelWidth - padding - closeWidth;
         int headerButtonY = panelY + (headerHeight - buttonHeight) / 2;
-        this.closeButton = Button.builder(Component.translatable(
+        this.closeButton = ThemedButton.create(Component.translatable(
                         parent == null ? "vmfashion.gui.close" : "vmfashion.gui.back"),
-                        button -> onClose())
-                .bounds(closeX, headerButtonY, closeWidth, buttonHeight)
-                .build();
+                        button -> onClose(),
+                closeX, headerButtonY, closeWidth, buttonHeight);
         this.addRenderableWidget(this.closeButton);
 
         // 设置：紧挨着「关闭」左侧。v2.0 起配置项变多（含标点 14 项），没有可视化入口不行
         int settingsWidth = Math.max(34, Math.round(48 * uiScale));
-        this.settingsButton = Button.builder(Component.translatable("vmfashion.gui.settings"),
-                        button -> openSettings())
-                .bounds(closeX - padding - settingsWidth, headerButtonY, settingsWidth, buttonHeight)
-                .build();
+        int settingsX = closeX - Math.max(3, padding / 2) - settingsWidth;
+        this.settingsButton = ThemedButton.create(Component.translatable("vmfashion.gui.settings"),
+                        button -> openSettings(),
+                settingsX, headerButtonY, settingsWidth, buttonHeight);
         this.addRenderableWidget(this.settingsButton);
+
+        // 全部脱下：放在设置左侧，不遮挡左栏与标题时显示
+        int unequipAllW = Math.max(48, Math.round(62 * uiScale));
+        int unequipAllX = settingsX - Math.max(3, padding / 2) - unequipAllW;
+        if (unequipAllX > panelX + padding + 40) {
+            this.unequipAllButton = ThemedButton.create(Component.translatable("vmfashion.gui.unequip_all"),
+                            button -> unequipAll(),
+                    unequipAllX, headerButtonY, unequipAllW, buttonHeight);
+            this.addRenderableWidget(this.unequipAllButton);
+        } else {
+            this.unequipAllButton = null;
+        }
     }
 
     /** 打开时装设置界面（返回时回到衣柜）。 */
@@ -623,7 +662,7 @@ public final class WardrobeScreen extends Screen {
         refreshButtons();
 
         // 1) 全屏遮罩
-        context.fill(0, 0, this.width, this.height, withAlpha(OVERLAY_COLOR, alpha));
+        context.fill(0, 0, this.width, this.height, withAlpha(VanillaStyle.overlayColor(), alpha));
         // 2) 面板底板 + 头部
         drawPanel(context, alpha);
         // 3) 左侧分类
@@ -631,7 +670,7 @@ public final class WardrobeScreen extends Screen {
         // 4) 中间网格（含空状态）
         drawGrid(context, mouseX, mouseY, alpha);
         // 5) 右侧预览
-        drawPreview(context, alpha);
+        drawPreview(context, mouseX, mouseY, alpha);
         // 6) 底部状态行
         drawFooter(context, alpha);
 
@@ -643,31 +682,34 @@ public final class WardrobeScreen extends Screen {
     }
 
     private void drawPanel(GuiGraphicsExtractor context, float alpha) {
-        // 原版容器面板：黑外框 + 左/上白高光 + 右/下深灰阴影 + 四角留空成圆角
+        // 容器面板（立体投影 + 渐层底 + 精致边框）
         VanillaStyle.panel(context, panelX, panelY, panelWidth, panelHeight, alpha);
+        VanillaStyle.headerBanner(context, panelX, panelY, panelWidth, headerHeight, alpha);
 
-        // 标题：原版容器界面的标题是<b>居中</b>的（"箱子""物品栏"都居中），同色底 + 深灰字
-        drawCentered(context, this.title, panelX + panelWidth / 2,
-                panelY + (headerHeight - this.font.lineHeight) / 2,
-                withAlpha(UiStyle.TEXT_COLOR, alpha));
-
-        // 头部分隔线：原版是「1px 深灰 + 1px 白」的双线（凸起效果），不是单根色条
-        VanillaStyle.separator(context, panelX + 1, panelX + panelWidth - 1,
-                panelY + headerHeight, alpha);
+        // 标题靠左对齐留出右侧操作按钮组，窄屏时不和右侧按钮撞车
+        int titleX = panelX + padding + 4;
+        int titleY = panelY + (headerHeight - this.font.lineHeight) / 2;
+        int maxTitleRight = unequipAllButton != null
+                ? unequipAllButton.getX() - padding
+                : (settingsButton != null ? settingsButton.getX() - padding : panelX + panelWidth - padding);
+        if (maxTitleRight - titleX >= this.font.width(this.title) + 20 && unequipAllButton == null) {
+            drawCentered(context, this.title, panelX + panelWidth / 2, titleY, withAlpha(VanillaStyle.textColor(), alpha));
+        } else {
+            drawTruncated(context, this.title.getString(), titleX, titleY,
+                    Math.max(24, maxTitleRight - titleX), withAlpha(VanillaStyle.textColor(), alpha));
+        }
     }
 
     private void drawTabs(GuiGraphicsExtractor context, int mouseX, int mouseY, float alpha) {
         for (TabEntry tab : tabs) {
             boolean active = tab.category() == selectedCategory;
             boolean hovered = isInside(mouseX, mouseY, tab.x(), tab.y(), tab.width(), tab.height());
-            // 原版语言：选中的 tab 是"按下去"的凹陷，未选中是凸起，悬停整体提亮一档。
-            // 不用彩色描边 —— 原版 GUI 从不用颜色表示选中，只靠明暗。
-            int fill = active ? UiStyle.SLOT_COLOR
-                    : (hovered ? UiStyle.HOVER_COLOR : UiStyle.PANEL_COLOR);
-            VanillaStyle.bevel(context, tab.x(), tab.y(), tab.width(), tab.height(), fill, active, alpha);
+            VanillaStyle.tabItem(context, tab.x(), tab.y(), tab.width(), tab.height(), active, hovered, alpha);
+            int labelColor = active ? VanillaStyle.textColor()
+                    : (hovered ? VanillaStyle.textColor() : VanillaStyle.mutedTextColor());
             drawCentered(context, tab.label(), tab.x() + tab.width() / 2,
                     tab.y() + (tab.height() - this.font.lineHeight) / 2,
-                    withAlpha(UiStyle.TEXT_COLOR, alpha));
+                    withAlpha(labelColor, alpha));
         }
     }
 
@@ -748,18 +790,21 @@ public final class WardrobeScreen extends Screen {
         }
         int trackTop = gridY;
         int trackHeight = gridHeight;
-        // 轨道（原版 scroller_background 是纯黑）
-        context.fill(barX, trackTop, barX + barWidth, trackTop + trackHeight,
-                withAlpha(0xFF000000, alpha));
-        // 滑块（原版 scroller 是 #C0C0C0），高度按"可见比例"算，最小 8px 保证可点
+        // 轨道
+        VanillaStyle.roundedFill(context, barX, trackTop, barWidth, trackHeight,
+                VanillaStyle.palette().vanillaWidgets() ? 0 : 2,
+                withAlpha(VanillaStyle.scrollbarBgColor(), alpha));
+        // 滑块，高度按"可见比例"算，最小 8px 保证可点
         int thumbHeight = Math.max(8, trackHeight * trackHeight / (trackHeight + max));
         thumbHeight = Math.min(thumbHeight, trackHeight);
         int travel = trackHeight - thumbHeight;
         int thumbY = trackTop + (max <= 0 ? 0 : travel * clamp(scroll, 0, max) / max);
-        context.fill(barX, thumbY, barX + barWidth, thumbY + thumbHeight,
-                withAlpha(0xFFC0C0C0, alpha));
-        // 滑块描边（原版滑块有 1px 深色边，否则在黑色轨道上看不出边界）
-        context.outline(barX, thumbY, barWidth, thumbHeight, withAlpha(0xFF555555, alpha));
+        VanillaStyle.roundedFill(context, barX, thumbY, barWidth, thumbHeight,
+                VanillaStyle.palette().vanillaWidgets() ? 0 : 2,
+                withAlpha(VanillaStyle.scrollbarColor(), alpha));
+        if (VanillaStyle.palette().vanillaWidgets()) {
+            context.outline(barX, thumbY, barWidth, thumbHeight, withAlpha(0xFF555555, alpha));
+        }
     }
 
     private void drawEmptyState(GuiGraphicsExtractor context, float alpha) {
@@ -767,9 +812,8 @@ public final class WardrobeScreen extends Screen {
         int textWidth = Math.max(60, gridWidth - 2 * padding);
         int height = this.font.wordWrapHeight(message, textWidth);
         int y = gridY + Math.max(0, (gridHeight - height) / 2);
-        // 面板底是 #C6C6C6 浅灰，文字必须无阴影（否则阴影的近黑色会糊成一团脏边）
         drawWrapped(context, message, gridX + padding, y, textWidth,
-                withAlpha(UiStyle.TEXT_COLOR, alpha));
+                withAlpha(VanillaStyle.textColor(), alpha));
     }
 
     private void drawCard(GuiGraphicsExtractor context, WardrobeEntry entry,
@@ -779,44 +823,54 @@ public final class WardrobeScreen extends Screen {
         boolean chosen = entry == this.selected;
         boolean missing = entry.missing();
 
-        // 卡片 = 放大的原版物品格（深灰边框 + 浅灰内底 + 右下白高光）
+        // 卡片底座（微渐变圆角卡）
         VanillaStyle.slot(context, x, y, cardWidth, cardHeight, alpha);
-        // 悬停 / 选中：内嵌提亮一档（原版 hover 就是整体提亮，不做彩色描边）
-        if (hovered || chosen) {
-            context.fill(x + 1, y + 1, x + cardWidth - 1, y + cardHeight - 1,
-                    withAlpha(UiStyle.HOVER_COLOR, alpha));
+        if (worn) {
+            VanillaStyle.cardFill(context, x, y, cardWidth, cardHeight,
+                    withAlpha(VanillaStyle.successSoftColor(), alpha));
+            context.fill(x + 3, y + 1, x + cardWidth - 3, y + 3,
+                    withAlpha(VanillaStyle.successColor(), alpha));
         }
-        // 状态描边只保留三种"必须一眼看出"的：已穿（绿）/ 选中（深灰）/ 已下架（红）
-        int border = worn ? UiStyle.SUCCESS_COLOR
-                : (chosen ? UiStyle.ACCENT_COLOR
-                : (missing ? UiStyle.DANGER_COLOR : 0));
+        // 悬停 / 选中柔和叠层与高光描边
+        if (chosen) {
+            VanillaStyle.cardFill(context, x, y, cardWidth, cardHeight,
+                    withAlpha(VanillaStyle.accentSoftColor(), alpha));
+        } else if (hovered) {
+            VanillaStyle.cardFill(context, x, y, cardWidth, cardHeight,
+                    withAlpha(VanillaStyle.hoverColor(), alpha));
+        }
+        // 状态描边只保留三种"必须一眼看出"的：已穿（绿）/ 选中（高亮）/ 已下架（红）
+        int border = chosen ? VanillaStyle.accentColor()
+                : (worn ? VanillaStyle.successColor()
+                : (missing ? VanillaStyle.dangerColor() : 0));
         if (border != 0) {
-            context.outline(x, y, cardWidth, cardHeight, withAlpha(border, alpha));
+            VanillaStyle.cardOutline(context, x, y, cardWidth, cardHeight, withAlpha(border, alpha));
+            if (chosen && worn) {
+                VanillaStyle.cardOutline(context, x + 1, y + 1, cardWidth - 2, cardHeight - 2,
+                        withAlpha(VanillaStyle.successColor(), alpha));
+            }
         }
 
-        // 缩略图：已安装的走 CosmeticAssets 注册好的 Identifier；未安装的没有贴图，只画分类名
+        // 缩略图 3D 陈列展台（渐变暗底舞台 + 精致内边框）
         int thumbSize = Math.max(8, cardWidth - 2 * CARD_INNER_PADDING);
         int thumbX = x + CARD_INNER_PADDING;
         int thumbY = y + CARD_INNER_PADDING;
+        VanillaStyle.displayWell(context, thumbX, thumbY, thumbSize, thumbSize, alpha);
         Identifier texture = entry.installed() ? thumbnailFor(entry.definition()) : null;
         if (texture != null) {
-            // javap 核对：blit(Identifier, int x0, int y0, int x1, int y1, float u0, float v0, float u1, float v1)
-            // （u/v 是 0..1 归一化坐标，见 LoomScreen 的调用点；所以不需要贴图尺寸）
             context.blit(texture, thumbX, thumbY, thumbX + thumbSize, thumbY + thumbSize,
-                    0.0f, 0.0f, 1.0f, 1.0f);
+                    0.0f, 1.0f, 0.0f, 1.0f);
         } else {
-            // 未安装 / 加载失败 / 本帧预算用完：<b>不填色</b> —— 原版空物品格就是纯槽位底，
-            // 再叠一层灰反而看不出"这是格子"，整张卡片会糊成一块。只画分类名。
             drawCentered(context, categoryLabel(entry.category()),
                     thumbX + thumbSize / 2,
                     thumbY + (thumbSize - this.font.lineHeight) / 2,
-                    withAlpha(UiStyle.TEXT_COLOR, alpha));
+                    withAlpha(0xFFE0E0E0, alpha));
         }
 
         // 名称（超出卡片宽度就截断）；已下架用弱化色
         drawCenteredTruncated(context, entry.name(), x + cardWidth / 2,
                 thumbY + thumbSize + 2, thumbSize,
-                withAlpha(missing ? UiStyle.MUTED_COLOR : UiStyle.TEXT_COLOR, alpha));
+                withAlpha(missing ? VanillaStyle.mutedTextColor() : VanillaStyle.textColor(), alpha));
 
         // 状态角标（左上角）—— 角标底是深紫黑，所以文字一律用亮色（见 MARK_* 常量）
         if (missing) {
@@ -846,11 +900,20 @@ public final class WardrobeScreen extends Screen {
                     withAlpha(MARK_MUTED_COLOR, alpha));
         }
 
-        // 已穿标记（右上角）
+        // 已穿标记（右上角：带小深色徽章衬底，避免在浅亮时装图标上看不清）
         if (worn) {
-            context.text(this.font, WORN_MARK,
-                    x + cardWidth - this.font.width(WORN_MARK) - 3, y + 3,
-                    withAlpha(MARK_SUCCESS_COLOR, alpha));
+            int mw = this.font.width(WORN_MARK);
+            int mx = x + cardWidth - mw - 5;
+            int my = y + 3;
+            VanillaStyle.roundedFill(context, mx - 2, my - 1, mw + 4, this.font.lineHeight + 1, 2,
+                    withAlpha(0xCC0D1812, alpha));
+            context.text(this.font, WORN_MARK, mx, my, withAlpha(MARK_SUCCESS_COLOR, alpha));
+        }
+        if (hovered && !missing) {
+            String actionHint = worn ? " / 双击脱下" : " / 双击穿上";
+            context.setTooltipForNextFrame(
+                    Component.literal(entry.name() + " (" + categoryLabel(entry.category()).getString() + ")" + actionHint),
+                    mouseX, mouseY);
         }
     }
 
@@ -863,7 +926,7 @@ public final class WardrobeScreen extends Screen {
      */
     private void drawCentered(GuiGraphicsExtractor context, Component text, int centerX, int y, int color) {
         String plain = text.getString();
-        context.text(this.font, plain, centerX - this.font.width(plain) / 2, y, color, false);
+        context.text(this.font, plain, centerX - this.font.width(plain) / 2, y, color, VanillaStyle.useTextShadow());
     }
 
     /**
@@ -896,7 +959,7 @@ public final class WardrobeScreen extends Screen {
                     fit = lastSpace + 1;
                 }
             }
-            context.text(this.font, plain.substring(start, start + fit), x, lineY, color, false);
+            context.text(this.font, plain.substring(start, start + fit), x, lineY, color, VanillaStyle.useTextShadow());
             lineY += LINE_HEIGHT;
             start += fit;
         }
@@ -939,34 +1002,25 @@ public final class WardrobeScreen extends Screen {
         }
     }
 
-    private void drawPreview(GuiGraphicsExtractor context, float alpha) {
+    private void drawPreview(GuiGraphicsExtractor context, int mouseX, int mouseY, float alpha) {
         if (previewHidden || previewWidth <= 0) {
             // 降级模式：窗口太窄，预览栏整栏隐藏（按钮已搬到网格下方，见 buildWidgets()）
+            previewBoxSize = 0;
             return;
         }
         int left = panelX + panelWidth - padding - previewWidth;
         int right = panelX + panelWidth - padding;
         int top = contentTop;
         int bottom = contentBottom - buttonHeight - padding;
-        // 预览区做成原版的"凹陷面板"：左上暗边 + 右下白边 + 槽位色底
-        context.fill(left, top, right, bottom, withAlpha(UiStyle.SLOT_COLOR, alpha));
-        int insetHeight = Math.max(0, bottom - top);
-        if (insetHeight > 0) {
-            context.fill(left, top, right, top + 1, withAlpha(UiStyle.PANEL_SHADOW, alpha));
-            context.fill(left, top, left + 1, bottom, withAlpha(UiStyle.PANEL_SHADOW, alpha));
-            context.fill(left, bottom - 1, right, bottom, withAlpha(UiStyle.PANEL_HIGHLIGHT, alpha));
-            context.fill(right - 1, top, right, bottom, withAlpha(UiStyle.PANEL_HIGHLIGHT, alpha));
-        }
+        // 预览区做成原版面板+凹槽结合：外围用凹槽槽框
+        VanillaStyle.slot(context, left, top, Math.max(0, right - left), Math.max(0, bottom - top), alpha);
 
-        // 内容裁剪到预览面板内：窗口很矮时缩略图 / 标签会超出面板底边，画到下面的
-        // 穿上/脱下按钮和底部状态行上（预览图里能看到文字从两个按钮的缝隙里透出来）。
-        // 裁剪是最省事也最不会漏的兜底 —— 面板几何怎么变都不会溢出。
         boolean clipped = right > left && bottom > top;
         if (clipped) {
-            context.enableScissor(left, top, right, bottom);
+            context.enableScissor(left + 1, top + 1, right - 1, bottom - 1);
         }
         try {
-            drawPreviewContent(context, left, right, top, bottom, alpha);
+            drawPreviewContent(context, left, right, top, bottom, mouseX, mouseY, alpha);
         } finally {
             if (clipped) {
                 context.disableScissor();
@@ -975,55 +1029,66 @@ public final class WardrobeScreen extends Screen {
     }
 
     /**
-     * 预览面板的内容（缩略图 + 标签 / 空态提示）。
-     *
-     * <p>调用方已经把绘制裁剪到 {@code (left,top)-(right,bottom)}，所以这里只负责
-     * "把缩略图压到放得下的尺寸"，不必再逐行判断越界。
+     * 预览面板的内容（MC 原版物品栏深色立体展示槽 + 可旋转 3D 模型 + 元数据）。
      */
     private void drawPreviewContent(GuiGraphicsExtractor context, int left, int right,
-                                    int top, int bottom, float alpha) {
+                                    int top, int bottom, int mouseX, int mouseY, float alpha) {
         int availableHeight = Math.max(0, bottom - top);
         WardrobeEntry entry = this.selected;
         if (entry == null) {
-            // 未选中：画一个空的物品格 + 提示文字。
-            // 原版界面里不会出现"一整片没有格子的空白"，空区域也是格子 —— 这样预览栏
-            // 在未选中时看起来仍然像容器界面的一部分，而不是漏画了一块。
-            int boxSize = Math.min(64, Math.max(24, previewWidth - 2 * padding));
-            // 高度也要夹：矮窗口下 64px 的格子会顶到面板外
+            previewBoxSize = 0;
+            int boxSize = Math.min(72, Math.max(24, previewWidth - 2 * padding));
             boxSize = Math.max(16, Math.min(boxSize,
-                    Math.max(16, availableHeight - 2 * padding - 2 * LINE_HEIGHT)));
+                    Math.max(16, availableHeight - 2 * padding - 3 * LINE_HEIGHT)));
             int boxX = left + (previewWidth - boxSize) / 2;
             int boxY = top + padding;
-            VanillaStyle.slot(context, boxX, boxY, boxSize, boxSize, alpha);
+            VanillaStyle.displayWell(context, boxX, boxY, boxSize, boxSize, alpha);
             drawWrapped(context, Component.translatable("vmfashion.gui.preview.hint"),
                     left + padding, boxY + boxSize + padding,
                     Math.max(40, previewWidth - 2 * padding),
-                    withAlpha(UiStyle.TEXT_COLOR, alpha));
+                    withAlpha(VanillaStyle.textColor(), alpha));
             return;
         }
 
-        // 缩略图同时受宽度和高度约束：矮窗口下按高度缩，避免"缩略图比面板还高"
-        int thumbByHeight = Math.max(16, availableHeight - 2 * padding - 4 * LINE_HEIGHT);
-        int thumbSize = Math.max(16, Math.min(PREVIEW_THUMB_MAX,
+        int thumbByHeight = Math.max(16, availableHeight - 2 * padding - 6 * LINE_HEIGHT);
+        int thumbSize = Math.max(16, Math.min(Math.max(PREVIEW_THUMB_MAX, 82),
                 Math.min(previewWidth - 2 * padding, thumbByHeight)));
         int thumbX = left + (previewWidth - thumbSize) / 2;
         int thumbY = top + padding;
-        // 缩略图放在原版物品格里（和中间网格的卡片同一套语言）
-        VanillaStyle.slot(context, thumbX - 1, thumbY - 1, thumbSize + 2, thumbSize + 2, alpha);
-        Identifier texture = entry.installed() ? thumbnailFor(entry.definition()) : null;
+        this.previewBoxX = thumbX - 1;
+        this.previewBoxY = thumbY - 1;
+        this.previewBoxSize = thumbSize + 2;
+
+        // 类似原版背包左上方人物黑框的深色 3D 展示窗
+        VanillaStyle.displayWell(context, previewBoxX, previewBoxY, previewBoxSize, previewBoxSize, alpha);
+        Identifier texture = entry.installed() ? previewTextureFor(entry.definition()) : null;
         if (texture != null) {
             context.blit(texture, thumbX, thumbY, thumbX + thumbSize, thumbY + thumbSize,
-                    0.0f, 0.0f, 1.0f, 1.0f);
+                    0.0f, 1.0f, 0.0f, 1.0f);
+            boolean boxHovered = isInside(mouseX, mouseY, previewBoxX, previewBoxY, previewBoxSize, previewBoxSize);
+            if (boxHovered || draggingPreview) {
+                VanillaStyle.cardOutline(context, previewBoxX, previewBoxY, previewBoxSize, previewBoxSize,
+                        withAlpha(VanillaStyle.accentColor(), alpha));
+            }
         } else {
-            // 未安装（或缩略图失败）：不填色，只画分类名（理由同卡片占位）
             drawCentered(context, categoryLabel(entry.category()),
                     thumbX + thumbSize / 2, thumbY + (thumbSize - this.font.lineHeight) / 2,
-                    withAlpha(UiStyle.TEXT_COLOR, alpha));
+                    withAlpha(0xFFE0E0E0, alpha));
         }
 
         int textX = left + padding;
         int textWidth = Math.max(40, previewWidth - 2 * padding);
-        int y = thumbY + thumbSize + padding;
+        int y = thumbY + thumbSize + padding - 2;
+        if (entry.installed() && availableHeight > thumbSize + 7 * LINE_HEIGHT) {
+            drawCenteredTruncated(context,
+                    Component.translatable("vmfashion.gui.preview.rotate_hint").getString(),
+                    left + previewWidth / 2, y, textWidth, withAlpha(VanillaStyle.mutedTextColor(), alpha));
+            y += LINE_HEIGHT + 2;
+        }
+        // 分隔槽线
+        VanillaStyle.separator(context, left + 4, right - 4, y - 1, alpha);
+        y += 4;
+
         y = drawLabelValue(context, "vmfashion.gui.preview.name", entry.name(),
                 textX, y, textWidth, alpha);
         y = drawLabelValue(context, "vmfashion.gui.preview.id", entry.id(),
@@ -1033,17 +1098,15 @@ public final class WardrobeScreen extends Screen {
 
         CosmeticDefinition definition = entry.definition();
         if (definition == null) {
-            // 本地没装包：没有骨骼 / 隐藏部件 / 缩放可显示，改成"所属包" + 一行说明
             y = drawLabelValue(context, "vmfashion.gui.preview.pack", valueOrDash(packIdOf(entry)),
                     textX, y, textWidth, alpha);
-            // 已下架优先：不能再显示"穿上后会自动下载"——后端根本不会再下发这件时装
             boolean missing = entry.missing();
             drawWrapped(context,
                     Component.translatable(missing
                             ? "vmfashion.gui.preview.missing"
                             : "vmfashion.gui.preview.not_installed"),
                     textX, y + 2, textWidth,
-                    withAlpha(missing ? UiStyle.DANGER_COLOR : UiStyle.TEXT_COLOR, alpha));
+                    withAlpha(missing ? VanillaStyle.dangerColor() : VanillaStyle.textColor(), alpha));
             return;
         }
         y = drawLabelValue(context, "vmfashion.gui.preview.bone", definition.attachedBone(),
@@ -1053,10 +1116,37 @@ public final class WardrobeScreen extends Screen {
         y = drawLabelValue(context, "vmfashion.gui.preview.scale", String.valueOf(definition.scale()),
                 textX, y, textWidth, alpha);
         if (entry.missing()) {
-            // 已安装但已下架：预览里必须说明"不能穿"，否则玩家只会看到一堆正常信息
             drawWrapped(context, Component.translatable("vmfashion.gui.preview.missing"),
-                    textX, y + 2, textWidth, withAlpha(UiStyle.DANGER_COLOR, alpha));
+                    textX, y + 2, textWidth, withAlpha(VanillaStyle.dangerColor(), alpha));
         }
+    }
+
+    private Identifier previewTextureFor(CosmeticDefinition definition) {
+        if (definition == null) {
+            return null;
+        }
+        String id = definition.id();
+        if (!id.equals(previewRenderedId)) {
+            previewRenderedId = id;
+            previewYaw = CosmeticThumbnailRenderer.defaultYawFor(definition);
+            previewRenderedYaw = Double.NaN;
+            previewRenderedTex = null;
+        }
+        // 角度变化超过 2.5 度才重光栅一次，拖拽丝滑且零卡顿
+        if (previewRenderedTex == null || Double.isNaN(previewRenderedYaw)
+                || Math.abs(previewYaw - previewRenderedYaw) >= 2.5) {
+            CosmeticAssets.Entry assets = null;
+            try {
+                assets = CosmeticAssets.get(definition);
+            } catch (Throwable ignored) {
+            }
+            if (assets != null) {
+                Identifier tex = CosmeticThumbnailRenderer.renderPreview(definition, assets, previewYaw, 18.0);
+                previewRenderedTex = tex != null ? tex : thumbnailFor(definition);
+                previewRenderedYaw = previewYaw;
+            }
+        }
+        return previewRenderedTex != null ? previewRenderedTex : thumbnailFor(definition);
     }
 
     private static String valueOrDash(String value) {
@@ -1065,22 +1155,19 @@ public final class WardrobeScreen extends Screen {
 
     private void drawFooter(GuiGraphicsExtractor context, float alpha) {
         int top = panelY + panelHeight - footerHeight;
-        context.fill(panelX, top, panelX + panelWidth, panelY + panelHeight,
-                withAlpha(UiStyle.PANEL_COLOR, alpha));
-        // 底栏分隔线：原版「1px 深灰 + 1px 白」的双线，比单根色条更像原版
-        VanillaStyle.separator(context, panelX + 1, panelX + panelWidth - 1, top, alpha);
+        // 仅在面板内部绘制分隔线，绝不实心填充到 panelX/panelY+panelHeight 之外从而抹掉原版外黑框与立体阴影
+        VanillaStyle.separator(context, panelX + 5, panelX + panelWidth - 5, top, alpha);
 
         int textX = panelX + padding;
         int maxWidth = Math.max(40, panelWidth - 2 * padding);
         rebuildFooterLinesIfStale();
         drawTruncated(context, footerSyncLine,
-                textX, top + 3, maxWidth, withAlpha(UiStyle.TEXT_COLOR, alpha));
+                textX, top + 3, maxWidth, withAlpha(VanillaStyle.textColor(), alpha));
         drawTruncated(context, footerAssetsLine,
-                textX, top + 3 + LINE_HEIGHT, maxWidth, withAlpha(UiStyle.MUTED_COLOR, alpha));
-        // 第三行：这份列表到底从哪来的（收藏 N 件 / 未绑定 / 未加载 / 开关关闭）
+                textX, top + 3 + LINE_HEIGHT, maxWidth, withAlpha(VanillaStyle.mutedTextColor(), alpha));
         drawTruncated(context, footerSourceLine,
                 textX, top + 3 + 2 * LINE_HEIGHT, maxWidth,
-                withAlpha(UiStyle.ACCENT_COLOR, alpha));
+                withAlpha(VanillaStyle.accentColor(), alpha));
     }
 
     /**
@@ -1208,16 +1295,32 @@ public final class WardrobeScreen extends Screen {
             }
         }
 
+        // 右侧 3D 展示槽拖拽旋转
+        if (!previewHidden && previewBoxSize > 0
+                && isInside(mouseX, mouseY, previewBoxX, previewBoxY, previewBoxSize, previewBoxSize)) {
+            draggingPreview = true;
+            previewDragLastX = mouseX;
+            return true;
+        }
+
         if (isInside(mouseX, mouseY, gridX, gridY, gridWidth, gridHeight)) {
             int index = cardIndexAt(mouseX, mouseY);
             if (index >= 0) {
                 WardrobeEntry entry = filtered.get(index);
+                long now = System.currentTimeMillis();
+                boolean isDouble = doubleClick
+                        || (entry.id().equals(lastClickEntryId) && (now - lastClickMs) <= 350L);
+                lastClickEntryId = entry.id();
+                lastClickMs = now;
                 this.selected = entry;
-                // 收藏里有、本地没装包：点一下就直接穿上（同时触发时装包下发），
-                // 不用先选中再点"穿上" —— 玩家点它的意图就是"我要穿这个"。
-                // 已下架的条目只选中（右侧预览会说明原因），绝不触发下载 / 穿戴：
-                // 后端对已下架时装一定拒绝，点了只会让玩家以为界面坏了。
-                if (entry.equipable() && !entry.installed() && !isWorn(entry)) {
+
+                if (isDouble) {
+                    if (isWorn(entry)) {
+                        unequipEntry(entry);
+                    } else {
+                        equipEntry(entry);
+                    }
+                } else if (entry.equipable() && !entry.installed() && !isWorn(entry)) {
                     equipEntry(entry);
                 }
                 refreshButtons();
@@ -1225,6 +1328,83 @@ public final class WardrobeScreen extends Screen {
             }
         }
         return false;
+    }
+
+    @Override
+    public boolean mouseDragged(MouseButtonEvent event, double deltaX, double deltaY) {
+        if (draggingPreview && event.button() == LEFT_BUTTON) {
+            double dx = event.x() - previewDragLastX;
+            previewDragLastX = event.x();
+            previewYaw = (previewYaw + dx * 1.4) % 360.0;
+            return true;
+        }
+        return super.mouseDragged(event, deltaX, deltaY);
+    }
+
+    @Override
+    public boolean mouseReleased(MouseButtonEvent event) {
+        if (event.button() == LEFT_BUTTON && draggingPreview) {
+            draggingPreview = false;
+            return true;
+        }
+        return super.mouseReleased(event);
+    }
+
+    @Override
+    public boolean keyPressed(KeyEvent event) {
+        if (event.isEscape()) {
+            onClose();
+            return true;
+        }
+        // 搜索框没有输入焦点时，支持方向键导航与 Enter/Space 快速穿脱
+        boolean searchFocused = searchField != null && searchField.getWidget().isFocused();
+        if (!searchFocused && !filtered.isEmpty()) {
+            int key = event.key();
+            if (key == InputConstants.KEY_LEFT || key == InputConstants.KEY_RIGHT
+                    || key == InputConstants.KEY_UP || key == InputConstants.KEY_DOWN) {
+                int idx = selected == null ? -1 : filtered.indexOf(selected);
+                if (idx < 0) {
+                    idx = 0;
+                } else if (key == InputConstants.KEY_LEFT) {
+                    idx = Math.max(0, idx - 1);
+                } else if (key == InputConstants.KEY_RIGHT) {
+                    idx = Math.min(filtered.size() - 1, idx + 1);
+                } else if (key == InputConstants.KEY_UP) {
+                    idx = Math.max(0, idx - Math.max(1, columns));
+                } else {
+                    idx = Math.min(filtered.size() - 1, idx + Math.max(1, columns));
+                }
+                this.selected = filtered.get(idx);
+                ensureCardVisible(idx);
+                refreshButtons();
+                return true;
+            }
+            if ((key == InputConstants.KEY_RETURN || key == InputConstants.KEY_SPACE) && selected != null) {
+                if (isWorn(selected)) {
+                    unequipEntry(selected);
+                } else {
+                    equipEntry(selected);
+                }
+                return true;
+            }
+        }
+        return super.keyPressed(event);
+    }
+
+    private void ensureCardVisible(int index) {
+        if (columns <= 0 || index < 0) {
+            return;
+        }
+        int row = index / columns;
+        int cellH = cardHeight + cardGap;
+        int topY = row * cellH;
+        int bottomY = topY + cardHeight;
+        if (topY < scroll) {
+            scroll = topY;
+        } else if (bottomY > scroll + gridHeight) {
+            scroll = bottomY - gridHeight;
+        }
+        scroll = clamp(scroll, 0, maxScroll());
     }
 
     @Override
@@ -1358,13 +1538,47 @@ public final class WardrobeScreen extends Screen {
         if (category == null) {
             return;
         }
+        unequipCategory(category, selected);
+    }
+
+    private void unequipEntry(WardrobeEntry entry) {
+        if (entry == null) {
+            return;
+        }
+        unequipCategory(entry.category(), entry);
+    }
+
+    private void unequipCategory(CosmeticCategory category, WardrobeEntry hintEntry) {
         String removed = LocalLoadout.getInstance().unwear(category.key());
         if (removed == null) {
             return;
         }
         SyncService.getInstance().uploadLocalLoadout();
-        ToastWidget.showSuccess(Component.translatable("vmfashion.gui.toast.unequipped", removed));
+        String displayName = resolveDisplayName(removed, hintEntry);
+        ToastWidget.showSuccess(Component.translatable("vmfashion.gui.toast.unequipped", displayName));
         refreshButtons();
+    }
+
+    private void unequipAll() {
+        int count = LocalLoadout.getInstance().snapshot().size();
+        if (count == 0) {
+            return;
+        }
+        LocalLoadout.getInstance().clear();
+        SyncService.getInstance().uploadLocalLoadout();
+        ToastWidget.showSuccess(Component.translatable("vmfashion.gui.toast.unequipped_all", count));
+        refreshButtons();
+    }
+
+    private static String resolveDisplayName(String cosmeticId, WardrobeEntry hintEntry) {
+        if (hintEntry != null && CosmeticIdMatch.same(cosmeticId, hintEntry.id())) {
+            return hintEntry.name();
+        }
+        CosmeticDefinition def = CosmeticRegistry.getInstance().find(cosmeticId);
+        if (def != null && def.name() != null && !def.name().isBlank()) {
+            return def.name();
+        }
+        return cosmeticId;
     }
 
     private void refreshButtons() {
@@ -1376,6 +1590,12 @@ public final class WardrobeScreen extends Screen {
             CosmeticCategory category = selected != null ? selected.category() : selectedCategory;
             unequipButton.active = category != null
                     && LocalLoadout.getInstance().get(category.key()) != null;
+        }
+        if (unequipAllButton != null) {
+            unequipAllButton.active = !LocalLoadout.getInstance().snapshot().isEmpty();
+        }
+        if (clearSearchButton != null) {
+            clearSearchButton.active = !this.query.isEmpty();
         }
     }
 
@@ -1675,7 +1895,13 @@ public final class WardrobeScreen extends Screen {
         Identifier texture = null;
         try {
             CosmeticAssets.Entry entry = CosmeticAssets.get(cosmetic);
-            texture = entry == null ? null : entry.texture();
+            if (entry != null) {
+                // 优先使用 CPU 软光栅生成的 3D 等轴测立体模型图，若在无头环境失败则安全回落原始贴图
+                texture = CosmeticThumbnailRenderer.getCardThumbnail(cosmetic, entry);
+                if (texture == null) {
+                    texture = entry.texture();
+                }
+            }
         } catch (Throwable t) {
             // 单件资源坏掉只影响这一张卡片
             ToolsClient.LOGGER.warn("衣柜缩略图加载失败 {}: {}", key, t.toString());
@@ -1706,7 +1932,7 @@ public final class WardrobeScreen extends Screen {
         return Float.isFinite(scale) && scale > 0.0f ? scale : 1.0f;
     }
 
-    /** 打开动画进度 0..1；{@code animationDuration <= 0} 表示不做动画。 */
+    /** 打开动画进度 0..1；最低保底 0.95f，避免浅色主题首帧透暗或闪烁。 */
     private float animationAlpha() {
         ToolsConfig config = configOrNull();
         int duration = config == null ? 0 : config.getAnimationDuration();
@@ -1715,12 +1941,13 @@ public final class WardrobeScreen extends Screen {
         }
         long elapsed = System.currentTimeMillis() - openedAtMs;
         if (elapsed <= 0) {
-            return 0.0f;
+            return 0.95f;
         }
         if (elapsed >= duration) {
             return 1.0f;
         }
-        return (float) elapsed / (float) duration;
+        float t = (float) elapsed / (float) duration;
+        return 0.95f + 0.05f * t;
     }
 
     // ==================== 绘制工具 ====================
@@ -1747,10 +1974,10 @@ public final class WardrobeScreen extends Screen {
     private int drawLabelValue(GuiGraphicsExtractor context, String labelKey, String value,
                                int x, int y, int maxWidth, float alpha) {
         Component label = Component.translatable(labelKey);
-        context.text(this.font, label, x, y, withAlpha(UiStyle.MUTED_COLOR, alpha));
+        context.text(this.font, label, x, y, withAlpha(VanillaStyle.mutedTextColor(), alpha), VanillaStyle.useTextShadow());
         int labelWidth = this.font.width(label) + 4;
         drawTruncated(context, value, x + labelWidth, y, Math.max(10, maxWidth - labelWidth),
-                withAlpha(UiStyle.TEXT_COLOR, alpha));
+                withAlpha(VanillaStyle.textColor(), alpha));
         return y + LINE_HEIGHT;
     }
 
@@ -1762,7 +1989,7 @@ public final class WardrobeScreen extends Screen {
         String shown = this.font.width(text) <= maxWidth
                 ? text
                 : this.font.plainSubstrByWidth(text, Math.max(1, maxWidth - this.font.width("…"))) + "…";
-        context.text(this.font, shown, x, y, color, false);
+        context.text(this.font, shown, x, y, color, VanillaStyle.useTextShadow());
     }
 
     private void drawCenteredTruncated(GuiGraphicsExtractor context, String text, int centerX, int y,
@@ -1773,7 +2000,7 @@ public final class WardrobeScreen extends Screen {
         String shown = this.font.width(text) <= maxWidth
                 ? text
                 : this.font.plainSubstrByWidth(text, Math.max(1, maxWidth - this.font.width("…"))) + "…";
-        context.text(this.font, shown, centerX - this.font.width(shown) / 2, y, color, false);
+        context.text(this.font, shown, centerX - this.font.width(shown) / 2, y, color, VanillaStyle.useTextShadow());
     }
 
     /**

@@ -105,6 +105,12 @@ public class Screen extends AbstractContainerEventHandler implements Renderable 
         renderables.clear();
     }
 
+    protected void setInitialFocus(GuiEventListener widget) {
+        if (widget != null) {
+            setFocused(widget);
+        }
+    }
+
     public void rebuildWidgets() {
         clearWidgets();
         init();

@@ -166,6 +166,8 @@ public final class AssetSyncService {
     private final AtomicBoolean reloadPending = new AtomicBoolean(false);
     private final AtomicBoolean evicting = new AtomicBoolean(false);
     private final AtomicBoolean catalogInFlight = new AtomicBoolean(false);
+    private final AtomicBoolean rescanInFlight = new AtomicBoolean(false);
+    private final Object diskScanLock = new Object();
 
     private volatile boolean catalogUnsupported;
     private volatile long lastCatalogAttemptAt;
@@ -329,18 +331,35 @@ public final class AssetSyncService {
         }
     }
 
-    /** 进服：刷新 catalog，并预取自己穿戴涉及的包。 */
+    /** 进服：后台异步扫描磁盘并刷新 catalog，避免在客户端主线程阻塞地形/区块加载。 */
     public void onJoin() {
         if (!enabled) {
             return;
         }
         // 换服后同名 packId 的包可能是另一个服务器的（且合格）：清掉本会话的验签拒绝记录重新评估
         rejectedBySignature.clear();
-        // 玩家可能刚手动装了包（用户包优先），进服重扫一次
-        rescanDisk();
-        Map<String, String> worn = LocalLoadout.getInstance().snapshot();
-        for (String cosmeticId : worn.values()) {
-            requestMissing(cosmeticId);
+        long joinEpoch = this.epoch;
+        ExecutorService executor = this.ioExecutor;
+        if (executor != null && rescanInFlight.compareAndSet(false, true)) {
+            executor.execute(() -> {
+                try {
+                    if (!enabled || this.epoch != joinEpoch) {
+                        return;
+                    }
+                    rescanDisk();
+                    Map<String, String> worn = LocalLoadout.getInstance().snapshot();
+                    for (String cosmeticId : worn.values()) {
+                        requestMissing(cosmeticId);
+                    }
+                } finally {
+                    rescanInFlight.set(false);
+                }
+            });
+        } else {
+            Map<String, String> worn = LocalLoadout.getInstance().snapshot();
+            for (String cosmeticId : worn.values()) {
+                requestMissing(cosmeticId);
+            }
         }
         refreshCatalogIfDue(true);
     }
@@ -1034,52 +1053,58 @@ public final class AssetSyncService {
 
     /** 扫描磁盘，重建"已安装 / 用户包"内存视图，并清掉上次崩溃留下的临时目录。 */
     private void rescanDisk() {
-        installed.clear();
-        userPacks.clear();
-        long total = 0L;
-        Path packsRoot = PackLoader.packsDir();
-        if (Files.isDirectory(packsRoot)) {
-            try (Stream<Path> children = Files.list(packsRoot)) {
-                for (Path dir : children.toList()) {
-                    if (!Files.isDirectory(dir)) {
-                        continue;
+        synchronized (diskScanLock) {
+            Map<String, InstalledPack> scannedInstalled = new java.util.HashMap<>();
+            Set<String> scannedUserPacks = new java.util.HashSet<>();
+            long total = 0L;
+            Path packsRoot = PackLoader.packsDir();
+            if (Files.isDirectory(packsRoot)) {
+                try (Stream<Path> children = Files.list(packsRoot)) {
+                    for (Path dir : children.toList()) {
+                        if (!Files.isDirectory(dir)) {
+                            continue;
+                        }
+                        if (PackLoader.SERVER_DIR_NAME.equals(dir.getFileName().toString())) {
+                            continue; // server/ 是自动下发命名空间，不是用户包
+                        }
+                        String id = readManifestId(dir);
+                        if (id != null) {
+                            scannedUserPacks.add(id.toLowerCase(Locale.ROOT));
+                        }
                     }
-                    if (PackLoader.SERVER_DIR_NAME.equals(dir.getFileName().toString())) {
-                        continue; // server/ 是自动下发命名空间，不是用户包
-                    }
-                    String id = readManifestId(dir);
-                    if (id != null) {
-                        userPacks.add(id.toLowerCase(Locale.ROOT));
-                    }
+                } catch (IOException e) {
+                    ToolsClient.LOGGER.debug("扫描用户时装包失败: {}", e.toString());
                 }
-            } catch (IOException e) {
-                ToolsClient.LOGGER.debug("扫描用户时装包失败: {}", e.toString());
             }
-        }
-        Path serverRoot = PackLoader.serverPacksDir();
-        if (Files.isDirectory(serverRoot)) {
-            try (Stream<Path> children = Files.list(serverRoot)) {
-                for (Path dir : children.toList()) {
-                    String name = dir.getFileName().toString();
-                    if (name.startsWith(TEMP_PREFIX)) {
-                        // 上次退出时留下的临时解压目录：直接清掉
-                        deleteRecursively(dir);
-                        continue;
+            Path serverRoot = PackLoader.serverPacksDir();
+            if (Files.isDirectory(serverRoot)) {
+                try (Stream<Path> children = Files.list(serverRoot)) {
+                    for (Path dir : children.toList()) {
+                        String name = dir.getFileName().toString();
+                        if (name.startsWith(TEMP_PREFIX)) {
+                            // 上次退出时留下的临时解压目录：直接清掉
+                            deleteRecursively(dir);
+                            continue;
+                        }
+                        if (!Files.isDirectory(dir)) {
+                            continue;
+                        }
+                        InstalledPack pack = readMarker(dir, name);
+                        if (pack != null) {
+                            scannedInstalled.put(pack.packId().toLowerCase(Locale.ROOT), pack);
+                            total += pack.bytes();
+                        }
                     }
-                    if (!Files.isDirectory(dir)) {
-                        continue;
-                    }
-                    InstalledPack pack = readMarker(dir, name);
-                    if (pack != null) {
-                        installed.put(pack.packId().toLowerCase(Locale.ROOT), pack);
-                        total += pack.bytes();
-                    }
+                } catch (IOException e) {
+                    ToolsClient.LOGGER.debug("扫描服务端时装包失败: {}", e.toString());
                 }
-            } catch (IOException e) {
-                ToolsClient.LOGGER.debug("扫描服务端时装包失败: {}", e.toString());
             }
+            installed.keySet().retainAll(scannedInstalled.keySet());
+            installed.putAll(scannedInstalled);
+            userPacks.retainAll(scannedUserPacks);
+            userPacks.addAll(scannedUserPacks);
+            cachedBytes.set(total);
         }
-        cachedBytes.set(total);
     }
 
     /** 读包目录里的 {@code pack.json}，返回 {@code id}（缺失时回退目录名，与 PackLoader 一致）。 */

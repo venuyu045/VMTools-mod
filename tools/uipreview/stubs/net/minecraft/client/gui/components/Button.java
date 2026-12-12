@@ -44,24 +44,35 @@ public class Button implements Renderable, GuiEventListener, NarratableEntry, Al
 
     private final OnPress onPress;
     private Component message;
-    private int x;
-    private int y;
-    private int width;
-    private int height;
+    protected int x;
+    protected int y;
+    protected int width;
+    protected int height;
     /** 是否可用（禁用后变灰且不响应点击）。 */
     public boolean active = true;
     /** 是否可见（不可见时不绘制也不响应）。 */
     public boolean visible = true;
     private boolean focused;
-    private float alpha = 1.0f;
+    protected float alpha = 1.0f;
 
-    private Button(int x, int y, int width, int height, Component message, OnPress onPress) {
+    @FunctionalInterface
+    public interface CreateNarration {
+        net.minecraft.network.chat.MutableComponent createNarrationMessage(java.util.function.Supplier<net.minecraft.network.chat.MutableComponent> defaultNarrationSupplier);
+    }
+
+    protected static final CreateNarration DEFAULT_NARRATION = java.util.function.Supplier::get;
+
+    protected Button(int x, int y, int width, int height, Component message, OnPress onPress, CreateNarration narration) {
         this.x = x;
         this.y = y;
         this.width = width;
         this.height = height;
         this.message = message;
         this.onPress = onPress;
+    }
+
+    private Button(int x, int y, int width, int height, Component message, OnPress onPress) {
+        this(x, y, width, height, message, onPress, DEFAULT_NARRATION);
     }
 
     public static Builder builder(Component message, OnPress onPress) {
@@ -136,6 +147,10 @@ public class Button implements Renderable, GuiEventListener, NarratableEntry, Al
         if (!visible) {
             return;
         }
+        extractContents(context, mouseX, mouseY, delta);
+    }
+
+    protected void extractContents(GuiGraphicsExtractor context, int mouseX, int mouseY, float delta) {
         boolean hovered = active && isMouseOver(mouseX, mouseY);
         Identifier texture = !active ? TEXTURE_DISABLED : (hovered ? TEXTURE_HIGHLIGHTED : TEXTURE);
         nineSlice(context, texture, x, y, width, height);
@@ -145,6 +160,25 @@ public class Button implements Renderable, GuiEventListener, NarratableEntry, Al
         int textX = x + width / 2;
         int textY = y + (height - 8) / 2;
         context.centeredText(font, message, textX, textY, withAlpha(textColor, alpha));
+    }
+
+    public boolean isHovered() {
+        return false;
+    }
+
+    public boolean isHoveredOrFocused() {
+        return focused;
+    }
+
+    public static class Plain extends Button {
+        protected Plain(int x, int y, int width, int height, Component message, OnPress onPress, CreateNarration narration) {
+            super(x, y, width, height, message, onPress, narration);
+        }
+
+        @Override
+        protected void extractContents(GuiGraphicsExtractor context, int mouseX, int mouseY, float delta) {
+            super.extractContents(context, mouseX, mouseY, delta);
+        }
     }
 
     /** 按九宫格把 200×20 的源图铺到 {@code w × h} 的目标矩形上。 */
@@ -186,7 +220,7 @@ public class Button implements Renderable, GuiEventListener, NarratableEntry, Al
                     continue;
                 }
                 context.blit(texture, dx0, dy0, dx1, dy1,
-                        uSeg[col], vSeg[row], uSeg[col + 1], vSeg[row + 1]);
+                        uSeg[col], uSeg[col + 1], vSeg[row], vSeg[row + 1]);
             }
         }
     }

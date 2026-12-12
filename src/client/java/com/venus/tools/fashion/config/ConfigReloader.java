@@ -49,6 +49,14 @@ public final class ConfigReloader {
         PackLoader.LoadResult result = PackLoader.reload();
         LoadoutService.getInstance().invalidate();
         CosmeticAssets.invalidate();
+
+        // 若玩家已在游戏世界/多人服内，立刻恢复网络会话，避免改完配置仍停留在未连接状态
+        net.minecraft.client.Minecraft mc = net.minecraft.client.Minecraft.getInstance();
+        if (mc != null && mc.getConnection() != null) {
+            SyncService.getInstance().onJoin();
+            AssetSyncService.getInstance().onJoin();
+            PingService.getInstance().onJoin();
+        }
         return result.cosmeticCount();
     }
 }

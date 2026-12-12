@@ -322,16 +322,36 @@ public final class PingRelay {
      * @return 本地占位标点（调用方可用于播放音效/动画）；中继不可用<b>且</b>配置关掉了
      *         「降级为本地标点」时返回 {@code null}（这次标点谁都不该看见）
      */
+    /** 兼容旧签名的发送入口（无 {@code targetType}）。 */
     public PingData sendPing(double x, double y, double z, PingKind kind,
                              UUID targetUuid, String targetName) {
+        return sendPing(x, y, z, kind, targetUuid, targetName, "");
+    }
+
+    /**
+     * 发一个标点。
+     *
+     * <p>先本地插入（立即渲染，0 延迟），再异步 POST；POST 成功用服务端返回的真实 id/seq
+     * 替换本地占位；失败则把标点降级为"仅本地"（{@code local=true}）并记录错误 key。
+     *
+     * @return 本地占位标点（调用方可用于播放音效/动画）；中继不可用<b>且</b>配置关掉了
+     *         「降级为本地标点」时返回 {@code null}（这次标点谁都不该看见）
+     */
+    public PingData sendPing(double x, double y, double z, PingKind kind,
+                             UUID targetUuid, String targetName, String targetType) {
         UUID self = ClientContext.selfUuid();
         String selfName = ClientContext.selfName();
         String currentDimension = dimension.isBlank() ? ClientContext.dimensionId() : dimension;
         PingSettings currentSettings = settings;
         long ttl = Math.max(1_000L, currentSettings.getPingTtlSeconds() * 1000L);
 
+        // 若自己之前已经标过同一实体，先替换本地旧标记，避免同一个怪头上叠多个标签
+        if (targetUuid != null) {
+            store.removeByTarget(self, targetUuid);
+        }
+
         PingData localPing = PingData.local(self, selfName, currentDimension, x, y, z, kind,
-                targetUuid, targetName, clock.now(), ttl);
+                targetUuid, targetName, targetType, clock.now(), ttl);
 
         PingApi currentApi = api;
         boolean canSend = state == State.ONLINE && currentApi != null && currentApi.hasToken()
@@ -356,7 +376,7 @@ public final class PingRelay {
         store.put(localPing);
 
         JsonObject body = PingCodec.encodeSend(currentDimension, x, y, z, kind, targetUuid, targetName,
-                System.currentTimeMillis());
+                targetType, System.currentTimeMillis());
         long gen = generation.get();
         currentApi.sendPing(roomId, body).whenComplete((response, throwable) -> {
             if (generation.get() != gen) {
@@ -364,7 +384,8 @@ public final class PingRelay {
             }
             if (throwable != null) {
                 PingApi.ApiException apiError = PingApi.unwrap(throwable);
-                ToolsClient.LOGGER.debug("标点发送失败: {} {}", apiError.code(), apiError.getMessage());
+                ToolsClient.LOGGER.warn("标点发送失败（已保留本地占位）: {} {}",
+                        apiError.code(), apiError.getMessage());
                 store.put(localPing); // 保留本地占位（local=true）
                 if (apiError.needsReauth()) {
                     // token 失效：按冷却策略作废共享会话并重新认证（见 AUTH_RESET_COOLDOWN_MS）
@@ -384,12 +405,18 @@ public final class PingRelay {
             }
             long seq = PingCodec.optLong(response, "seq", localPing.seq());
             long serverTime = PingCodec.optLong(response, "serverTime", localPing.serverTime());
+            if (serverTime > 0L) {
+                store.syncClock(serverTime);
+            }
             long expiresAt = PingCodec.optLong(response, "expiresAt", localPing.expiresAt());
+            if (expiresAt <= serverTime) {
+                expiresAt = localPing.expiresAt();
+            }
             PingData confirmed = new PingData(
                     serverId, seq, localPing.playerUuid(), localPing.playerName(),
                     localPing.dimension(), localPing.x(), localPing.y(), localPing.z(),
                     localPing.kind(), localPing.targetUuid(), localPing.targetName(),
-                    serverTime, expiresAt, false);
+                    localPing.targetType(), serverTime, expiresAt, false);
             store.remove(localPing.id());
             store.put(confirmed);
             lastErrorKey = "";

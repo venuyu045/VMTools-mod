@@ -51,6 +51,99 @@ public final class AnimationTrack {
     }
 
     /**
+     * 计算循环动画在 {@code [0, length]} 结束时相对于第 0 帧的可见脱节幅度（若需闭环）。
+     *
+     * <p>旋转轨道先按 {@code 2π} 取模求最短角差，确保类似 {@code 0 -> 360°/720°} 整圈自转
+     * 不会误判为脱节。若该轨道本来首尾一致或仅有 0/1 个关键帧，返回 {@code 0}。
+     */
+    double loopMismatch(boolean isRotation, double threshold) {
+        if (times.length < 2) {
+            return 0.0;
+        }
+        int last = times.length - 1;
+        double maxDiff = 0.0;
+        for (int axis = 0; axis < 3; axis++) {
+            float v0 = axisValue(0, axis);
+            float v1 = axisValue(last, axis);
+            double diff = isRotation ? Math.abs(wrapRadians(v1 - v0)) : Math.abs(v1 - v0);
+            if (diff > maxDiff) {
+                maxDiff = diff;
+            }
+        }
+        return maxDiff > threshold ? maxDiff : 0.0;
+    }
+
+    /**
+     * 为未闭合的循环轨道在 {@code length} 末尾追加一段 {@code easeInOutSine} 平滑归位过渡，
+     * 返回延展到 {@code length + bridgeDuration} 的新轨道（原轨道不变，若只有 0/1 帧则直接返回自身）。
+     */
+    AnimationTrack appendLoopBridge(double length, double bridgeDuration, boolean isRotation) {
+        if (times.length < 2 || bridgeDuration <= 0.0) {
+            return this;
+        }
+        int count = times.length;
+        double lastTime = times[count - 1];
+        boolean padAtLength = lastTime < length - 1.0e-4;
+        int extra = padAtLength ? 2 : 1;
+
+        double[] newTimes = new double[count + extra];
+        float[] newX = new float[count + extra];
+        float[] newY = new float[count + extra];
+        float[] newZ = new float[count + extra];
+        byte[] newEasings = new byte[count + extra - 1];
+
+        System.arraycopy(times, 0, newTimes, 0, count);
+        System.arraycopy(x, 0, newX, 0, count);
+        System.arraycopy(y, 0, newY, 0, count);
+        System.arraycopy(z, 0, newZ, 0, count);
+        System.arraycopy(easings, 0, newEasings, 0, easings.length);
+
+        float endX = x[count - 1];
+        float endY = y[count - 1];
+        float endZ = z[count - 1];
+        int cursor = count;
+        if (padAtLength) {
+            newTimes[cursor] = length;
+            newX[cursor] = endX;
+            newY[cursor] = endY;
+            newZ[cursor] = endZ;
+            newEasings[cursor - 1] = Easing.LINEAR;
+            cursor++;
+        }
+
+        // 归位目标角：旋转通道取“从末尾姿态出发最短旋转路径即可与起点重合”的等效角，
+        // 防止如 400° 直接倒转回 0° 而是平滑旋转至 360°（与 0° 同朝向）
+        float targetX = isRotation ? endX - (float) wrapRadians(endX - x[0]) : x[0];
+        float targetY = isRotation ? endY - (float) wrapRadians(endY - y[0]) : y[0];
+        float targetZ = isRotation ? endZ - (float) wrapRadians(endZ - z[0]) : z[0];
+
+        newTimes[cursor] = length + bridgeDuration;
+        newX[cursor] = targetX;
+        newY[cursor] = targetY;
+        newZ[cursor] = targetZ;
+        newEasings[cursor - 1] = Easing.EASE_IN_OUT_SINE;
+        return new AnimationTrack(newTimes, newX, newY, newZ, newEasings);
+    }
+
+    private float axisValue(int index, int axis) {
+        return switch (axis) {
+            case 0 -> x[index];
+            case 1 -> y[index];
+            default -> z[index];
+        };
+    }
+
+    /** 将角度差折叠到 (-π, π] 区间，求最短方向角差。 */
+    static double wrapRadians(double delta) {
+        double twoPi = Math.PI * 2.0;
+        double wrapped = ((delta + Math.PI) % twoPi);
+        if (wrapped <= 0.0) {
+            wrapped += twoPi;
+        }
+        return wrapped - Math.PI;
+    }
+
+    /**
      * 在 {@code time} 处采样，结果写进 {@code out[0..2]}。
      *
      * <p>段内先算线性参数 {@code t}，再按该段声明的 {@link Easing} 曲线映射

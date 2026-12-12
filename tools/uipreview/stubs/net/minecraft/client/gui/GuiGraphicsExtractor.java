@@ -152,7 +152,7 @@ public class GuiGraphicsExtractor {
     // ==================== 贴图 ====================
 
     public void blit(Identifier texture, int x0, int y0, int x1, int y1,
-                     float u0, float v0, float u1, float v1) {
+                     float u0, float u1, float v0, float v1) {
         commands.add(new DrawCommand.Blit(texture, x0, y0, x1, y1, u0, v0, u1, v1, currentClip()));
     }
 

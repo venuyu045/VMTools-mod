@@ -4,9 +4,9 @@ import com.venus.tools.common.config.UiStyle;
 import com.venus.tools.ToolsClient;
 import com.venus.tools.fashion.config.ConfigReloader;
 import com.venus.tools.common.config.ToolsConfig;
+import com.venus.tools.common.gui.component.ThemedButton;
 import com.venus.tools.common.gui.component.ValueSlider;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
-import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
@@ -227,26 +227,29 @@ public final class SettingsScreen extends Screen {
         this.sectionPingY = cursorY;
         cursorY += labelHeight;
         if (rowVisible(cursorY, rowHeight)) {
-            Button pingEntry = Button.builder(Component.translatable("vmfashion.gui.settings.ping_entry"),
-                            button -> openPingSettings())
-                    .bounds(left, cursorY, contentWidth, rowHeight)
-                    .build();
-            this.addRenderableWidget(pingEntry);
+            this.addRenderableWidget(ThemedButton.create(
+                    Component.translatable("vmfashion.gui.settings.ping_entry"),
+                    button -> openPingSettings(),
+                    left, cursorY, contentWidth, rowHeight));
         }
         cursorY += rowHeight + SettingsLayout.BOTTOM_GAP;
 
         // ---------- 底部按钮（钉在面板底部，不随滚动；必须最后加，绘制在最上层） ----------
         int buttonGap = 6;
         int buttonWidth = Math.max(20, (contentWidth - buttonGap * 2) / 3);
-        this.addRenderableWidget(Button.builder(Component.translatable("vmfashion.gui.settings.done"),
-                        button -> saveAndClose())
-                .bounds(left, buttonRowY, buttonWidth, rowHeight).build());
-        this.addRenderableWidget(Button.builder(Component.translatable("vmfashion.gui.settings.cancel"),
-                        button -> onClose())
-                .bounds(left + buttonWidth + buttonGap, buttonRowY, buttonWidth, rowHeight).build());
-        this.addRenderableWidget(Button.builder(Component.translatable("vmfashion.gui.settings.defaults"),
-                        button -> resetToDefaults())
-                .bounds(left + (buttonWidth + buttonGap) * 2, buttonRowY, buttonWidth, rowHeight).build());
+        this.addRenderableWidget(ThemedButton.create(
+                        Component.translatable("vmfashion.gui.settings.done"),
+                        button -> saveAndClose(),
+                        left, buttonRowY, buttonWidth, rowHeight)
+                .withAccented(true));
+        this.addRenderableWidget(ThemedButton.create(
+                Component.translatable("vmfashion.gui.settings.cancel"),
+                button -> onClose(),
+                left + buttonWidth + buttonGap, buttonRowY, buttonWidth, rowHeight));
+        this.addRenderableWidget(ThemedButton.create(
+                Component.translatable("vmfashion.gui.settings.defaults"),
+                button -> resetToDefaults(),
+                left + (buttonWidth + buttonGap) * 2, buttonRowY, buttonWidth, rowHeight));
     }
 
     // ==================== 控件工厂 ====================
@@ -279,12 +282,12 @@ public final class SettingsScreen extends Screen {
             return;
         }
         boolean[] state = {initial};
-        Button[] holder = new Button[1];
-        holder[0] = Button.builder(toggleLabel(labelKey, state[0]), button -> {
+        ThemedButton[] holder = new ThemedButton[1];
+        holder[0] = ThemedButton.create(toggleLabel(labelKey, state[0]), button -> {
             state[0] = !state[0];
             setter.accept(state[0]);
             holder[0].setMessage(toggleLabel(labelKey, state[0]));
-        }).bounds(x, y, width, rowHeight).build();
+        }, x, y, width, rowHeight);
         this.addRenderableWidget(holder[0]);
     }
 
@@ -425,14 +428,13 @@ public final class SettingsScreen extends Screen {
     @Override
     public void extractRenderState(GuiGraphicsExtractor context, int mouseX, int mouseY, float partialTick) {
         // 1) 压暗背景（不自己调 extractBackground，避免"blur 两次"崩溃）
-        context.fill(0, 0, this.width, this.height, UiStyle.OVERLAY_COLOR);
-        // 2) 原版容器面板
+        context.fill(0, 0, this.width, this.height, VanillaStyle.overlayColor());
+        // 2) 多主题自适应容器面板 + 渐变标题头带
         VanillaStyle.panel(context, panelX, panelY, panelWidth, panelHeight, 1.0f);
-        // 3) 居中标题 + 分隔线
+        VanillaStyle.headerBanner(context, panelX, panelY, panelWidth, SettingsLayout.TITLE_HEIGHT, 1.0f);
+        // 3) 居中标题
         drawCentered(context, this.title, panelX + panelWidth / 2,
-                panelY + (SettingsLayout.TITLE_HEIGHT - this.font.lineHeight) / 2 + 1, UiStyle.TEXT_COLOR);
-        VanillaStyle.separator(context, panelX + 1, panelX + panelWidth - 1,
-                panelY + SettingsLayout.TITLE_HEIGHT, 1.0f);
+                panelY + (SettingsLayout.TITLE_HEIGHT - this.font.lineHeight) / 2 + 1, VanillaStyle.textColor());
         // 4) 分区小标题（滚出视口就不画）
         int labelX = panelX + SettingsLayout.PADDING;
         drawSectionLabel(context, "vmfashion.gui.settings.section.display", sectionDisplayY, labelX);
@@ -448,27 +450,29 @@ public final class SettingsScreen extends Screen {
         if (!rowVisible(y, labelHeight)) {
             return;
         }
-        context.text(this.font, Component.translatable(key), x, y, UiStyle.ACCENT_COLOR, false);
+        context.text(this.font, Component.translatable(key), x, y, VanillaStyle.accentColor(),
+                VanillaStyle.useTextShadow());
     }
 
-    /** 内容溢出时在视口上下沿画一条极淡的提示线（原版风格：1px 深灰）。 */
+    /** 内容溢出时在视口上下沿画一条极淡的提示线。 */
     private void drawScrollHint(GuiGraphicsExtractor context) {
         if (maxScroll <= 0) {
             return;
         }
         int x0 = panelX + SettingsLayout.PADDING;
         int x1 = panelX + panelWidth - SettingsLayout.PADDING;
+        int hintColor = VanillaStyle.palette().separatorDark();
         if (scroll > 0) {
-            context.fill(x0, viewportTop - 2, x1, viewportTop - 1, 0x40000000);
+            context.fill(x0, viewportTop - 2, x1, viewportTop - 1, hintColor);
         }
         if (scroll < maxScroll) {
-            context.fill(x0, viewportBottom + 1, x1, viewportBottom + 2, 0x40000000);
+            context.fill(x0, viewportBottom + 1, x1, viewportBottom + 2, hintColor);
         }
     }
 
-    /** 浅底上的居中文字（不带阴影 —— 阴影在 #C6C6C6 上会糊成脏边）。 */
+    /** 按当前主题绘制居中文字。 */
     private void drawCentered(GuiGraphicsExtractor context, Component text, int centerX, int y, int color) {
         String plain = text.getString();
-        context.text(this.font, plain, centerX - this.font.width(plain) / 2, y, color, false);
+        context.text(this.font, plain, centerX - this.font.width(plain) / 2, y, color, VanillaStyle.useTextShadow());
     }
 }

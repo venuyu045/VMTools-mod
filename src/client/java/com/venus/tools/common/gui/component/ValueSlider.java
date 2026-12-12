@@ -1,5 +1,10 @@
 package com.venus.tools.common.gui.component;
 
+import com.venus.tools.common.gui.ThemePalette;
+import com.venus.tools.common.gui.VanillaStyle;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.Font;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.AbstractSliderButton;
 import net.minecraft.network.chat.Component;
 
@@ -7,18 +12,14 @@ import java.util.Locale;
 import java.util.function.DoubleConsumer;
 
 /**
- * 通用数值滑条（原版 {@link AbstractSliderButton} 的薄封装）。
- *
- * <p>为什么不用原版 {@code OptionInstance} 那套滑条：它要接 {@code Options} /
- * {@code OptionInstance.CaptionBasedToString}，为设置界面里的十来个数值引入整条配置抽象
- * 不值得，而且无法自然表达"0.05 一档的缩放倍率"这种步进。
+ * 通用数值滑条（支持跟随全局 {@link ThemePalette} 多主题样式自适应绘制）。
  *
  * <p>显示格式统一为「标签：数值 + 单位」（{@code vmfashion.gui.settings.slider}），
  * 例如「界面缩放：1.25×」「渲染距离：64 格」「音量：70%」。
- * 数值在 {@link #currentValue()} 里按 {@code step} 量化并四舍五入到 {@code decimals} 位，
- * 拖动时不会出现 0.30000000000000004 这种脏数字。
  */
 public final class ValueSlider extends AbstractSliderButton {
+
+    private static final int RADIUS = 3;
 
     private final String labelKey;
     private final double min;
@@ -30,16 +31,6 @@ public final class ValueSlider extends AbstractSliderButton {
     /** 数值变化回调（把值同步回界面字段，resize 重建控件时不丢内容）。 */
     private final DoubleConsumer onChange;
 
-    /**
-     * @param labelKey 标签的翻译 key（如 {@code vmfashion.gui.settings.option.ui_scale}）
-     * @param min      最小值
-     * @param max      最大值（必须 &gt; min）
-     * @param initial  初始值（会被夹到 [min, max]）
-     * @param step     步进（&lt;= 0 表示不量化）
-     * @param decimals 显示小数位（0 表示整数）
-     * @param suffix   数值后缀组件，可为 {@code null}
-     * @param onChange 数值变化回调，可为 {@code null}
-     */
     public ValueSlider(int x, int y, int width, int height, String labelKey,
                        double min, double max, double initial, double step, int decimals,
                        Component suffix, DoubleConsumer onChange) {
@@ -51,7 +42,6 @@ public final class ValueSlider extends AbstractSliderButton {
         this.decimals = Math.max(0, decimals);
         this.suffix = suffix;
         this.onChange = onChange;
-        // 父类构造器里会调一次 updateMessage（那时字段还没赋值），这里补一次正确的文案
         updateMessage();
     }
 
@@ -70,8 +60,73 @@ public final class ValueSlider extends AbstractSliderButton {
     }
 
     @Override
+    public void extractWidgetRenderState(GuiGraphicsExtractor context, int mouseX, int mouseY, float delta) {
+        ThemePalette p = VanillaStyle.palette();
+        if (p.vanillaWidgets()) {
+            super.extractWidgetRenderState(context, mouseX, mouseY, delta);
+            return;
+        }
+
+        int bx = getX();
+        int by = getY();
+        int bw = getWidth();
+        int bh = getHeight();
+        boolean hovered = this.active && (this.isHovered() || this.isFocused());
+
+        int bgTop = this.active
+                ? VanillaStyle.withAlpha(p.slotBgTop(), this.alpha)
+                : VanillaStyle.withAlpha(p.btnDisabledBg(), this.alpha);
+        int bgBot = this.active
+                ? VanillaStyle.withAlpha(p.slotBgBottom(), this.alpha)
+                : bgTop;
+        int border = !this.active
+                ? VanillaStyle.withAlpha(p.btnDisabledBorder(), this.alpha)
+                : hovered
+                ? VanillaStyle.withAlpha(p.btnHoverBorder(), this.alpha)
+                : VanillaStyle.withAlpha(p.btnBorder(), this.alpha);
+
+        // 1. 滑轨底座
+        VanillaStyle.roundedGradient(context, bx, by, bw, bh, RADIUS, bgTop, bgBot);
+
+        // 2. 进度填充与滑动指示块
+        int innerW = Math.max(0, bw - 4);
+        int knobW = 6;
+        int travelW = Math.max(0, innerW - knobW);
+        int knobX = bx + 2 + (int) Math.round(travelW * Math.max(0.0d, Math.min(1.0d, this.value)));
+        int fillW = (knobX - bx) + knobW / 2 - 1;
+        if (fillW > 2 && bh > 4 && this.active) {
+            int fillColor = hovered
+                    ? VanillaStyle.withAlpha(p.accent(), this.alpha * 0.34f)
+                    : VanillaStyle.withAlpha(p.accentSoft(), this.alpha * 0.95f);
+            VanillaStyle.roundedFill(context, bx + 1, by + 1, Math.min(bw - 2, fillW), bh - 2, RADIUS - 1, fillColor);
+        }
+        if (bh > 6 && bw > 10) {
+            int knobColor = !this.active
+                    ? VanillaStyle.withAlpha(p.btnDisabledBorder(), this.alpha)
+                    : hovered
+                    ? VanillaStyle.withAlpha(p.accent(), this.alpha)
+                    : VanillaStyle.withAlpha(p.accent(), this.alpha * 0.85f);
+            VanillaStyle.roundedFill(context, knobX, by + 2, knobW, bh - 4, 2, knobColor);
+        }
+
+        // 3. 边框
+        VanillaStyle.roundedOutline(context, bx, by, bw, bh, RADIUS, border, true, true);
+
+        // 4. 居中文字
+        Font font = Minecraft.getInstance().font;
+        String text = trimLabel(font, getMessage().getString(), Math.max(8, bw - 10));
+        int textColor = this.active
+                ? VanillaStyle.withAlpha(p.textPrimary(), this.alpha)
+                : VanillaStyle.withAlpha(p.btnDisabledText(), this.alpha);
+        int tx = bx + (bw - font.width(text)) / 2;
+        int ty = by + (bh - font.lineHeight) / 2;
+        context.text(font, text, tx, ty, textColor, p.textShadow());
+
+        this.handleCursor(context);
+    }
+
+    @Override
     protected void updateMessage() {
-        // 注意：父类构造函数里会调一次 updateMessage，那时子类字段还没赋值
         if (labelKey == null) {
             setMessage(Component.empty());
             return;
@@ -103,5 +158,17 @@ public final class ValueSlider extends AbstractSliderButton {
         }
         double clamped = Math.max(min, Math.min(max, initial));
         return (clamped - min) / (max - min);
+    }
+
+    private static String trimLabel(Font font, String raw, int maxW) {
+        if (raw == null || raw.isEmpty() || font.width(raw) <= maxW) {
+            return raw == null ? "" : raw;
+        }
+        String ell = "...";
+        int ellW = font.width(ell);
+        if (maxW <= ellW) {
+            return font.plainSubstrByWidth(raw, maxW);
+        }
+        return font.plainSubstrByWidth(raw, maxW - ellW) + ell;
     }
 }

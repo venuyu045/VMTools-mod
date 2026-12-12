@@ -66,6 +66,15 @@ public final class PingSettings {
     /** 是否显示屏幕边缘方向箭头。 */
     private boolean showEdgeIndicator = true;
 
+    /** 是否在标中实体时显示实体小图标（掉落物/生物/玩家头像）。 */
+    private boolean showEntityIcons = true;
+
+    /** 是否实时追踪移动中实体的位置。 */
+    private boolean trackEntities = true;
+
+    /** 标点整体缩放比例（60~160%，默认 100）。 */
+    private int markerScalePercent = 100;
+
     /** 是否在 HUD 上显示连接状态（认证失败/降级时给个提示）。 */
     private boolean showStatus = true;
 
@@ -91,6 +100,7 @@ public final class PingSettings {
         maxIconDistance = Math.max(8, Math.min(512, maxIconDistance));
         pingTtlSeconds = Math.max(3, Math.min(20, pingTtlSeconds));
         pollTimeoutSeconds = Math.max(5, Math.min(25, pollTimeoutSeconds));
+        markerScalePercent = Math.max(60, Math.min(160, markerScalePercent));
     }
 
     /**
@@ -250,6 +260,30 @@ public final class PingSettings {
 
     public void setShowEdgeIndicator(boolean showEdgeIndicator) {
         this.showEdgeIndicator = showEdgeIndicator;
+    }
+
+    public boolean isShowEntityIcons() {
+        return showEntityIcons;
+    }
+
+    public void setShowEntityIcons(boolean showEntityIcons) {
+        this.showEntityIcons = showEntityIcons;
+    }
+
+    public boolean isTrackEntities() {
+        return trackEntities;
+    }
+
+    public void setTrackEntities(boolean trackEntities) {
+        this.trackEntities = trackEntities;
+    }
+
+    public int getMarkerScalePercent() {
+        return markerScalePercent;
+    }
+
+    public void setMarkerScalePercent(int markerScalePercent) {
+        this.markerScalePercent = Math.max(60, Math.min(160, markerScalePercent));
     }
 
     public boolean isShowStatus() {

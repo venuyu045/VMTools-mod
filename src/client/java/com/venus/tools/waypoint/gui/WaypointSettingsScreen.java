@@ -1,142 +1,173 @@
 package com.venus.tools.waypoint.gui;
 
 import com.venus.tools.ToolsClient;
-import com.venus.tools.common.gui.VanillaStyle;
 import com.venus.tools.common.config.ToolsConfig;
+import com.venus.tools.common.config.UiTheme;
+import com.venus.tools.common.gui.ThemePalette;
+import com.venus.tools.common.gui.VanillaStyle;
+import com.venus.tools.common.gui.component.ThemedButton;
 import com.venus.tools.common.gui.component.ToastWidget;
-import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
-import net.minecraft.client.gui.screens.Screen;
-import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.EditBox;
+import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 
 /**
- * 设置界面 - 统一管理模组配置（MC 26.2 Mojang mappings）
+ * 路径点设置界面 —— MC 原版容器布局（根据开关动态折叠确认设置区域，避免留白）。
  */
 public class WaypointSettingsScreen extends Screen {
+
+    private static final int PANEL_WIDTH = 296;
+    private static final int HEADER_HEIGHT = 24;
+    private static final int PADDING = 12;
 
     private final Screen parent;
     private final ToolsConfig config;
 
-    private Button autoConfirmToggle;
     private EditBox confirmCommandField;
     private EditBox confirmDelayField;
-    private Button freezeToggle;
+
+    private int panelX;
+    private int panelY;
+    private int panelHeight;
+    private boolean delayInvalid = false;
 
     public WaypointSettingsScreen(Screen parent) {
-        super(Component.literal("VMTools 设置"));
+        super(Component.literal("路径点设置"));
         this.parent = parent;
         this.config = ToolsClient.getInstance().getConfig();
     }
 
     @Override
     protected void init() {
-        int centerX = this.width / 2;
-        int startY = 50;
-        int rowHeight = 30;
+        boolean showConfirmDetails = config.isAutoConfirmTeleport();
+        this.panelHeight = showConfirmDetails ? 230 : 158;
+        this.panelX = Math.max(4, (this.width - PANEL_WIDTH) / 2);
+        this.panelY = Math.max(4, (this.height - panelHeight) / 2);
 
-        // 自动确认传送开关
-        autoConfirmToggle = Button.builder(
-                getToggleText("自动确认传送", config.isAutoConfirmTeleport()),
+        int y = panelY + HEADER_HEIGHT + 10;
+        int controlX = panelX + PADDING + 62;
+        int controlW = PANEL_WIDTH - PADDING * 2 - 62;
+
+        // 1) 自动确认传送开关（开关切换时 rebuildWidgets 以紧凑展开/收起详细输入）
+        this.addRenderableWidget(ThemedButton.create(
+                getToggleText("自动确认", config.isAutoConfirmTeleport()),
                 button -> {
                     config.setAutoConfirmTeleport(!config.isAutoConfirmTeleport());
-                    button.setMessage(getToggleText("自动确认传送", config.isAutoConfirmTeleport()));
-                    confirmCommandField.setVisible(config.isAutoConfirmTeleport());
-                    confirmDelayField.setVisible(config.isAutoConfirmTeleport());
+                    rebuildWidgets();
+                },
+                panelX + PADDING, y, PANEL_WIDTH - PADDING * 2, 20));
+        y += 26;
+
+        if (showConfirmDetails) {
+            // 2) 确认命令
+            String curCmd = confirmCommandField != null ? confirmCommandField.getValue() : config.getConfirmCommand();
+            confirmCommandField = new EditBox(this.font, controlX, y, controlW, 18, Component.literal("确认命令"));
+            confirmCommandField.setHint(Component.literal("例: res tpconfirm").withStyle(s -> s.withColor(VanillaStyle.MUTED_COLOR)));
+            confirmCommandField.setMaxLength(50);
+            confirmCommandField.setValue(curCmd);
+            confirmCommandField.setResponder(config::setConfirmCommand);
+            this.addRenderableWidget(confirmCommandField);
+            y += 24;
+
+            // 3) 确认延迟
+            String curDelay = confirmDelayField != null ? confirmDelayField.getValue() : String.valueOf(config.getConfirmDelay());
+            confirmDelayField = new EditBox(this.font, controlX, y, controlW, 18, Component.literal("延迟(ms)"));
+            confirmDelayField.setHint(Component.literal("100~2000 毫秒").withStyle(s -> s.withColor(VanillaStyle.MUTED_COLOR)));
+            confirmDelayField.setMaxLength(6);
+            confirmDelayField.setValue(curDelay);
+            confirmDelayField.setResponder(text -> {
+                try {
+                    int val = Integer.parseInt(text.trim());
+                    delayInvalid = val < 100 || val > 2000;
+                    config.setConfirmDelay(val);
+                } catch (NumberFormatException e) {
+                    delayInvalid = !text.isBlank();
                 }
-        ).bounds(centerX - 100, startY, 200, 20).build();
-        this.addRenderableWidget(autoConfirmToggle);
+            });
+            this.addRenderableWidget(confirmDelayField);
+            y += 26;
+        } else {
+            confirmCommandField = null;
+            confirmDelayField = null;
+            delayInvalid = false;
+        }
 
-        // 确认命令输入框
-        confirmCommandField = new EditBox(this.font,
-                centerX - 100, startY + rowHeight,
-                200, 20,
-                Component.literal("确认命令"));
-        confirmCommandField.setHint(Component.literal("例: res tpconfirm"));
-        confirmCommandField.setValue(config.getConfirmCommand());
-        confirmCommandField.setResponder(text -> config.setConfirmCommand(text));
-        confirmCommandField.setVisible(config.isAutoConfirmTeleport());
-        this.addRenderableWidget(confirmCommandField);
-
-        // 延迟输入框
-        confirmDelayField = new EditBox(this.font,
-                centerX - 100, startY + rowHeight * 2,
-                200, 20,
-                Component.literal("延迟(ms)"));
-        confirmDelayField.setHint(Component.literal("默认 200ms"));
-        confirmDelayField.setValue(String.valueOf(config.getConfirmDelay()));
-        confirmDelayField.setResponder(text -> {
-            try {
-                config.setConfirmDelay(Integer.parseInt(text));
-            } catch (NumberFormatException ignored) {}
-        });
-        confirmDelayField.setVisible(config.isAutoConfirmTeleport());
-        this.addRenderableWidget(confirmDelayField);
-
-        // 绕过移动检测开关
-        freezeToggle = Button.builder(
-                getToggleText("绕过移动检测", config.isFreezeEnabled()),
+        // 4) 绕过移动检测开关
+        this.addRenderableWidget(ThemedButton.create(
+                getToggleText("绕过传送移动检测（冻结位置）", config.isFreezeEnabled()),
                 button -> {
                     config.setFreezeEnabled(!config.isFreezeEnabled());
-                    button.setMessage(getToggleText("绕过移动检测", config.isFreezeEnabled()));
-                }
-        ).bounds(centerX - 100, startY + rowHeight * 4, 200, 20).build();
-        this.addRenderableWidget(freezeToggle);
+                    button.setMessage(getToggleText("绕过传送移动检测（冻结位置）", config.isFreezeEnabled()));
+                },
+                panelX + PADDING, y, PANEL_WIDTH - PADDING * 2, 20));
+        y += 26;
 
-        // 返回按钮
-        this.addRenderableWidget(Button.builder(
-                Component.literal("返回保存"),
+        // 5) 界面外观风格切换（6 套主题实时预览，左侧带双色预览标）
+        UiTheme currentTheme = config.getUiTheme();
+        ThemePalette currentPalette = ThemePalette.of(currentTheme);
+        this.addRenderableWidget(ThemedButton.create(
+                Component.translatable("vmtools.ui.theme", Component.translatable(currentTheme.translationKey())),
                 button -> {
+                    config.setUiTheme(config.getUiTheme().next());
                     config.save();
-                    this.minecraft.gui.setScreen(parent);
-                }
-        ).bounds(centerX - 50, this.height - 30, 100, 20).build());
+                    rebuildWidgets();
+                },
+                panelX + PADDING, y, PANEL_WIDTH - PADDING * 2, 20)
+                .withSwatch(currentPalette.swatchPrimary(), currentPalette.swatchSecondary()));
+
+        // 底部返回保存按钮
+        int btnW = 100;
+        this.addRenderableWidget(ThemedButton.create(
+                Component.literal("保存并返回"),
+                button -> saveAndClose(),
+                panelX + (PANEL_WIDTH - btnW) / 2, panelY + panelHeight - 28, btnW, 20)
+                .withAccented(true));
     }
 
     @Override
     public void extractRenderState(GuiGraphicsExtractor context, int mouseX, int mouseY, float delta) {
-        // 半透明背景
-        context.fill(0, 0, this.width, this.height, VanillaStyle.OVERLAY_COLOR);
+        context.fill(0, 0, this.width, this.height, VanillaStyle.overlayColor());
+        VanillaStyle.panel(context, panelX, panelY, PANEL_WIDTH, panelHeight);
 
-        int centerX = this.width / 2;
+        VanillaStyle.headerBanner(context, panelX, panelY, PANEL_WIDTH, HEADER_HEIGHT, 1.0f);
+        int centerX = panelX + PANEL_WIDTH / 2;
+        String title = "路径点与传送设置";
+        VanillaStyle.drawCenteredText(context, this.font, title, centerX, panelY + 8, VanillaStyle.textColor());
 
-        // 原版容器面板：设置项都画在面板上，标题在面板内 —— 否则深灰文字直接压在
-        // 半透明黑遮罩上会几乎看不见（旧实现就是这样）
-        int panelWidth = Math.min(320, this.width - 40);
-        int panelX = centerX - panelWidth / 2;
-        int panelY = 20;
-        // 高度留到"返回保存"按钮下面（按钮 y = height-30、高 20），否则按钮会落在面板外
-        int panelHeight = Math.max(120, this.height - 44);
-        VanillaStyle.panel(context, panelX, panelY, panelWidth, panelHeight);
-        VanillaStyle.separator(context, panelX + 1, panelX + panelWidth - 1, panelY + 22);
-
-        // 标题（面板内居中）
-        String title = "VMTools 设置";
-        int titleWidth = this.font.width(title);
-        context.text(this.font, title, centerX - titleWidth / 2, panelY + 7, VanillaStyle.TEXT_COLOR, false);
-
-        // 说明文字
         if (config.isAutoConfirmTeleport()) {
-            int infoY = 140;
-            String line1 = "开启后，点击传送会自动执行确认命令";
-            String line2 = "例：传送后自动执行 /res tpconfirm";
-            String line3 = "命令不需要带 / 前缀";
-            context.text(this.font, line1, centerX - this.font.width(line1) / 2, infoY, VanillaStyle.MUTED_COLOR);
-            context.text(this.font, line2, centerX - this.font.width(line2) / 2, infoY + 14, VanillaStyle.MUTED_COLOR);
-            context.text(this.font, line3, centerX - this.font.width(line3) / 2, infoY + 28, VanillaStyle.MUTED_COLOR);
+            int rowY = panelY + HEADER_HEIGHT + 36;
+            VanillaStyle.drawText(context, this.font, "确认命令：", panelX + PADDING, rowY + 5, VanillaStyle.textColor());
+            VanillaStyle.drawText(context, this.font, "确认延迟：", panelX + PADDING, rowY + 29, VanillaStyle.textColor());
+
+            String note = delayInvalid
+                    ? "延迟范围为 100~2000 毫秒（已自动钳制）"
+                    : "传送后等待对应延迟自动执行确认命令（无需 /）";
+            int noteColor = delayInvalid ? VanillaStyle.dangerColor() : VanillaStyle.mutedTextColor();
+            VanillaStyle.drawCenteredText(context, this.font, note, centerX,
+                    panelY + panelHeight - 48, noteColor);
         }
 
-        super.extractRenderState(context, mouseX, mouseY, delta);
+        VanillaStyle.separator(context, panelX + 6, panelX + PANEL_WIDTH - 6, panelY + panelHeight - 36);
 
-        // 全局 Toast 提示（保存/删除/校验失败的反馈）
+        super.extractRenderState(context, mouseX, mouseY, delta);
         ToastWidget.render(context);
+    }
+
+    private void saveAndClose() {
+        config.save();
+        ToastWidget.showSuccess("路径点设置已保存");
+        if (this.minecraft != null) {
+            this.minecraft.gui.setScreen(parent);
+        }
     }
 
     @Override
     public void onClose() {
         config.save();
-        this.minecraft.gui.setScreen(parent);
+        if (this.minecraft != null) {
+            this.minecraft.gui.setScreen(parent);
+        }
     }
 
     @Override
@@ -144,7 +175,14 @@ public class WaypointSettingsScreen extends Screen {
         return false;
     }
 
+    @Override
+    public boolean isInGameUi() {
+        return this.minecraft != null && this.minecraft.level != null;
+    }
+
     private Component getToggleText(String label, boolean enabled) {
-        return Component.literal(label + ": " + (enabled ? "§a开启" : "§c关闭"));
+        boolean darkBtnBg = VanillaStyle.currentTheme() != UiTheme.IVORY_LIGHT;
+        String color = enabled ? (darkBtnBg ? "§a" : "§2") : (darkBtnBg ? "§c" : "§4");
+        return Component.literal(label + "：" + color + (enabled ? "开启" : "关闭"));
     }
 }

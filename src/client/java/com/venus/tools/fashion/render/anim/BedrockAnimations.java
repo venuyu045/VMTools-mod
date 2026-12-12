@@ -102,7 +102,65 @@ public final class BedrockAnimations {
             // 没有时长 = 没有可播放的内容（常量姿态由 base rotation 表达，不需要动画）
             return null;
         }
-        return new BedrockAnimation(name, loop, length, Map.copyOf(bones));
+        if (loop) {
+            return closeOpenLoopIfNeeded(name, length, bones);
+        }
+        return new BedrockAnimation(name, false, length, Map.copyOf(bones));
+    }
+
+    private static final double ROTATION_MISMATCH_THRESHOLD_RAD = Math.toRadians(1.25);
+    private static final double POSITION_MISMATCH_THRESHOLD = 0.04;
+    private static final double SCALE_MISMATCH_THRESHOLD = 0.02;
+
+    /**
+     * 针对大量由固定时长截断烘焙导致的“loop 首尾不闭合”动画，自动在末尾追加自适应时长的
+     * {@code easeInOutSine} 平滑归位桥接段，消除循环切换瞬间的抽搐/瞬移现象；
+     * 若所有骨骼本来就首尾闭合（含 360° 整数倍连续自转），则保持原样零改动。
+     */
+    private static BedrockAnimation closeOpenLoopIfNeeded(String name, double length,
+                                                            Map<String, BedrockAnimation.BoneTracks> bones) {
+        double maxRotMismatch = 0.0;
+        double maxPosMismatch = 0.0;
+        double maxScaleMismatch = 0.0;
+
+        for (BedrockAnimation.BoneTracks bt : bones.values()) {
+            if (bt.rotation() != null) {
+                maxRotMismatch = Math.max(maxRotMismatch,
+                        bt.rotation().loopMismatch(true, ROTATION_MISMATCH_THRESHOLD_RAD));
+            }
+            if (bt.position() != null) {
+                maxPosMismatch = Math.max(maxPosMismatch,
+                        bt.position().loopMismatch(false, POSITION_MISMATCH_THRESHOLD));
+            }
+            if (bt.scale() != null) {
+                maxScaleMismatch = Math.max(maxScaleMismatch,
+                        bt.scale().loopMismatch(false, SCALE_MISMATCH_THRESHOLD));
+            }
+        }
+
+        if (maxRotMismatch <= 0.0 && maxPosMismatch <= 0.0 && maxScaleMismatch <= 0.0) {
+            return new BedrockAnimation(name, true, length, Map.copyOf(bones));
+        }
+
+        // 按脱节幅度计算最自然的过渡时长：小振幅约 0.25~0.35s，大振幅最多 0.65s
+        double rotFactor = maxRotMismatch / Math.toRadians(55.0);
+        double posFactor = maxPosMismatch / 1.5;
+        double scaleFactor = maxScaleMismatch / 0.5;
+        double ratio = Math.max(rotFactor, Math.max(posFactor, scaleFactor));
+        double bridgeDuration = Math.max(0.24, Math.min(0.65, 0.22 + ratio * 0.24));
+
+        Map<String, BedrockAnimation.BoneTracks> bridged = new LinkedHashMap<>(bones.size());
+        for (Map.Entry<String, BedrockAnimation.BoneTracks> entry : bones.entrySet()) {
+            BedrockAnimation.BoneTracks bt = entry.getValue();
+            AnimationTrack rot = bt.rotation() == null ? null
+                    : bt.rotation().appendLoopBridge(length, bridgeDuration, true);
+            AnimationTrack pos = bt.position() == null ? null
+                    : bt.position().appendLoopBridge(length, bridgeDuration, false);
+            AnimationTrack scl = bt.scale() == null ? null
+                    : bt.scale().appendLoopBridge(length, bridgeDuration, false);
+            bridged.put(entry.getKey(), new BedrockAnimation.BoneTracks(rot, pos, scl));
+        }
+        return new BedrockAnimation(name, true, length + bridgeDuration, Map.copyOf(bridged));
     }
 
     private static double maxOf(AnimationTrack... tracks) {

@@ -78,6 +78,13 @@ public final class GeoModelRenderer {
     private GeoModelRenderer() {
     }
 
+    /** 清空损坏模型拉黑记录（/vmfashion reload 或 F3+T 资源重载后允许重试）。 */
+    public static void invalidate() {
+        BROKEN.clear();
+        brokenLogs = 0;
+        brokenOverflowLogged = false;
+    }
+
     /**
      * 在给定矩阵下渲染整个模型。
      *

@@ -1,5 +1,6 @@
 package com.venus.tools.fashion.mixin.ping;
 
+import com.venus.tools.ToolsClient;
 import com.venus.tools.fashion.ping.render.CameraCapture;
 import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.Minecraft;
@@ -74,6 +75,12 @@ public abstract class GameRendererMixin {
     /** 复用的 PoseStack（渲染线程独占）。 */
     @Unique
     private static final PoseStack PING$BOB_STACK = new PoseStack();
+    /** 反胃/传送门扭曲轴向量（复用，零分配）。 */
+    @Unique
+    private static final Vector3f PING$SPIN_AXIS = new Vector3f(0.0F, Mth.SQRT_OF_TWO / 2.0F, Mth.SQRT_OF_TWO / 2.0F);
+    /** 限流标记：避免相机提取连续报错刷屏。 */
+    @Unique
+    private static long PING$LAST_CAPTURE_ERR_MS;
 
     /**
      * 在 {@code Gui#extractRenderState} 之前抓一帧相机快照。
@@ -89,8 +96,12 @@ public abstract class GameRendererMixin {
     )
     private void vmfashion$captureCamera(DeltaTracker deltaTracker, boolean advanceGameTime, CallbackInfo ci) {
         try {
+            if (!this.gameRenderState.shouldRenderLevel) {
+                CameraCapture.invalidate();
+                return;
+            }
             CameraRenderState cameraState = this.gameRenderState.levelRenderState.cameraRenderState;
-            if (cameraState == null || cameraState.pos == null
+            if (cameraState == null || !cameraState.initialized || cameraState.pos == null
                     || cameraState.viewRotationMatrix == null || cameraState.projectionMatrix == null) {
                 // 还没进世界 / 相机没初始化：清掉上一局的快照，免得画出幽灵标记
                 CameraCapture.invalidate();
@@ -107,8 +118,13 @@ public abstract class GameRendererMixin {
                     this.minecraft.getWindow().getGuiScaledHeight()
             );
         } catch (Throwable t) {
-            // 渲染路径里任何异常都不能把游戏搞崩：这一帧不画标点就是了
+            // 渲染路径里任何异常都不能把游戏搞崩，但必须在日志里留痕以便排查
             CameraCapture.invalidate();
+            long now = System.currentTimeMillis();
+            if (now - PING$LAST_CAPTURE_ERR_MS >= 10_000L) {
+                PING$LAST_CAPTURE_ERR_MS = now;
+                ToolsClient.LOGGER.warn("标点相机矩阵捕获失败: {}", t.toString(), t);
+            }
         }
     }
 
@@ -144,11 +160,10 @@ public abstract class GameRendererMixin {
             float skew = 5.0F / (spinningEffectIntensity * spinningEffectIntensity + 5.0F)
                     - spinningEffectIntensity * 0.04F;
             skew *= skew;
-            Vector3f axis = new Vector3f(0.0F, Mth.SQRT_OF_TWO / 2.0F, Mth.SQRT_OF_TWO / 2.0F);
             float angle = playerState.spinningEffectAngle * ((float) Math.PI / 180F);
-            projection.rotate(angle, axis);
+            projection.rotate(angle, PING$SPIN_AXIS);
             projection.scale(1.0F / skew, 1.0F, 1.0F);
-            projection.rotate(-angle, axis);
+            projection.rotate(-angle, PING$SPIN_AXIS);
         }
         return projection;
     }
