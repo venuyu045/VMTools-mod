@@ -202,7 +202,19 @@ public final class VanillaStyle {
         roundedGradient(context, x, y, w, h, radius, colorTop, colorBottom, true, true);
     }
 
-    /** 可分别控制顶部/底部圆角的垂直渐变矩形（供连体浮窗头+体共用）。 */
+    /** 圆角渐变填充 + 圆角描边组合面板。 */
+    public static void roundedPanel(GuiGraphicsExtractor context, int x, int y, int w, int h, int radius,
+                                    int colorTop, int colorBottom, int borderColor) {
+        if (w <= 0 || h <= 0) {
+            return;
+        }
+        roundedGradient(context, x, y, w, h, radius, colorTop, colorBottom, true, true);
+        if ((borderColor >>> 24) != 0) {
+            roundedOutline(context, x, y, w, h, radius, borderColor, true, true);
+        }
+    }
+
+    /** 可分别控制顶部/底部圆角的垂直渐变矩形（供连体浮窗头+体共用；连续同缩进条带合批以减少提交次数）。 */
     public static void roundedGradient(GuiGraphicsExtractor context, int x, int y, int w, int h, int radius,
                                        int colorTop, int colorBottom, boolean roundTop, boolean roundBottom) {
         if (w <= 0 || h <= 0) {
@@ -218,41 +230,75 @@ public final class VanillaStyle {
             return;
         }
 
-        int topCap = roundTop ? r : 0;
-        int botCap = roundBottom ? r : 0;
-        if (topCap + botCap >= h) {
-            topCap = roundTop ? Math.min(topCap, h / 2) : 0;
-            botCap = roundBottom ? Math.min(botCap, h - topCap) : 0;
-        }
+        // 最后一行圆角 (dy = r - 1) 缩进恒为 0，直接并入中间主矩形，减少零碎 fill 提交
+        int topCap = roundTop ? Math.min(r - 1, h / 2) : 0;
+        int botCap = roundBottom ? Math.min(r - 1, h - topCap) : 0;
+        boolean solid = colorTop == colorBottom;
+        float denom = Math.max(1, h - 1);
 
-        for (int row = 0; row < topCap; row++) {
+        // 顶部圆角条带（按相同缩进合批）
+        int row = 0;
+        while (row < topCap) {
             int inset = cornerInset(row, r);
-            int c = lerpColor(colorTop, colorBottom, (float) row / Math.max(1, h - 1));
-            context.fill(x + inset, y + row, x + w - inset, y + row + 1, c);
+            int runEnd = row + 1;
+            while (runEnd < topCap && cornerInset(runEnd, r) == inset) {
+                runEnd++;
+            }
+            if (solid) {
+                context.fill(x + inset, y + row, x + w - inset, y + runEnd, colorTop);
+            } else if (runEnd - row == 1) {
+                int c = lerpColor(colorTop, colorBottom, row / denom);
+                context.fill(x + inset, y + row, x + w - inset, y + runEnd, c);
+            } else {
+                int c0 = lerpColor(colorTop, colorBottom, row / denom);
+                int c1 = lerpColor(colorTop, colorBottom, (runEnd - 1) / denom);
+                context.fillGradient(x + inset, y + row, x + w - inset, y + runEnd, c0, c1);
+            }
+            row = runEnd;
         }
 
         int midStart = y + topCap;
         int midEnd = y + h - botCap;
         if (midEnd > midStart) {
-            int midC0 = lerpColor(colorTop, colorBottom, (float) topCap / Math.max(1, h - 1));
-            int midC1 = lerpColor(colorTop, colorBottom, (float) (h - botCap) / Math.max(1, h - 1));
-            if (midC0 == midC1) {
-                context.fill(x, midStart, x + w, midEnd, midC0);
+            if (solid) {
+                context.fill(x, midStart, x + w, midEnd, colorTop);
             } else {
-                context.fillGradient(x, midStart, x + w, midEnd, midC0, midC1);
+                int midC0 = lerpColor(colorTop, colorBottom, topCap / denom);
+                int midC1 = lerpColor(colorTop, colorBottom, (h - botCap) / denom);
+                if (midC0 == midC1) {
+                    context.fill(x, midStart, x + w, midEnd, midC0);
+                } else {
+                    context.fillGradient(x, midStart, x + w, midEnd, midC0, midC1);
+                }
             }
         }
 
-        for (int row = 0; row < botCap; row++) {
-            int dyFromBottom = botCap - 1 - row;
+        // 底部圆角条带（按相同缩进合批）
+        int botRow = 0;
+        while (botRow < botCap) {
+            int dyFromBottom = botCap - 1 - botRow;
             int inset = cornerInset(dyFromBottom, r);
-            int py = y + h - botCap + row;
-            int c = lerpColor(colorTop, colorBottom, (float) (h - botCap + row) / Math.max(1, h - 1));
-            context.fill(x + inset, py, x + w - inset, py + 1, c);
+            int runEnd = botRow + 1;
+            while (runEnd < botCap && cornerInset(botCap - 1 - runEnd, r) == inset) {
+                runEnd++;
+            }
+            int py0 = y + h - botCap + botRow;
+            int py1 = y + h - botCap + runEnd;
+            if (solid) {
+                context.fill(x + inset, py0, x + w - inset, py1, colorTop);
+            } else if (runEnd - botRow == 1) {
+                int c = lerpColor(colorTop, colorBottom, (h - botCap + botRow) / denom);
+                context.fill(x + inset, py0, x + w - inset, py1, c);
+            } else {
+                int c0 = lerpColor(colorTop, colorBottom, (h - botCap + botRow) / denom);
+                int c1 = lerpColor(colorTop, colorBottom, (h - botCap + runEnd - 1) / denom);
+                context.fillGradient(x + inset, py0, x + w - inset, py1, c0, c1);
+            }
+            botRow = runEnd;
         }
     }
 
-    /** 细微平滑圆角描边（支持上下独立控制圆角）。 */
+    /** 细微平滑圆角描边（支持上下独立控制圆角；合并外侧垂直线段减少绘制提交）。 */
     public static void roundedOutline(GuiGraphicsExtractor context, int x, int y, int w, int h,
                                       int radius, int color, boolean roundTop, boolean roundBottom) {
         if (w <= 2 || h <= 2 || (color >>> 24) == 0) {
@@ -263,8 +309,9 @@ public final class VanillaStyle {
             context.outline(x, y, w, h, color);
             return;
         }
-        int topCap = roundTop ? r : 0;
-        int botCap = roundBottom ? r : 0;
+        // dy = r - 1 的角点缩进为 0，直接归入左右竖边一起画，省去 4 次小矩形提交
+        int topCap = roundTop ? r - 1 : 0;
+        int botCap = roundBottom ? r - 1 : 0;
 
         // 顶底横边
         int topInset = roundTop ? cornerInset(0, r) : 0;

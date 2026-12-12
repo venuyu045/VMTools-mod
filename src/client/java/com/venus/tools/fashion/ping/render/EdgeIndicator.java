@@ -117,8 +117,8 @@ public final class EdgeIndicator {
 
         if (distance != null && !distance.isEmpty()) {
             int textWidth = font.width(distance);
-            float drawX = snapToPhysicalPixel(infoX - textWidth * 0.5f);
-            float drawY = snapToPhysicalPixel(infoY + (hasIcon ? 4f : -font.lineHeight * 0.5f));
+            float drawX = infoX - textWidth * 0.5f;
+            float drawY = infoY + (hasIcon ? 4f : -font.lineHeight * 0.5f);
             var pose = graphics.pose();
             pose.pushMatrix();
             try {
@@ -136,10 +136,6 @@ public final class EdgeIndicator {
             return (min + max) * 0.5f;
         }
         return Math.max(min, Math.min(max, value));
-    }
-
-    private static float snapToPhysicalPixel(float value) {
-        return Math.round(value * currentGuiScale) / (float) currentGuiScale;
     }
 
     /** 使用平滑纹理绘制旋转后的导航箭头。 */

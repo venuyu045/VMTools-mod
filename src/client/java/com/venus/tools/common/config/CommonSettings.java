@@ -22,8 +22,38 @@ public final class CommonSettings {
     /** 是否显示 Toast 通知。 */
     private boolean toastEnabled = true;
 
-    /** 界面外观主题（{@code mc_vanilla} / {@code dark_green}）。 */
+    /** 界面外观主题（{@code mc_vanilla} / {@code dark_green} 等）。 */
     private String uiTheme = UiTheme.MC_VANILLA.id();
+
+    /** 是否启用 9-Slice 自定义皮肤贴图（Phase 4 换装预留；贴图不存在时自动回退矢量绘制）。 */
+    private boolean customSkinEnabled = true;
+
+    /** 是否启用 VMTools 增强 Tab 列表。 */
+    private boolean enhancedTabEnabled = true;
+
+    /** 增强 Tab 列表是否将真实玩家与 Bot 分组显示。 */
+    private boolean tabGroupBots = true;
+
+    /** 增强 Tab 列表是否显示在线/挂机/Bot 状态徽标。 */
+    private boolean tabShowAfkStatus = true;
+
+    /** 增强 Tab 列表服务器/组织前缀展示方案（右键详情显示全部 / 悬停显示服务器与组织）。 */
+    private String tabPrefixMode = TabPrefixMode.RIGHT_CLICK_DETAIL.id();
+
+    /** 玩家 Bot/挂机状态后端轮询间隔（秒，5~60）。 */
+    private int tabPresencePollSeconds = 10;
+
+    /** 是否启用表情托盘与头顶表情展示。 */
+    private boolean emotesEnabled = true;
+
+    /** 表情头顶展示时长（毫秒，1500~8000）。 */
+    private int emoteDurationMs = 3500;
+
+    /** 头顶表情最远可见距离（格，8~128）。 */
+    private int emoteMaxDistance = 48;
+
+    /** 表情径向轮盘半径（像素，52~110）。 */
+    private int emoteWheelRadius = 72;
 
     /** 把越界值拉回合法区间。 */
     void sanitize() {
@@ -34,6 +64,11 @@ public final class CommonSettings {
         }
         animationDuration = Math.max(0, Math.min(1000, animationDuration));
         uiTheme = UiTheme.byId(uiTheme).id();
+        tabPrefixMode = TabPrefixMode.byId(tabPrefixMode).id();
+        tabPresencePollSeconds = Math.max(5, Math.min(60, tabPresencePollSeconds));
+        emoteDurationMs = Math.max(1500, Math.min(8000, emoteDurationMs));
+        emoteMaxDistance = Math.max(8, Math.min(128, emoteMaxDistance));
+        emoteWheelRadius = Math.max(52, Math.min(110, emoteWheelRadius));
     }
 
     public float getUiScale() {
@@ -66,5 +101,85 @@ public final class CommonSettings {
 
     public void setUiTheme(UiTheme theme) {
         this.uiTheme = (theme == null ? UiTheme.MC_VANILLA : theme).id();
+    }
+
+    public boolean isCustomSkinEnabled() {
+        return customSkinEnabled;
+    }
+
+    public void setCustomSkinEnabled(boolean customSkinEnabled) {
+        this.customSkinEnabled = customSkinEnabled;
+    }
+
+    public boolean isEnhancedTabEnabled() {
+        return enhancedTabEnabled;
+    }
+
+    public void setEnhancedTabEnabled(boolean enhancedTabEnabled) {
+        this.enhancedTabEnabled = enhancedTabEnabled;
+    }
+
+    public boolean isEmotesEnabled() {
+        return emotesEnabled;
+    }
+
+    public void setEmotesEnabled(boolean emotesEnabled) {
+        this.emotesEnabled = emotesEnabled;
+    }
+
+    public boolean isTabGroupBots() {
+        return tabGroupBots;
+    }
+
+    public void setTabGroupBots(boolean tabGroupBots) {
+        this.tabGroupBots = tabGroupBots;
+    }
+
+    public boolean isTabShowAfkStatus() {
+        return tabShowAfkStatus;
+    }
+
+    public void setTabShowAfkStatus(boolean tabShowAfkStatus) {
+        this.tabShowAfkStatus = tabShowAfkStatus;
+    }
+
+    public TabPrefixMode getTabPrefixMode() {
+        return TabPrefixMode.byId(tabPrefixMode);
+    }
+
+    public void setTabPrefixMode(TabPrefixMode mode) {
+        this.tabPrefixMode = (mode == null ? TabPrefixMode.RIGHT_CLICK_DETAIL : mode).id();
+    }
+
+    public int getTabPresencePollSeconds() {
+        return tabPresencePollSeconds;
+    }
+
+    public void setTabPresencePollSeconds(int tabPresencePollSeconds) {
+        this.tabPresencePollSeconds = Math.max(5, Math.min(60, tabPresencePollSeconds));
+    }
+
+    public int getEmoteDurationMs() {
+        return emoteDurationMs;
+    }
+
+    public void setEmoteDurationMs(int emoteDurationMs) {
+        this.emoteDurationMs = Math.max(1500, Math.min(8000, emoteDurationMs));
+    }
+
+    public int getEmoteMaxDistance() {
+        return emoteMaxDistance;
+    }
+
+    public void setEmoteMaxDistance(int emoteMaxDistance) {
+        this.emoteMaxDistance = Math.max(8, Math.min(128, emoteMaxDistance));
+    }
+
+    public int getEmoteWheelRadius() {
+        return emoteWheelRadius;
+    }
+
+    public void setEmoteWheelRadius(int emoteWheelRadius) {
+        this.emoteWheelRadius = Math.max(52, Math.min(110, emoteWheelRadius));
     }
 }

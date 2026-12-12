@@ -65,14 +65,34 @@ public final class PingAction {
             return false;
         }
         lastTriggerAtMs = now;
+        return sendResolvedTarget(target, overrideKind);
+    }
+
+    /** 长按预览松手确认发送标点（不消耗短按防抖判定，直接复用已选中的目标）。 */
+    public static boolean confirmTarget(PingRaycast.Target target, PingKind overrideKind) {
+        triggerCount++;
+        Minecraft minecraft = Minecraft.getInstance();
+        if (minecraft == null || minecraft.level == null || minecraft.player == null) {
+            lastStatus = "NO_WORLD";
+            return false;
+        }
+        PingSettings settings = PingService.getInstance().settings();
+        if (settings == null || !settings.isEnabled()) {
+            lastStatus = "DISABLED";
+            return false;
+        }
+        if (target == null) {
+            lastStatus = "MISS_AIR";
+            return false;
+        }
+        lastTriggerAtMs = System.currentTimeMillis();
+        return sendResolvedTarget(target, overrideKind);
+    }
+
+    private static boolean sendResolvedTarget(PingRaycast.Target target, PingKind overrideKind) {
         PingKind kind = overrideKind != null ? overrideKind : target.kind();
         PingRelay relay = PingService.getInstance().relay();
-        PingData ping = relay.sendPing(
-                target.x(), target.y(), target.z(),
-                kind,
-                target.entityUuid(),
-                target.entityName(),
-                target.entityTypeId());
+        PingData ping = relay.sendPing(target, kind);
         if (ping != null) {
             lastStatus = "OK(" + kind.id()
                     + (target.entityUuid() != null ? ",entity=" + target.entityName() : ",block")

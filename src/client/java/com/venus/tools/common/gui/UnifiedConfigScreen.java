@@ -1,0 +1,652 @@
+package com.venus.tools.common.gui;
+
+import com.venus.tools.ToolsClient;
+import com.venus.tools.common.config.ConfigEntry;
+import com.venus.tools.common.config.ConfigSession;
+import com.venus.tools.common.config.ToolsConfig;
+import com.venus.tools.common.config.ToolsConfigModel;
+import com.venus.tools.common.config.UiTheme;
+import com.venus.tools.common.gui.component.SearchField;
+import com.venus.tools.common.gui.component.ThemedButton;
+import com.venus.tools.common.gui.component.ToastWidget;
+import com.venus.tools.common.gui.component.ValueSlider;
+import com.venus.tools.escape.AutoEscapeConfig;
+import com.venus.tools.escape.AutoEscapeManager;
+import com.venus.tools.escape.HealthMonitorConfig;
+import com.venus.tools.escape.HealthMonitorManager;
+import com.venus.tools.escape.gui.AutoEscapeScreen;
+import com.venus.tools.fashion.config.ConfigReloader;
+import com.venus.tools.fashion.gui.WardrobeScreen;
+import com.venus.tools.waypoint.gui.WaypointScreen;
+import net.minecraft.ChatFormatting;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.components.EditBox;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.input.KeyEvent;
+import net.minecraft.network.chat.Component;
+
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * 仿 malilib {@code GuiConfigsBase} 风格的统一设置界面（#1）。
+ *
+ * <p>整合原分散在 4 个界面与 3 份配置文件中的全部设置项：
+ * <ul>
+ *   <li>顶部 6 个分类标签页：通用与外观 / 路径点与传送 / 标点与高亮 / 时装与同步 / 自动逃逸 / Tab 与表情；</li>
+ *   <li>工具栏：实时搜索（非空时跨全标签页匹配）、仅显示已修改、全部恢复默认、快捷功能页跳转；</li>
+ *   <li>核心双栏可滚动列表：{@code [配置名（悬浮详细 Tooltip）] | [统一控件] | [Reset 按钮]}；</li>
+ *   <li>底部操作栏：保存并生效（落盘 + {@link ConfigReloader#reload()}）与取消返回。</li>
+ * </ul>
+ */
+public final class UnifiedConfigScreen extends Screen {
+
+    private static final int PAD = 10;
+    private static final int HEADER_H = 26;
+    private static final int TAB_H = 20;
+    private static final int TOOLBAR_H = 20;
+    private static final int FOOTER_H = 30;
+    private static final int ROW_H = 22;
+    private static final int ROW_GAP = 4;
+    private static final int ROW_STEP = ROW_H + ROW_GAP;
+    private static final int SCROLL_BAR_W = 5;
+
+    private final Screen parent;
+    private final ToolsConfig toolsConfig;
+    private final AutoEscapeConfig escapeConfig;
+    private final HealthMonitorConfig healthConfig;
+    private final ConfigSession session;
+
+    private ConfigEntry.TabCategory activeTab = null;
+    private String searchQuery = "";
+    private boolean onlyModified = false;
+    private int scroll = 0;
+
+    private SearchField searchField;
+    private boolean restoreSearchFocus = false;
+
+    // 面板及子区域几何坐标
+    private int panelX;
+    private int panelY;
+    private int panelW;
+    private int panelH;
+    private int tabRowY;
+    private int tabRowCount = 1;
+    private int toolbarY;
+    private int listX;
+    private int listY;
+    private int listW;
+    private int listH;
+    private int labelColW;
+    private int controlColX;
+    private int controlColW;
+    private int resetColX;
+    private int resetColW = 42;
+
+    /** 当前筛选后的可见条目快照与各行顶部 Y（每帧绘制和 Tooltip 复用）。 */
+    private List<ConfigEntry<?>> filteredEntries = List.of();
+    private final Map<String, ThemedButton> rowResetButtons = new LinkedHashMap<>();
+
+    public UnifiedConfigScreen(Screen parent) {
+        this(parent, null);
+    }
+
+    public UnifiedConfigScreen(Screen parent, ConfigEntry.TabCategory initialTab) {
+        super(Component.literal("VMTools 全部设置"));
+        this.parent = parent;
+        this.activeTab = initialTab;
+        this.toolsConfig = ToolsClient.getInstance() != null
+                ? ToolsClient.getInstance().getConfig()
+                : new ToolsConfig();
+        this.escapeConfig = AutoEscapeManager.getInstance().getConfig();
+        this.healthConfig = HealthMonitorManager.getInstance().getConfig();
+
+        List<ConfigEntry<?>> entries = ToolsConfigModel.buildEntries(
+                this.toolsConfig,
+                this.escapeConfig,
+                this.healthConfig,
+                new ToolsConfigModel.NavigationActions() {
+                    @Override
+                    public void openKeymapMemory() {
+                        openSubScreen(new KeymapMemoryScreen(UnifiedConfigScreen.this));
+                    }
+
+                    @Override
+                    public void openWaypoints() {
+                        openSubScreen(new WaypointScreen());
+                    }
+
+                    @Override
+                    public void openWardrobe() {
+                        openSubScreen(WardrobeScreen.createScreen(UnifiedConfigScreen.this));
+                    }
+
+                    @Override
+                    public void openEscapeLogs() {
+                        openSubScreen(new AutoEscapeScreen(UnifiedConfigScreen.this));
+                    }
+                }
+        );
+        this.session = new ConfigSession(entries);
+    }
+
+    public static Screen createScreen(Screen parent) {
+        return new UnifiedConfigScreen(parent);
+    }
+
+    @Override
+    protected void init() {
+        boolean wasSearchFocused = restoreSearchFocus
+                || (searchField != null && searchField.getWidget().isFocused());
+        restoreSearchFocus = false;
+
+        this.clearWidgets();
+        this.rowResetButtons.clear();
+
+        this.panelW = Math.min(640, Math.max(280, this.width - 16));
+        this.panelH = Math.min(400, Math.max(200, this.height - 16));
+        this.panelX = Math.max(4, (this.width - panelW) / 2);
+        this.panelY = Math.max(4, (this.height - panelH) / 2);
+
+        // 1) 顶部快捷功能入口按钮（路径点 / 时装衣柜 / 键位记忆本）
+        int headerBtnY = panelY + 4;
+        int quickGap = 4;
+        int keymapBtnW = 66;
+        int wardrobeBtnW = 54;
+        int waypointBtnW = 48;
+        int rightEdge = panelX + panelW - PAD;
+        if (panelW >= 350) {
+            this.addRenderableWidget(ThemedButton.create(Component.literal("键位记忆本"),
+                    b -> openSubScreen(new KeymapMemoryScreen(this)),
+                    rightEdge - keymapBtnW, headerBtnY, keymapBtnW, 18));
+            rightEdge -= keymapBtnW + quickGap;
+
+            this.addRenderableWidget(ThemedButton.create(Component.literal("衣柜"),
+                    b -> openSubScreen(WardrobeScreen.createScreen(this)),
+                    rightEdge - wardrobeBtnW, headerBtnY, wardrobeBtnW, 18));
+            rightEdge -= wardrobeBtnW + quickGap;
+
+            this.addRenderableWidget(ThemedButton.create(Component.literal("路径点"),
+                    b -> openSubScreen(new WaypointScreen()),
+                    rightEdge - waypointBtnW, headerBtnY, waypointBtnW, 18));
+        }
+
+        // 2) 横向标签页栏（首项为「全部」，其余为各功能单独分类；宽屏单行 7 个，窄屏自动折成 2 行 4 列）
+        this.tabRowY = panelY + HEADER_H + 5;
+        ConfigEntry.TabCategory[] cats = ConfigEntry.TabCategory.values();
+        int totalTabs = cats.length + 1;
+        int innerW = panelW - PAD * 2;
+        boolean twoRows = innerW < 490;
+        this.tabRowCount = twoRows ? 2 : 1;
+        int cols = twoRows ? 4 : totalTabs;
+        int tabGap = 4;
+        int tabW = Math.max(40, (innerW - tabGap * (cols - 1)) / cols);
+        for (int i = 0; i < totalTabs; i++) {
+            ConfigEntry.TabCategory tab = (i == 0) ? null : cats[i - 1];
+            String title = (tab == null) ? "全部" : tab.defaultTitle();
+            int row = twoRows ? (i / 4) : 0;
+            int col = twoRows ? (i % 4) : i;
+            int tx = panelX + PAD + col * (tabW + tabGap);
+            int ty = tabRowY + row * (TAB_H + 3);
+            boolean selected = tab == activeTab && searchQuery.isBlank();
+            ThemedButton tabBtn = ThemedButton.create(
+                    Component.literal(title),
+                    b -> {
+                        this.activeTab = tab;
+                        this.searchQuery = "";
+                        if (this.searchField != null) {
+                            this.searchField.clear();
+                        }
+                        this.scroll = 0;
+                        rebuildWidgets();
+                    },
+                    tx, ty, tabW, TAB_H).withAccented(selected);
+            this.addRenderableWidget(tabBtn);
+        }
+
+        // 3) 搜索与过滤工具栏
+        this.toolbarY = tabRowY + tabRowCount * TAB_H + (tabRowCount > 1 ? 7 : 5);
+        int resetAllW = 78;
+        int onlyModW = 86;
+        int searchW = Math.max(80, innerW - resetAllW - onlyModW - 8);
+
+        this.searchField = new SearchField(this.font, panelX + PAD, toolbarY, searchW, TOOLBAR_H);
+        this.searchField.getWidget().setHint(Component.literal("搜索设置项 / 说明...")
+                .withStyle(s -> s.withColor(VanillaStyle.MUTED_COLOR)));
+        this.searchField.getWidget().setValue(searchQuery);
+        this.searchField.setOnSearchChanged(query -> {
+            this.searchQuery = query == null ? "" : query;
+            this.scroll = 0;
+            this.restoreSearchFocus = true;
+            rebuildWidgets();
+        });
+        this.addRenderableWidget(this.searchField.getWidget());
+
+        int onlyModX = panelX + PAD + searchW + 4;
+        ThemedButton onlyModBtn = ThemedButton.create(
+                Component.literal(onlyModified ? "仅已改: 开" : "仅已改: 关"),
+                b -> {
+                    this.onlyModified = !this.onlyModified;
+                    this.scroll = 0;
+                    rebuildWidgets();
+                },
+                onlyModX, toolbarY, onlyModW, TOOLBAR_H).withAccented(onlyModified);
+        this.addRenderableWidget(onlyModBtn);
+
+        this.addRenderableWidget(ThemedButton.create(
+                Component.literal("全部恢复默认"),
+                b -> confirmResetAll(),
+                onlyModX + onlyModW + 4, toolbarY, resetAllW, TOOLBAR_H));
+
+        // 4) 核心双栏列表视口几何
+        this.listX = panelX + PAD;
+        this.listY = toolbarY + TOOLBAR_H + 6;
+        this.listW = innerW;
+        this.listH = Math.max(40, panelY + panelH - FOOTER_H - 6 - listY);
+
+        int contentW = listW - 14; // 留出左右内边距与右侧滚动条空间
+        this.resetColW = 42;
+        this.resetColX = listX + 6 + contentW - resetColW;
+        this.labelColW = Math.max(85, (int) (contentW * 0.44f));
+        this.controlColX = listX + 6 + labelColW + 6;
+        this.controlColW = Math.max(70, resetColX - 6 - controlColX);
+
+        // 5) 过滤条目与滚动夹紧
+        this.filteredEntries = session.filter(activeTab, searchQuery, onlyModified);
+        int maxScroll = maxScroll();
+        this.scroll = Math.max(0, Math.min(this.scroll, maxScroll));
+
+        int viewTop = listY + 3;
+        int viewBottom = listY + listH - 3;
+        for (int i = 0; i < filteredEntries.size(); i++) {
+            int ry = viewTop + i * ROW_STEP - scroll;
+            if (ry >= viewTop && ry + ROW_H <= viewBottom) {
+                buildRowWidgets(filteredEntries.get(i), ry);
+            }
+        }
+
+        // 6) 底部操作栏（保存并生效 / 取消返回）
+        int footerBtnY = panelY + panelH - FOOTER_H + 5;
+        int cancelW = 74;
+        int saveW = 88;
+        this.addRenderableWidget(ThemedButton.create(
+                Component.literal("保存并生效"),
+                b -> saveAndClose(),
+                panelX + panelW - PAD - saveW - cancelW - 6, footerBtnY, saveW, 20).withAccented(true));
+        this.addRenderableWidget(ThemedButton.create(
+                Component.literal("取消 / 返回"),
+                b -> onClose(),
+                panelX + panelW - PAD - cancelW, footerBtnY, cancelW, 20));
+
+        if (wasSearchFocused && searchField != null) {
+            searchField.setFocused(true);
+            this.setFocused(searchField.getWidget());
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    private <T> void buildRowWidgets(ConfigEntry<T> rawEntry, int ry) {
+        int ctrlY = ry + 1;
+        int ctrlH = ROW_H - 2;
+
+        switch (rawEntry.type()) {
+            case BOOLEAN -> {
+                ConfigEntry<Boolean> entry = (ConfigEntry<Boolean>) rawEntry;
+                boolean cur = Boolean.TRUE.equals(session.getDraft(entry));
+                ThemedButton[] btnHolder = new ThemedButton[1];
+                btnHolder[0] = ThemedButton.create(booleanText(cur), b -> {
+                    boolean next = !Boolean.TRUE.equals(session.getDraft(entry));
+                    session.setDraft(entry, next);
+                    btnHolder[0].setMessage(booleanText(next));
+                    refreshRowReset(entry);
+                }, controlColX, ctrlY, controlColW, ctrlH);
+                this.addRenderableWidget(btnHolder[0]);
+            }
+            case ENUM_CYCLE -> {
+                ConfigEntry<T> entry = rawEntry;
+                T cur = session.getDraft(entry);
+                ThemedButton[] btnHolder = new ThemedButton[1];
+                btnHolder[0] = ThemedButton.create(Component.literal(entry.formatValue(cur)), b -> {
+                    T current = session.getDraft(entry);
+                    T next = entry.nextEnum(current);
+                    session.setDraft(entry, next);
+                    btnHolder[0].setMessage(Component.literal(entry.formatValue(next)));
+                    if (next instanceof UiTheme theme) {
+                        ThemePalette pal = ThemePalette.of(theme);
+                        btnHolder[0].withSwatch(pal.swatchPrimary(), pal.swatchSecondary());
+                    }
+                    refreshRowReset(entry);
+                }, controlColX, ctrlY, controlColW, ctrlH);
+                if (cur instanceof UiTheme theme) {
+                    ThemePalette pal = ThemePalette.of(theme);
+                    btnHolder[0].withSwatch(pal.swatchPrimary(), pal.swatchSecondary());
+                }
+                this.addRenderableWidget(btnHolder[0]);
+            }
+            case INTEGER_SLIDER -> {
+                ConfigEntry<Integer> entry = (ConfigEntry<Integer>) rawEntry;
+                int cur = session.getDraft(entry);
+                Component suffix = entry.unit().isEmpty() ? null : Component.literal(entry.unit());
+                ValueSlider slider = ValueSlider.valueOnly(controlColX, ctrlY, controlColW, ctrlH,
+                        entry.min(), entry.max(), cur, entry.step(), 0, suffix, val -> {
+                            session.setDraft(entry, (int) Math.round(val));
+                            refreshRowReset(entry);
+                        });
+                this.addRenderableWidget(slider);
+            }
+            case FLOAT_SLIDER -> {
+                ConfigEntry<Float> entry = (ConfigEntry<Float>) rawEntry;
+                float cur = session.getDraft(entry);
+                Component suffix = entry.unit().isEmpty() ? null : Component.literal(entry.unit());
+                ValueSlider slider = ValueSlider.valueOnly(controlColX, ctrlY, controlColW, ctrlH,
+                        entry.min(), entry.max(), cur, entry.step(), entry.decimals(), suffix, val -> {
+                            session.setDraft(entry, (float) val);
+                            refreshRowReset(entry);
+                        });
+                this.addRenderableWidget(slider);
+            }
+            case STRING -> {
+                ConfigEntry<String> entry = (ConfigEntry<String>) rawEntry;
+                String cur = session.getDraft(entry);
+                EditBox box = new EditBox(this.font, controlColX, ctrlY + 1, controlColW, ctrlH - 2,
+                        Component.literal(entry.label()));
+                box.setMaxLength(entry.maxLength());
+                box.setValue(cur == null ? "" : cur);
+                box.setResponder(text -> {
+                    session.setDraft(entry, text == null ? "" : text);
+                    refreshRowReset(entry);
+                });
+                this.addRenderableWidget(box);
+            }
+            case STRING_LIST -> {
+                ConfigEntry<List<String>> entry = (ConfigEntry<List<String>>) rawEntry;
+                List<String> cur = session.getDraft(entry);
+                int count = cur == null ? 0 : cur.size();
+                this.addRenderableWidget(ThemedButton.create(
+                        Component.literal("共 " + count + " 项（点击管理）"),
+                        b -> {
+                            List<String> current = session.getDraft(entry);
+                            Screen subScreen = "ping.muted_players".equals(entry.id())
+                                    ? new MutedPlayersScreen(this, current, updated -> {
+                                        session.setDraft(entry, updated);
+                                        rebuildWidgets();
+                                    })
+                                    : new StringListConfigScreen(this, entry.label(), current, updated -> {
+                                        session.setDraft(entry, updated);
+                                        rebuildWidgets();
+                                    });
+                            openSubScreen(subScreen);
+                        },
+                        controlColX, ctrlY, controlColW, ctrlH));
+            }
+            case ACTION_LINK -> {
+                String text = rawEntry.formatValue(null);
+                this.addRenderableWidget(ThemedButton.create(
+                        Component.literal(text == null || text.isBlank() ? "打开…" : text),
+                        b -> rawEntry.triggerAction(),
+                        controlColX, ctrlY, controlColW, ctrlH).withAccented(true));
+            }
+        }
+
+        // 右侧 Reset 按钮（动作链接不显示重置，或置灰）
+        if (rawEntry.type() != ConfigEntry.Type.ACTION_LINK) {
+            boolean modified = session.isModifiedFromDefault(rawEntry);
+            ThemedButton resetBtn = ThemedButton.create(
+                    Component.literal("重置"),
+                    b -> {
+                        session.resetEntry(rawEntry);
+                        rebuildWidgets();
+                    },
+                    resetColX, ctrlY, resetColW, ctrlH);
+            resetBtn.active = modified;
+            rowResetButtons.put(rawEntry.id(), resetBtn);
+            this.addRenderableWidget(resetBtn);
+        }
+    }
+
+    private void refreshRowReset(ConfigEntry<?> entry) {
+        ThemedButton btn = rowResetButtons.get(entry.id());
+        if (btn != null) {
+            btn.active = session.isModifiedFromDefault(entry);
+        }
+    }
+
+    private Component booleanText(boolean enabled) {
+        boolean darkBtnBg = VanillaStyle.currentTheme() != UiTheme.IVORY_LIGHT;
+        String color = enabled ? (darkBtnBg ? "§a" : "§2") : (darkBtnBg ? "§c" : "§4");
+        return Component.literal(color + (enabled ? "开启" : "关闭"));
+    }
+
+    private void confirmResetAll() {
+        openSubScreen(new ConfirmScreen(
+                this,
+                Component.literal("全部恢复默认"),
+                Component.literal("确定将所有分类下的配置重置为默认值吗？"),
+                Component.literal("恢复默认"),
+                () -> {
+                    session.resetAllToDefaults();
+                    ToastWidget.showInfo("已恢复全部默认配置（点击保存并生效后落盘）");
+                },
+                () -> {}
+        ));
+    }
+
+    private void saveAndClose() {
+        if (!session.applyAll()) {
+            ToastWidget.showError("存在格式无效的配置项，请检查红色标记行");
+            return;
+        }
+        try {
+            toolsConfig.save();
+            AutoEscapeManager.getInstance().saveConfig();
+            HealthMonitorManager.getInstance().saveConfig();
+            ConfigReloader.reload();
+            ToastWidget.showSuccess("设置已保存并热生效");
+        } catch (Throwable t) {
+            ToolsClient.LOGGER.error("保存统一设置失败", t);
+            ToastWidget.showError("保存配置失败：" + t.getMessage());
+            return;
+        }
+        onClose();
+    }
+
+    private void openSubScreen(Screen screen) {
+        if (this.minecraft != null && screen != null) {
+            this.minecraft.gui.setScreen(screen);
+        }
+    }
+
+    private int maxScroll() {
+        int totalH = filteredEntries.size() * ROW_STEP;
+        return Math.max(0, totalH - (listH - 6));
+    }
+
+    @Override
+    public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
+        if (super.mouseScrolled(mouseX, mouseY, scrollX, scrollY)) {
+            return true;
+        }
+        int max = maxScroll();
+        if (max <= 0) {
+            return false;
+        }
+        if (mouseX >= listX && mouseX <= listX + listW && mouseY >= listY && mouseY <= listY + listH) {
+            int step = (int) Math.round(scrollY) * ROW_STEP;
+            int next = Math.max(0, Math.min(max, scroll - step));
+            if (next != scroll) {
+                scroll = next;
+                rebuildWidgets();
+                return true;
+            }
+        }
+        return false;
+    }
+
+    @Override
+    public boolean keyPressed(KeyEvent event) {
+        if (event.isEscape()) {
+            onClose();
+            return true;
+        }
+        return super.keyPressed(event);
+    }
+
+    @Override
+    public void extractRenderState(GuiGraphicsExtractor context, int mouseX, int mouseY, float delta) {
+        context.fill(0, 0, this.width, this.height, VanillaStyle.overlayColor());
+        NineSliceRenderer.drawPanel(context, panelX, panelY, panelW, panelH, 1.0f);
+        NineSliceRenderer.drawHeader(context, panelX, panelY, panelW, HEADER_H, 1.0f);
+
+        VanillaStyle.drawText(context, this.font, "VMTools 全部设置", panelX + PAD + 4,
+                panelY + (HEADER_H - this.font.lineHeight) / 2, VanillaStyle.textColor());
+
+        // 列表容器背景槽
+        NineSliceRenderer.drawSlot(context, listX, listY, listW, listH, 1.0f);
+
+        ConfigEntry<?> hoveredEntry = null;
+        int viewTop = listY + 3;
+        int viewBottom = listY + listH - 3;
+        boolean showCategoryPrefix = activeTab == null || !searchQuery.isBlank();
+
+        context.enableScissor(listX + 2, listY + 2, listX + listW - 2, listY + listH - 2);
+        try {
+            if (filteredEntries.isEmpty()) {
+                String emptyMsg = onlyModified ? "当前条件下没有偏离默认值的配置项" : "没有找到匹配的配置项";
+                VanillaStyle.drawCenteredText(context, this.font, emptyMsg,
+                        listX + listW / 2, listY + listH / 2 - 4, VanillaStyle.mutedTextColor());
+            } else {
+                for (int i = 0; i < filteredEntries.size(); i++) {
+                    ConfigEntry<?> entry = filteredEntries.get(i);
+                    int ry = viewTop + i * ROW_STEP - scroll;
+                    if (ry + ROW_H < listY || ry > listY + listH) {
+                        continue;
+                    }
+                    boolean visibleRow = ry >= viewTop && ry + ROW_H <= viewBottom;
+                    boolean hovered = visibleRow && mouseX >= listX + 3 && mouseX <= listX + listW - 10
+                            && mouseY >= ry && mouseY <= ry + ROW_H;
+                    boolean modified = session.isModifiedFromDefault(entry);
+                    boolean invalid = !session.isValid(entry);
+
+                    int indicator = invalid ? VanillaStyle.dangerColor()
+                            : (modified ? VanillaStyle.accentColor() : 0);
+                    VanillaStyle.listRow(context, listX + 3, ry, listW - 12, ROW_H,
+                            hovered, false, indicator);
+
+                    String title = showCategoryPrefix
+                            ? "[" + entry.category().defaultTitle() + "] " + entry.label()
+                            : entry.label();
+                    if (modified) {
+                        title = "* " + title;
+                    }
+                    int labelX = listX + 10;
+                    int labelMaxW = Math.max(40, labelColW - 6);
+                    String shown = trimText(title, labelMaxW);
+                    int titleColor = invalid ? VanillaStyle.dangerColor()
+                            : (modified ? VanillaStyle.accentColor() : VanillaStyle.textColor());
+                    VanillaStyle.drawText(context, this.font, shown, labelX,
+                            ry + (ROW_H - this.font.lineHeight) / 2, titleColor);
+
+                    if (hovered && mouseX <= controlColX - 4) {
+                        hoveredEntry = entry;
+                    }
+                }
+            }
+        } finally {
+            context.disableScissor();
+        }
+
+        drawListScrollbar(context);
+
+        // 底部分隔线与状态计数
+        int footerTop = panelY + panelH - FOOTER_H;
+        VanillaStyle.separator(context, panelX + 6, panelX + panelW - 6, footerTop);
+        String statusText;
+        int statusColor;
+        if (session.hasInvalidEntries()) {
+            statusText = "存在无效配置输入，请修正红色标记行后保存";
+            statusColor = VanillaStyle.dangerColor();
+        } else {
+            statusText = String.format("当前显示 %d 项 · 共 %d 项 · 已修改 %d 项",
+                    filteredEntries.size(), session.entries().size(), session.modifiedCount());
+            statusColor = VanillaStyle.mutedTextColor();
+        }
+        VanillaStyle.drawText(context, this.font, statusText, panelX + PAD,
+                footerTop + (FOOTER_H - this.font.lineHeight) / 2, statusColor);
+
+        super.extractRenderState(context, mouseX, mouseY, delta);
+
+        // 悬浮配置名显示详细 Tooltip
+        if (hoveredEntry != null) {
+            queueEntryTooltip(context, hoveredEntry, mouseX, mouseY);
+        }
+        ToastWidget.render(context);
+    }
+
+    private void drawListScrollbar(GuiGraphicsExtractor context) {
+        int max = maxScroll();
+        if (max <= 0 || listH <= 12) {
+            return;
+        }
+        int barX = listX + listW - SCROLL_BAR_W - 3;
+        int trackY = listY + 3;
+        int trackH = listH - 6;
+        VanillaStyle.roundedFill(context, barX, trackY, SCROLL_BAR_W, trackH,
+                VanillaStyle.palette().vanillaWidgets() ? 0 : 2, VanillaStyle.scrollbarBgColor());
+        int thumbH = Math.max(10, trackH * trackH / (trackH + max));
+        thumbH = Math.min(thumbH, trackH);
+        int thumbY = trackY + (trackH - thumbH) * scroll / max;
+        VanillaStyle.roundedFill(context, barX, thumbY, SCROLL_BAR_W, thumbH,
+                VanillaStyle.palette().vanillaWidgets() ? 0 : 2, VanillaStyle.scrollbarColor());
+    }
+
+    private void queueEntryTooltip(GuiGraphicsExtractor context, ConfigEntry<?> entry, int mouseX, int mouseY) {
+        List<Component> lines = new ArrayList<>();
+        lines.add(Component.literal(entry.label()).withStyle(ChatFormatting.WHITE, ChatFormatting.BOLD));
+        if (!entry.tooltip().isEmpty()) {
+            lines.add(Component.literal(entry.tooltip()).withStyle(ChatFormatting.GRAY));
+        }
+        if (entry.type() != ConfigEntry.Type.ACTION_LINK) {
+            String defStr = formatDefaultValue(entry);
+            lines.add(Component.literal("默认值: " + defStr).withStyle(ChatFormatting.DARK_GRAY));
+        }
+        if (!session.isValid(entry)) {
+            lines.add(Component.literal("当前输入格式无效").withStyle(ChatFormatting.RED));
+        }
+        context.setComponentTooltipForNextFrame(this.font, lines, mouseX, mouseY);
+    }
+
+    private static <T> String formatDefaultValue(ConfigEntry<T> entry) {
+        return entry.formatValue(entry.defaultValue());
+    }
+
+    private String trimText(String text, int maxW) {
+        if (text == null || this.font.width(text) <= maxW) {
+            return text == null ? "" : text;
+        }
+        String ell = "...";
+        int ellW = this.font.width(ell);
+        if (maxW <= ellW) {
+            return this.font.plainSubstrByWidth(text, maxW);
+        }
+        return this.font.plainSubstrByWidth(text, maxW - ellW) + ell;
+    }
+
+    @Override
+    public void onClose() {
+        if (this.minecraft != null) {
+            this.minecraft.gui.setScreen(parent);
+        }
+    }
+
+    @Override
+    public boolean isPauseScreen() {
+        return false;
+    }
+
+    @Override
+    public boolean isInGameUi() {
+        return this.minecraft != null && this.minecraft.level != null;
+    }
+}

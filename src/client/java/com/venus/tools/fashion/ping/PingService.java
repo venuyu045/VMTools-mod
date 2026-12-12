@@ -5,11 +5,14 @@ import com.venus.tools.common.config.ToolsConfig;
 import com.venus.tools.common.config.PingSettings;
 import com.venus.tools.fashion.ping.core.ClientContext;
 import com.venus.tools.fashion.ping.core.PingData;
+import com.venus.tools.fashion.ping.core.PingPreviewState;
 import com.venus.tools.fashion.ping.hud.StatusOverlay;
 import com.venus.tools.fashion.ping.net.PingAuthBridge;
 import com.venus.tools.fashion.ping.net.PingRelay;
 import com.venus.tools.fashion.ping.render.CameraCapture;
+import com.venus.tools.fashion.ping.render.PingHighlightTracker;
 import com.venus.tools.fashion.ping.render.PingRenderer;
+import com.venus.tools.fashion.ping.render.WorldHighlightRenderer;
 import com.venus.tools.fashion.ping.util.SoundPlayer;
 import com.venus.tools.common.util.ChatUtil;
 import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry;
@@ -145,13 +148,16 @@ public final class PingService {
         }
     }
 
-    /** 退服：停轮询、清标点、丢掉上一局的相机快照与状态角标。 */
+    /** 退服：停轮询、清标点、丢掉上一局的相机快照、高亮缓存与状态角标。 */
     public void onDisconnect() {
         try {
             relay.stop();
         } catch (Throwable t) {
             ToolsClient.LOGGER.debug("停止标点中继失败（忽略）: {}", t.toString());
         }
+        PingPreviewState.reset();
+        PingHighlightTracker.invalidate();
+        WorldHighlightRenderer.invalidate();
         CameraCapture.invalidate();
         StatusOverlay.reset();
     }
@@ -217,14 +223,25 @@ public final class PingService {
         SoundPlayer.playOwnPing(ping == null ? null : ping.kind());
     }
 
-    /** 收到别人新标点（长轮询回调，网络线程）：只对最新一条响一声。 */
+    /** 收到别人新标点（长轮询回调，网络线程）：过滤屏蔽玩家后只对最新一条有效标点响一声。 */
     public void onRemotePings(List<PingData> received) {
-        if (received == null || received.isEmpty() || !settings().isShowOthersPings()
-                || !settings().isPlaySound()) {
+        PingSettings active = settings();
+        if (received == null || received.isEmpty() || !active.isShowOthersPings()
+                || !active.isPlaySound()) {
             return;
         }
-        PingData latest = received.get(received.size() - 1);
-        SoundPlayer.playRemotePing(latest.kind());
+        PingData latestUnmuted = null;
+        for (int i = received.size() - 1; i >= 0; i--) {
+            PingData candidate = received.get(i);
+            if (candidate != null && !active.isPlayerMuted(candidate.playerUuid(), candidate.playerName())) {
+                latestUnmuted = candidate;
+                break;
+            }
+        }
+        if (latestUnmuted == null) {
+            return;
+        }
+        SoundPlayer.playRemotePing(latestUnmuted.kind());
     }
 
     /** 是否装了独立的 VMPing 模组（同时装会重复注册快捷键 / HUD，提示玩家移除）。 */

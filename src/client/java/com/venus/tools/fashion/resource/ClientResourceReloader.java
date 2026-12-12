@@ -1,11 +1,14 @@
 package com.venus.tools.fashion.resource;
 
 import com.venus.tools.ToolsClient;
+import com.venus.tools.common.gui.NineSliceRenderer;
+import com.venus.tools.emote.EmoteRegistry;
 import com.venus.tools.fashion.cosmetic.PackLoader;
 import com.venus.tools.fashion.loadout.LoadoutService;
 import com.venus.tools.fashion.ping.render.EntityIconResolver;
 import com.venus.tools.fashion.ping.render.PingRenderer;
 import com.venus.tools.fashion.render.CosmeticAssets;
+import com.venus.tools.tab.EnhancedTabOverlay;
 import net.fabricmc.fabric.api.resource.v1.ResourceLoader;
 import net.fabricmc.fabric.api.resource.v1.reloader.SimpleReloadListener;
 import net.minecraft.resources.Identifier;
@@ -50,6 +53,11 @@ public final class ClientResourceReloader extends SimpleReloadListener<Void> {
             CosmeticAssets.invalidate();
             EntityIconResolver.invalidateCaches();
             PingRenderer.invalidateCaches();
+            NineSliceRenderer.invalidateCache();
+            EnhancedTabOverlay.invalidateCaches();
+            EmoteRegistry.getInstance().invalidateTextures();
+            EmoteRegistry.getInstance().reload();
+            EmoteRegistry.getInstance().preloadAsync();
             LoadoutService.getInstance().invalidate();
             PackLoader.LoadResult result = PackLoader.reload();
             ToolsClient.LOGGER.info("资源重载：已刷新 {} 件时装", result.cosmeticCount());

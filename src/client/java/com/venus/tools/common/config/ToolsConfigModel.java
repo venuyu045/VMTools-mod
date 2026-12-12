@@ -1,0 +1,634 @@
+package com.venus.tools.common.config;
+
+import com.venus.tools.escape.AutoEscapeConfig;
+import com.venus.tools.escape.HealthMonitorConfig;
+
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * 构建覆盖全部模组设置的声明式 {@link ConfigEntry} 列表。
+ *
+ * <p>将分散在 {@link CommonSettings} / {@link WaypointSettings} / {@link PingSettings} /
+ * {@link FashionSettings} / {@link AutoEscapeConfig} / {@link HealthMonitorConfig} 的全部设置项
+ * 统一纳入 6 个标签页，方便统一设置页展示与单元测试验证。
+ */
+public final class ToolsConfigModel {
+
+    private ToolsConfigModel() {
+    }
+
+    /** 快捷跳转回调接口（由 GUI 屏幕提供，纯单测传 {@code null} 即可）。 */
+    public interface NavigationActions {
+        default void openKeymapMemory() {}
+        default void openWaypoints() {}
+        default void openWardrobe() {}
+        default void openEscapeLogs() {}
+    }
+
+    public static List<ConfigEntry<?>> buildEntries(
+            ToolsConfig toolsConfig,
+            AutoEscapeConfig autoEscape,
+            HealthMonitorConfig healthMonitor,
+            NavigationActions actions
+    ) {
+        ToolsConfig cfg = toolsConfig == null ? new ToolsConfig() : toolsConfig;
+        AutoEscapeConfig escapeCfg = autoEscape == null ? new AutoEscapeConfig() : autoEscape;
+        HealthMonitorConfig healthCfg = healthMonitor == null ? new HealthMonitorConfig() : healthMonitor;
+        NavigationActions nav = actions == null ? new NavigationActions() {} : actions;
+
+        CommonSettings common = cfg.getCommon();
+        WaypointSettings waypoint = cfg.getWaypoint();
+        PingSettings ping = cfg.getPing();
+        FashionSettings fashion = cfg.getFashion();
+
+        List<ConfigEntry<?>> list = new ArrayList<>();
+
+        // ==================== 1. 通用与外观 ====================
+        list.add(ConfigEntry.enumCycle(
+                "common.ui_theme", ConfigEntry.TabCategory.GENERAL,
+                "界面外观主题",
+                "切换全模组所有界面的配色与圆角/原版质感（共 6 套主题）。",
+                UiTheme.MC_VANILLA,
+                common::getUiTheme, common::setUiTheme,
+                UiTheme::next,
+                ToolsConfigModel::themeDisplayName));
+
+        list.add(ConfigEntry.floatSlider(
+                "common.ui_scale", ConfigEntry.TabCategory.GENERAL,
+                "界面缩放比例",
+                "调节面板与预览缩放倍率（0.50× ~ 2.00×）。",
+                1.0f, 0.5f, 2.0f, 0.05f, 2, "×",
+                common::getUiScale, common::setUiScale));
+
+        list.add(ConfigEntry.intSlider(
+                "common.animation_duration", ConfigEntry.TabCategory.GENERAL,
+                "打开动画时长",
+                "界面打开淡入过渡时长（0 = 立即显示，单位毫秒）。",
+                200, 0, 1000, 50, " ms",
+                common::getAnimationDuration, common::setAnimationDuration));
+
+        list.add(ConfigEntry.boolEntry(
+                "common.toast_enabled", ConfigEntry.TabCategory.GENERAL,
+                "启用 Toast 提示",
+                "开启或关闭右上角保存/换装/操作反馈弹窗。",
+                true,
+                common::isToastEnabled, common::setToastEnabled));
+
+        list.add(ConfigEntry.boolEntry(
+                "common.custom_skin_enabled", ConfigEntry.TabCategory.GENERAL,
+                "9-Slice 皮肤贴图（预留）",
+                "启用自定义 9 宫格贴图皮肤；贴图资源不存在时自动无感回退为矢量主题绘制。",
+                true,
+                common::isCustomSkinEnabled, common::setCustomSkinEnabled));
+
+        list.add(ConfigEntry.actionLink(
+                "common.keymap_memory", ConfigEntry.TabCategory.GENERAL,
+                "全键盘键位记忆本",
+                "查看所有原版与第三方模组快捷键分布，并为组合键添加自定义备忘录。",
+                "打开键位记忆本…",
+                nav::openKeymapMemory));
+
+        // ==================== 2. 路径点与传送 ====================
+        list.add(ConfigEntry.boolEntry(
+                "waypoint.auto_confirm", ConfigEntry.TabCategory.WAYPOINT,
+                "传送后自动确认",
+                "触发路径点传送后，等待指定延迟自动发送二次确认命令（如领地传送确认）。",
+                false,
+                waypoint::isAutoConfirmTeleport, waypoint::setAutoConfirmTeleport));
+
+        list.add(ConfigEntry.stringEntry(
+                "waypoint.confirm_command", ConfigEntry.TabCategory.WAYPOINT,
+                "自动确认命令",
+                "自动确认时发送的命令内容（无需加斜杠，例如 res tpconfirm）。",
+                "res tpconfirm", 64,
+                s -> s != null && !hasControlChars(s),
+                waypoint::getConfirmCommand, waypoint::setConfirmCommand));
+
+        list.add(ConfigEntry.intSlider(
+                "waypoint.confirm_delay", ConfigEntry.TabCategory.WAYPOINT,
+                "自动确认延迟",
+                "发送主传送命令后等待多少毫秒再发送确认命令（100 ~ 2000 ms）。",
+                200, 100, 2000, 50, " ms",
+                waypoint::getConfirmDelay, waypoint::setConfirmDelay));
+
+        list.add(ConfigEntry.boolEntry(
+                "waypoint.freeze_enabled", ConfigEntry.TabCategory.WAYPOINT,
+                "绕过传送移动检测",
+                "执行 /res tp 或 /home 时短暂冻结移动发包，防止误判移动取消传送。",
+                true,
+                waypoint::isFreezeEnabled, waypoint::setFreezeEnabled));
+
+        list.add(ConfigEntry.stringEntry(
+                "waypoint.quick_tp_command", ConfigEntry.TabCategory.WAYPOINT,
+                "快捷传送命令模板",
+                "Tab 列表玩家快捷传送使用的默认命令模板，{player} 会替换为目标玩家名。",
+                "/tpa {player}", 64,
+                s -> s != null && !s.isBlank() && !hasControlChars(s),
+                waypoint::getQuickTeleportCommand, waypoint::setQuickTeleportCommand));
+
+        list.add(ConfigEntry.actionLink(
+                "waypoint.open_screen", ConfigEntry.TabCategory.WAYPOINT,
+                "路径点管理工作台",
+                "打开 ClickGUI 多分组路径点浮窗工作台。",
+                "打开路径点…",
+                nav::openWaypoints));
+
+        // ==================== 3. 标点与高亮 ====================
+        list.add(ConfigEntry.boolEntry(
+                "ping.enabled", ConfigEntry.TabCategory.PING,
+                "启用快捷标点系统",
+                "总开关：关闭后不发标点、不轮询也不在 HUD 绘制任何标点。",
+                true,
+                ping::isEnabled, ping::setEnabled));
+
+        list.add(ConfigEntry.boolEntry(
+                "ping.show_own", ConfigEntry.TabCategory.PING,
+                "显示自己的标点",
+                "是否在屏幕上显示自己发出的标点。",
+                true,
+                ping::isShowOwnPings, ping::setShowOwnPings));
+
+        list.add(ConfigEntry.boolEntry(
+                "ping.show_others", ConfigEntry.TabCategory.PING,
+                "显示队友的标点",
+                "是否在屏幕上显示同房间其他玩家发来的标点。",
+                true,
+                ping::isShowOthersPings, ping::setShowOthersPings));
+
+        list.add(ConfigEntry.boolEntry(
+                "ping.show_distance", ConfigEntry.TabCategory.PING,
+                "显示距离标签",
+                "在标点与边缘指示箭头旁显示与玩家的实时距离。",
+                true,
+                ping::isShowDistance, ping::setShowDistance));
+
+        list.add(ConfigEntry.boolEntry(
+                "ping.show_names", ConfigEntry.TabCategory.PING,
+                "始终显示标点者名字",
+                "关闭时仅在按住 Tab 列表键时展示标点发起者名称。",
+                false,
+                ping::isShowPlayerNames, ping::setShowPlayerNames));
+
+        list.add(ConfigEntry.boolEntry(
+                "ping.play_sound", ConfigEntry.TabCategory.PING,
+                "播放标点提示音",
+                "自己标点或收到队友新标点时播放提示音效。",
+                true,
+                ping::isPlaySound, ping::setPlaySound));
+
+        list.add(ConfigEntry.intSlider(
+                "ping.sound_volume", ConfigEntry.TabCategory.PING,
+                "提示音音量",
+                "调节标点提示音效音量（0% ~ 100%）。",
+                70, 0, 100, 1, "%",
+                () -> Math.round(ping.getSoundVolume() * 100f),
+                v -> ping.setSoundVolume(v / 100f)));
+
+        list.add(ConfigEntry.intSlider(
+                "ping.max_distance", ConfigEntry.TabCategory.PING,
+                "图标最远可见距离",
+                "超过此格数的屏幕内标点将平滑淡出，屏幕外改由边缘箭头指示。",
+                96, 8, 512, 8, " 格",
+                ping::getMaxIconDistance, ping::setMaxIconDistance));
+
+        list.add(ConfigEntry.intSlider(
+                "ping.ttl_seconds", ConfigEntry.TabCategory.PING,
+                "标点存活时长",
+                "本地标点显示时长（3 ~ 20 秒）。",
+                20, 3, 20, 1, " 秒",
+                ping::getPingTtlSeconds, ping::setPingTtlSeconds));
+
+        list.add(ConfigEntry.intSlider(
+                "ping.poll_timeout", ConfigEntry.TabCategory.PING,
+                "长轮询等待超时",
+                "向标点中继拉取更新的单次长轮询挂起时长（5 ~ 25 秒）。",
+                20, 5, 25, 1, " 秒",
+                ping::getPollTimeoutSeconds, ping::setPollTimeoutSeconds));
+
+        list.add(ConfigEntry.boolEntry(
+                "ping.show_edge", ConfigEntry.TabCategory.PING,
+                "屏幕边缘方向箭头",
+                "标点位于视野外或背后时在屏幕边缘绘制方向箭头。",
+                true,
+                ping::isShowEdgeIndicator, ping::setShowEdgeIndicator));
+
+        list.add(ConfigEntry.boolEntry(
+                "ping.show_entity_icons", ConfigEntry.TabCategory.PING,
+                "显示实体小图标",
+                "标中玩家、掉落物或生物时，在徽章内显示头像/物品/刷怪蛋图标。",
+                true,
+                ping::isShowEntityIcons, ping::setShowEntityIcons));
+
+        list.add(ConfigEntry.boolEntry(
+                "ping.track_entities", ConfigEntry.TabCategory.PING,
+                "实时追踪移动实体",
+                "标中移动中的实体时每帧插值跟随移动，实体死亡或被拾取后自动消失。",
+                true,
+                ping::isTrackEntities, ping::setTrackEntities));
+
+        list.add(ConfigEntry.intSlider(
+                "ping.marker_scale", ConfigEntry.TabCategory.PING,
+                "标点缩放比例",
+                "统一调节屏幕标点徽章大小（60% ~ 160%）。",
+                100, 60, 160, 5, "%",
+                ping::getMarkerScalePercent, ping::setMarkerScalePercent));
+
+        list.add(ConfigEntry.boolEntry(
+                "ping.highlight_targets", ConfigEntry.TabCategory.PING,
+                "3D 目标高亮描边",
+                "长按标记键或标中目标时在世界中渲染方块/实体高亮描边（支持多方块与红石参数）。",
+                true,
+                ping::isHighlightTargets, ping::setHighlightTargets));
+
+        list.add(ConfigEntry.boolEntry(
+                "ping.entity_box_fallback", ConfigEntry.TabCategory.PING,
+                "实体包围盒线框兜底",
+                "针对 Iris 等部分光影覆盖原版实体轮廓的场景，额外绘制 3D 实体包围盒描边线框。",
+                false,
+                ping::isEntityBoxFallback, ping::setEntityBoxFallback));
+
+        list.add(ConfigEntry.boolEntry(
+                "ping.skip_decorative_foliage", ConfigEntry.TabCategory.PING,
+                "射线穿透装饰性花草",
+                "准星拾取时穿透高草、花朵等装饰方块，但绝不穿透红石元件与交互方块。",
+                true,
+                ping::isSkipDecorativeFoliage, ping::setSkipDecorativeFoliage));
+
+        list.add(ConfigEntry.stringList(
+                "ping.muted_players", ConfigEntry.TabCategory.PING,
+                "单玩家标点屏蔽名单",
+                "屏蔽指定玩家的标点渲染与提示音（支持在线玩家一键屏蔽/解封与手工管理）。",
+                List.of(),
+                () -> encodeMutedMap(ping.getMutedPlayers()),
+                entriesList -> ping.setMutedPlayers(decodeMutedMap(entriesList))));
+
+        list.add(ConfigEntry.boolEntry(
+                "ping.show_status", ConfigEntry.TabCategory.PING,
+                "显示 HUD 连接状态",
+                "标点中继连接中/降级时在 HUD 显示简短状态提示。",
+                true,
+                ping::isShowStatus, ping::setShowStatus));
+
+        list.add(ConfigEntry.boolEntry(
+                "ping.degrade_local", ConfigEntry.TabCategory.PING,
+                "断网降级为纯本地标点",
+                "标点中继不可用时仍在本地显示自己的标点。",
+                true,
+                ping::isDegradeToLocal, ping::setDegradeToLocal));
+
+        list.add(ConfigEntry.boolEntry(
+                "ping.debug_logging", ConfigEntry.TabCategory.PING,
+                "标点调试日志",
+                "输出请求/响应摘要到客户端日志以排查网络问题。",
+                false,
+                ping::isDebugLogging, ping::setDebugLogging));
+
+        list.add(ConfigEntry.stringEntry(
+                "ping.api_url", ConfigEntry.TabCategory.PING,
+                "标点后端地址覆盖",
+                "留空表示自动跟随时装后端地址（/api/fashion → /api/ping）。",
+                "", 300,
+                s -> s != null && !hasControlChars(s),
+                ping::getApiBaseUrl, ping::setApiBaseUrl));
+
+        // ==================== 4. 时装与同步 ====================
+        list.add(ConfigEntry.boolEntry(
+                "fashion.enabled", ConfigEntry.TabCategory.FASHION,
+                "启用时装渲染",
+                "总开关：关闭后不再向渲染管线提交任何时装几何模型。",
+                true,
+                fashion::isEnabled, fashion::setEnabled));
+
+        list.add(ConfigEntry.boolEntry(
+                "fashion.render_others", ConfigEntry.TabCategory.FASHION,
+                "渲染其他玩家时装",
+                "是否渲染视野内其他玩家穿戴的云端/本地时装。",
+                true,
+                fashion::isRenderOtherPlayers, fashion::setRenderOtherPlayers));
+
+        list.add(ConfigEntry.intSlider(
+                "fashion.render_distance", ConfigEntry.TabCategory.FASHION,
+                "时装渲染距离",
+                "超过该格数的玩家不再渲染时装（0 = 不限制）。",
+                64, 0, 512, 8, " 格",
+                () -> (int) Math.round(fashion.getRenderDistance()),
+                v -> fashion.setRenderDistance(v)));
+
+        list.add(ConfigEntry.floatSlider(
+                "fashion.scale", ConfigEntry.TabCategory.FASHION,
+                "全局时装模型缩放",
+                "与每件时装自身缩放相乘的全局倍率（0.05× ~ 8.00×）。",
+                1.0f, 0.05f, 8.0f, 0.05f, 2, "×",
+                fashion::getScale, fashion::setScale));
+
+        list.add(ConfigEntry.boolEntry(
+                "fashion.sync_enabled", ConfigEntry.TabCategory.FASHION,
+                "启用云端穿戴同步",
+                "进服自动认证并拉取/上传玩家时装穿戴配置。",
+                true,
+                fashion::isSyncEnabled, fashion::setSyncEnabled));
+
+        list.add(ConfigEntry.boolEntry(
+                "fashion.wardrobe_filter", ConfigEntry.TabCategory.FASHION,
+                "衣柜仅显示网站收藏",
+                "开启后衣柜只展示已绑定网站账号里加入衣柜的时装。",
+                true,
+                fashion::isWardrobeFilterEnabled, fashion::setWardrobeFilterEnabled));
+
+        list.add(ConfigEntry.boolEntry(
+                "fashion.download_packs", ConfigEntry.TabCategory.FASHION,
+                "自动下载服务端时装包",
+                "自动拉取穿戴所需的远程时装包（关闭后仅加载本地 packs）。",
+                true,
+                fashion::isDownloadServerPacks, fashion::setDownloadServerPacks));
+
+        list.add(ConfigEntry.intSlider(
+                "fashion.refresh_interval", ConfigEntry.TabCategory.FASHION,
+                "他人穿戴刷新间隔",
+                "定时拉取同服玩家时装变更的周期（秒，0 = 关闭定时刷新）。",
+                45, 0, 3600, 5, " 秒",
+                fashion::getRefreshIntervalSeconds, fashion::setRefreshIntervalSeconds));
+
+        list.add(ConfigEntry.intSlider(
+                "fashion.cache_mb", ConfigEntry.TabCategory.FASHION,
+                "时装包缓存上限",
+                "服务端下发时装包的磁盘缓存上限（MB，0 = 不限制）。",
+                512, 0, 8192, 128, " MB",
+                fashion::getMaxPackCacheMb, fashion::setMaxPackCacheMb));
+
+        list.add(ConfigEntry.stringEntry(
+                "fashion.api_url", ConfigEntry.TabCategory.FASHION,
+                "时装后端地址",
+                "网站后端基址（留空 = 纯本地离线模式）。",
+                FashionSettings.DEFAULT_API_BASE_URL, 300,
+                s -> s != null && !hasControlChars(s),
+                fashion::getApiBaseUrl, fashion::setApiBaseUrl));
+
+        list.add(ConfigEntry.stringEntry(
+                "fashion.auth_server", ConfigEntry.TabCategory.FASHION,
+                "皮肤站 Yggdrasil 地址",
+                "外置登录皮肤站认证地址；留空则自动探测 authlib-injector 参数。",
+                "", 300,
+                s -> s != null && !hasControlChars(s),
+                fashion::getAuthServer, fashion::setAuthServer));
+
+        list.add(ConfigEntry.actionLink(
+                "fashion.open_wardrobe", ConfigEntry.TabCategory.FASHION,
+                "3D 时装衣柜",
+                "打开 3D 可旋转实时预览时装衣柜界面。",
+                "打开衣柜…",
+                nav::openWardrobe));
+
+        // ==================== 5. 自动逃逸 ====================
+        list.add(ConfigEntry.boolEntry(
+                "escape.void.enabled", ConfigEntry.TabCategory.ESCAPE,
+                "启用虚空自动逃逸",
+                "当玩家 Y 坐标低于设定阈值时自动执行逃逸命令。",
+                false,
+                escapeCfg::isEnabled, escapeCfg::setEnabled));
+
+        list.add(ConfigEntry.stringEntry(
+                "escape.void.threshold", ConfigEntry.TabCategory.ESCAPE,
+                "虚空高度阈值 (Y)",
+                "玩家 Y 坐标低于该数值时触发虚空逃逸（默认 -70.0）。",
+                "-70.0", 16,
+                ToolsConfigModel::isFiniteDoubleText,
+                () -> String.valueOf(escapeCfg.getThreshold()),
+                s -> escapeCfg.setThreshold(Double.parseDouble(s.trim()))));
+
+        list.add(ConfigEntry.stringEntry(
+                "escape.void.command", ConfigEntry.TabCategory.ESCAPE,
+                "虚空逃逸命令",
+                "虚空逃逸触发时自动发送的命令（例如 /ehomes home）。",
+                "/ehomes home", 64,
+                s -> s != null && !s.isBlank() && !hasControlChars(s),
+                escapeCfg::getCommand, escapeCfg::setCommand));
+
+        list.add(ConfigEntry.boolEntry(
+                "escape.void.auto_confirm", ConfigEntry.TabCategory.ESCAPE,
+                "虚空逃逸自动确认",
+                "触发虚空逃逸命令后延迟发送二次确认命令。",
+                true,
+                escapeCfg::isAutoConfirm, escapeCfg::setAutoConfirm));
+
+        list.add(ConfigEntry.stringEntry(
+                "escape.void.confirm_command", ConfigEntry.TabCategory.ESCAPE,
+                "虚空逃逸确认命令",
+                "虚空逃逸自动确认命令内容（无需加斜杠）。",
+                "res tpconfirm", 64,
+                s -> s != null && !hasControlChars(s),
+                escapeCfg::getConfirmCommand, escapeCfg::setConfirmCommand));
+
+        list.add(ConfigEntry.intSlider(
+                "escape.void.confirm_delay", ConfigEntry.TabCategory.ESCAPE,
+                "虚空确认延迟",
+                "虚空逃逸发送主命令后等待多少毫秒再发确认命令。",
+                200, 100, 2000, 50, " ms",
+                escapeCfg::getConfirmDelay, escapeCfg::setConfirmDelay));
+
+        list.add(ConfigEntry.boolEntry(
+                "escape.health.enabled", ConfigEntry.TabCategory.ESCAPE,
+                "启用低血量自动逃逸",
+                "当玩家当前生命值低于阈值时自动执行逃逸命令。",
+                false,
+                healthCfg::isEnabled, healthCfg::setEnabled));
+
+        list.add(ConfigEntry.floatSlider(
+                "escape.health.threshold", ConfigEntry.TabCategory.ESCAPE,
+                "血量触发阈值",
+                "生命值低于该值时触发（20.0 为满血，10.0 为半管血）。",
+                10.0f, 1.0f, 20.0f, 0.5f, 1, " HP",
+                () -> (float) healthCfg.getThreshold(),
+                v -> healthCfg.setThreshold(v)));
+
+        list.add(ConfigEntry.stringEntry(
+                "escape.health.command", ConfigEntry.TabCategory.ESCAPE,
+                "血量逃逸命令",
+                "低血量触发时自动发送的命令（例如 /ehomes home）。",
+                "/ehomes home", 64,
+                s -> s != null && !s.isBlank() && !hasControlChars(s),
+                healthCfg::getCommand, healthCfg::setCommand));
+
+        list.add(ConfigEntry.boolEntry(
+                "escape.health.auto_confirm", ConfigEntry.TabCategory.ESCAPE,
+                "血量逃逸自动确认",
+                "触发低血量逃逸命令后延迟发送二次确认命令。",
+                true,
+                healthCfg::isAutoConfirm, healthCfg::setAutoConfirm));
+
+        list.add(ConfigEntry.stringEntry(
+                "escape.health.confirm_command", ConfigEntry.TabCategory.ESCAPE,
+                "血量逃逸确认命令",
+                "低血量逃逸自动确认命令内容（无需加斜杠）。",
+                "res tpconfirm", 64,
+                s -> s != null && !hasControlChars(s),
+                healthCfg::getConfirmCommand, healthCfg::setConfirmCommand));
+
+        list.add(ConfigEntry.intSlider(
+                "escape.health.confirm_delay", ConfigEntry.TabCategory.ESCAPE,
+                "血量确认延迟",
+                "血量逃逸发送主命令后等待多少毫秒再发确认命令。",
+                200, 100, 2000, 50, " ms",
+                healthCfg::getConfirmDelay, healthCfg::setConfirmDelay));
+
+        list.add(ConfigEntry.actionLink(
+                "escape.open_logs", ConfigEntry.TabCategory.ESCAPE,
+                "实时逃逸监控与触发日志",
+                "打开双栏逃逸监控仪表盘查看实时高度/生命值与历史触发记录。",
+                "查看触发日志…",
+                nav::openEscapeLogs));
+
+        // ==================== 6. Tab 与表情 ====================
+        list.add(ConfigEntry.boolEntry(
+                "tab.enhanced_enabled", ConfigEntry.TabCategory.TAB_EMOTE,
+                "启用增强 Tab 列表",
+                "在 Tab 玩家列表分区展示真实玩家 / Bot 与挂机状态，并支持右键解锁交互传送与标点屏蔽。",
+                true,
+                common::isEnhancedTabEnabled, common::setEnhancedTabEnabled));
+
+        list.add(ConfigEntry.boolEntry(
+                "tab.group_bots", ConfigEntry.TabCategory.TAB_EMOTE,
+                "Tab 列表分离玩家与 Bot",
+                "开启后在 Tab 列表顶部优先展示真实玩家，下方独立分组展示假人 / Bot。",
+                true,
+                common::isTabGroupBots, common::setTabGroupBots));
+
+        list.add(ConfigEntry.boolEntry(
+                "tab.show_afk", ConfigEntry.TabCategory.TAB_EMOTE,
+                "显示在线 / 挂机 / Bot 徽标",
+                "对接网站后端实时展示玩家在线、挂机与 Bot 归属标记。",
+                true,
+                common::isTabShowAfkStatus, common::setTabShowAfkStatus));
+
+        list.add(ConfigEntry.enumCycle(
+                "tab.prefix_mode", ConfigEntry.TabCategory.TAB_EMOTE,
+                "服标与组织标签展示方式",
+                "隐藏列表中占用空间的 [main][理想乡] 等前缀，支持在「右键详情显示全部」与「悬停显示服务器与组织」两种方案间切换。",
+                TabPrefixMode.RIGHT_CLICK_DETAIL,
+                common::getTabPrefixMode, common::setTabPrefixMode,
+                TabPrefixMode::next,
+                TabPrefixMode::displayName));
+
+        list.add(ConfigEntry.intSlider(
+                "tab.presence_poll_seconds", ConfigEntry.TabCategory.TAB_EMOTE,
+                "状态数据刷新间隔",
+                "向网站后端查询在线玩家 Bot 与挂机状态的周期（5 ~ 60 秒）。",
+                10, 5, 60, 1, " 秒",
+                common::getTabPresencePollSeconds, common::setTabPresencePollSeconds));
+
+        list.add(ConfigEntry.boolEntry(
+                "emote.wheel_enabled", ConfigEntry.TabCategory.TAB_EMOTE,
+                "启用表情托盘与头顶展示",
+                "按表情键呼出径向表情轮盘并在玩家头顶同步渲染 3D 表情气泡。",
+                true,
+                common::isEmotesEnabled, common::setEmotesEnabled));
+
+        list.add(ConfigEntry.intSlider(
+                "emote.duration_ms", ConfigEntry.TabCategory.TAB_EMOTE,
+                "表情头顶停留时长",
+                "发送表情后在玩家头顶持续显示的时间（1500 ~ 8000 毫秒）。",
+                3500, 1500, 8000, 250, " ms",
+                common::getEmoteDurationMs, common::setEmoteDurationMs));
+
+        list.add(ConfigEntry.intSlider(
+                "emote.max_distance", ConfigEntry.TabCategory.TAB_EMOTE,
+                "头顶表情可见距离",
+                "超过此格数的玩家不再渲染头顶 3D 表情（8 ~ 128 格）。",
+                48, 8, 128, 4, " 格",
+                common::getEmoteMaxDistance, common::setEmoteMaxDistance));
+
+        list.add(ConfigEntry.intSlider(
+                "emote.wheel_radius", ConfigEntry.TabCategory.TAB_EMOTE,
+                "表情轮盘半径",
+                "调整径向表情轮盘的屏幕半径大小（52 ~ 110 像素）。",
+                72, 52, 110, 2, " px",
+                common::getEmoteWheelRadius, common::setEmoteWheelRadius));
+
+        return list;
+    }
+
+    private static String themeDisplayName(UiTheme theme) {
+        if (theme == null) {
+            return "MC 原版";
+        }
+        return switch (theme) {
+            case MC_VANILLA -> "MC 原版";
+            case DARK_GREEN -> "深绿风格";
+            case FROST_BLUE -> "冰川极光";
+            case AMETHYST -> "紫晶幻夜";
+            case GOLD_OBSIDIAN -> "鎏金黑曜";
+            case IVORY_LIGHT -> "极简云白";
+        };
+    }
+
+    private static boolean hasControlChars(String s) {
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            if (c < 0x20 || c == 0x7F) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean isFiniteDoubleText(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return false;
+        }
+        try {
+            return Double.isFinite(Double.parseDouble(raw.trim()));
+        } catch (NumberFormatException ignored) {
+            return false;
+        }
+    }
+
+    public static List<String> encodeMutedMap(Map<String, String> muted) {
+        if (muted == null || muted.isEmpty()) {
+            return List.of();
+        }
+        List<String> out = new ArrayList<>(muted.size());
+        for (Map.Entry<String, String> e : muted.entrySet()) {
+            String key = PingSettings.normalizeMuteKey(e.getKey());
+            String val = e.getValue() == null ? "" : e.getValue().trim();
+            if (key.isEmpty()) {
+                continue;
+            }
+            if (val.isEmpty() || val.equalsIgnoreCase(key)) {
+                out.add(key);
+            } else {
+                out.add(key + "=" + val);
+            }
+        }
+        return out;
+    }
+
+    public static Map<String, String> decodeMutedMap(List<String> lines) {
+        Map<String, String> map = new LinkedHashMap<>();
+        if (lines == null) {
+            return map;
+        }
+        for (String line : lines) {
+            if (line == null || line.isBlank()) {
+                continue;
+            }
+            String trimmed = line.trim();
+            int eq = trimmed.indexOf('=');
+            if (eq > 0) {
+                String k = PingSettings.normalizeMuteKey(trimmed.substring(0, eq));
+                String v = trimmed.substring(eq + 1).trim();
+                if (!k.isEmpty()) {
+                    map.put(k, v.isEmpty() ? k : v);
+                }
+            } else {
+                String k = PingSettings.normalizeMuteKey(trimmed);
+                if (!k.isEmpty()) {
+                    map.put(k, trimmed);
+                }
+            }
+        }
+        return map;
+    }
+}

@@ -5,6 +5,7 @@ import com.venus.tools.common.keybind.ToolsKeyMappings;
 import com.venus.tools.common.migrate.DataMigration;
 import com.venus.tools.common.migrate.MigrationReport;
 import com.venus.tools.common.util.ChatUtil;
+import com.venus.tools.emote.EmoteService;
 import com.venus.tools.escape.AutoEscapeManager;
 import com.venus.tools.escape.HealthMonitorManager;
 import com.venus.tools.fashion.command.FashionCommand;
@@ -16,11 +17,17 @@ import com.venus.tools.fashion.cosmetic.WardrobeCollection;
 import com.venus.tools.fashion.gui.WardrobeScreen;
 import com.venus.tools.fashion.ping.PingService;
 import com.venus.tools.fashion.ping.core.PingAction;
+import com.venus.tools.fashion.ping.core.PingPreviewState;
+import com.venus.tools.fashion.ping.render.PingHighlightTracker;
+import com.venus.tools.fashion.ping.render.WorldHighlightRenderer;
 import com.venus.tools.fashion.render.CosmeticAssets;
 import com.venus.tools.fashion.resource.ClientResourceReloader;
 import com.venus.tools.fashion.resource.DefaultPackInstaller;
 import com.venus.tools.fashion.sync.AssetSyncService;
 import com.venus.tools.fashion.sync.SyncService;
+import com.venus.tools.presence.PresenceService;
+import com.venus.tools.tab.EnhancedTabOverlay;
+import com.venus.tools.tab.TabInteractionState;
 import com.venus.tools.waypoint.WaypointManager;
 import com.venus.tools.waypoint.freeze.FreezeManager;
 import net.fabricmc.api.ClientModInitializer;
@@ -258,9 +265,13 @@ public class ToolsClient implements ClientModInitializer {
 
         // 标点：注册 HUD，认证复用上面的 SyncService 会话
         PingService.getInstance().initialize(config);
+
+        // Phase 3：玩家 Bot/AFK 状态拉取 + 表情托盘/中继
+        PresenceService.getInstance().initialize(config);
+        EmoteService.getInstance().initialize(config);
     }
 
-    /** 步骤 11：把三个快捷键接到对应界面。 */
+    /** 步骤 11：把快捷键接到对应界面。 */
     private void registerKeyActions() {
         ToolsKeyMappings.setWaypointAction(() -> {
             Minecraft minecraft = Minecraft.getInstance();
@@ -281,21 +292,33 @@ public class ToolsClient implements ClientModInitializer {
                 PingAction.pingAtCrosshair();
             }
         });
+        ToolsKeyMappings.setPingTickHandler(PingPreviewState::tick);
+        ToolsKeyMappings.setEmoteWheelAction(() -> EmoteService.getInstance().openWheel());
     }
 
     /** 步骤 12：进服 / 退服 / 每 tick / 退出。 */
     private void registerLifecycleEvents() {
-        // 进服：同步层认证（内部会转发 AssetSyncService.onJoin，不重复调用）+ 标点中继启动
+        // 进服：同步层认证（内部会转发 AssetSyncService.onJoin，不重复调用）+ 标点/状态/表情启动
         ClientPlayConnectionEvents.JOIN.register((handler, sender, client) -> {
             runQuietly("进服同步", () -> SyncService.getInstance().onJoin());
             runQuietly("进服标点", () -> PingService.getInstance().onJoin());
+            runQuietly("进服玩家状态", () -> PresenceService.getInstance().onJoin());
+            runQuietly("进服表情", () -> EmoteService.getInstance().onJoin());
         });
 
-        // 退服：清缓存 + 重置逃逸触发状态
+        // 退服：清缓存 + 重置逃逸与 Tab 交互状态
         ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> {
             runQuietly("退服同步", () -> SyncService.getInstance().onDisconnect());
             runQuietly("退服资产下发", () -> AssetSyncService.getInstance().onDisconnect());
             runQuietly("退服标点", () -> PingService.getInstance().onDisconnect());
+            runQuietly("退服玩家状态", () -> PresenceService.getInstance().onDisconnect());
+            runQuietly("退服表情", () -> EmoteService.getInstance().onDisconnect());
+            runQuietly("重置 Tab 交互", TabInteractionState::onDisconnect);
+            runQuietly("清空 Tab 缓存", EnhancedTabOverlay::invalidateCaches);
+            runQuietly("清空 3D 高亮缓存", () -> {
+                PingHighlightTracker.invalidate();
+                WorldHighlightRenderer.invalidate();
+            });
             // triggered 为 true 时不会再次触发，不重置会让切服后逃逸功能一直失效
             runQuietly("重置逃逸状态", () -> {
                 if (autoEscapeManager != null) {
@@ -312,6 +335,9 @@ public class ToolsClient implements ClientModInitializer {
             runQuietly("同步 tick", () -> SyncService.getInstance().tick());
             runQuietly("资产下发 tick", () -> AssetSyncService.getInstance().tick());
             runQuietly("标点 tick", () -> PingService.getInstance().tick());
+            runQuietly("玩家状态 tick", () -> PresenceService.getInstance().tick());
+            runQuietly("表情 tick", () -> EmoteService.getInstance().tick());
+            runQuietly("Tab 交互 tick", () -> TabInteractionState.tick(client));
             // 旧 mod 残留检测 / 迁移结果提示放在 tick 里：
             // 进世界后玩家才看得到聊天栏，且只提示一次
             if (client.player != null) {
@@ -403,6 +429,8 @@ public class ToolsClient implements ClientModInitializer {
 
         // 1) 先停后台网络层（它们还会继续发请求 / 写盘）
         runQuietly("关闭标点子系统", () -> PingService.getInstance().shutdown());
+        runQuietly("关闭表情子系统", () -> EmoteService.getInstance().shutdown());
+        runQuietly("关闭玩家状态子系统", () -> PresenceService.getInstance().shutdown());
         runQuietly("关闭时装同步层", () -> SyncService.getInstance().shutdown());
         runQuietly("关闭时装包自动下发", () -> AssetSyncService.getInstance().shutdown());
 

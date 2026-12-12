@@ -22,6 +22,7 @@ public final class ValueSlider extends AbstractSliderButton {
     private static final int RADIUS = 3;
 
     private final String labelKey;
+    private final boolean valueOnly;
     private final double min;
     private final double max;
     private final double step;
@@ -34,8 +35,22 @@ public final class ValueSlider extends AbstractSliderButton {
     public ValueSlider(int x, int y, int width, int height, String labelKey,
                        double min, double max, double initial, double step, int decimals,
                        Component suffix, DoubleConsumer onChange) {
+        this(x, y, width, height, labelKey, false, min, max, initial, step, decimals, suffix, onChange);
+    }
+
+    /** 构造仅显示数值与后缀的滑条（用于双栏设置列表右侧控件列）。 */
+    public static ValueSlider valueOnly(int x, int y, int width, int height,
+                                        double min, double max, double initial, double step, int decimals,
+                                        Component suffix, DoubleConsumer onChange) {
+        return new ValueSlider(x, y, width, height, null, true, min, max, initial, step, decimals, suffix, onChange);
+    }
+
+    private ValueSlider(int x, int y, int width, int height, String labelKey, boolean valueOnly,
+                        double min, double max, double initial, double step, int decimals,
+                        Component suffix, DoubleConsumer onChange) {
         super(x, y, width, height, Component.empty(), toSliderValue(initial, min, max));
         this.labelKey = labelKey;
+        this.valueOnly = valueOnly;
         this.min = min;
         this.max = max;
         this.step = step;
@@ -127,12 +142,16 @@ public final class ValueSlider extends AbstractSliderButton {
 
     @Override
     protected void updateMessage() {
+        Component valueText = Component.literal(format(currentValue()))
+                .append(suffix == null ? Component.empty() : suffix);
+        if (valueOnly) {
+            setMessage(valueText);
+            return;
+        }
         if (labelKey == null) {
             setMessage(Component.empty());
             return;
         }
-        Component valueText = Component.literal(format(currentValue()))
-                .append(suffix == null ? Component.empty() : suffix);
         setMessage(Component.translatable("vmfashion.gui.settings.slider",
                 Component.translatable(labelKey), valueText));
     }

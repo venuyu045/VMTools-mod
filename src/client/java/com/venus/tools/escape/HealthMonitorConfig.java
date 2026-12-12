@@ -17,8 +17,10 @@ public class HealthMonitorConfig {
 
     private static final Logger LOGGER = LoggerFactory.getLogger("VMTools/HealthMonitor");
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
-    private static final Path CONFIG_PATH = FabricLoader.getInstance().getConfigDir()
-            .resolve("vmtools/health_monitor.json");
+
+    private static Path configPath() {
+        return FabricLoader.getInstance().getConfigDir().resolve("vmtools/health_monitor.json");
+    }
 
     // ==================== 配置项 ====================
 
@@ -44,9 +46,10 @@ public class HealthMonitorConfig {
      * 从文件加载配置
      */
     public static HealthMonitorConfig load() {
-        if (Files.exists(CONFIG_PATH)) {
+        Path path = configPath();
+        if (Files.exists(path)) {
             try {
-                String json = Files.readString(CONFIG_PATH);
+                String json = Files.readString(path);
                 HealthMonitorConfig config = GSON.fromJson(json, HealthMonitorConfig.class);
                 // Gson 对空文件或 "null" 内容会返回 null，必须回退到默认配置
                 if (config == null) {
@@ -67,8 +70,9 @@ public class HealthMonitorConfig {
      */
     public void save() {
         try {
-            Files.createDirectories(CONFIG_PATH.getParent());
-            Files.writeString(CONFIG_PATH, GSON.toJson(this));
+            Path path = configPath();
+            Files.createDirectories(path.getParent());
+            Files.writeString(path, GSON.toJson(this));
         } catch (IOException e) {
             LOGGER.warn("保存血量监控配置文件失败", e);
         }

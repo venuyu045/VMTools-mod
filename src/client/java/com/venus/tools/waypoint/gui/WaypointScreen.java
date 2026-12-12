@@ -7,6 +7,8 @@ import com.venus.tools.common.gui.UIState;
 import com.venus.tools.common.gui.VanillaStyle;
 import com.venus.tools.common.gui.component.ThemedButton;
 import com.venus.tools.common.gui.component.ToastWidget;
+import com.venus.tools.common.config.ConfigEntry;
+import com.venus.tools.common.gui.UnifiedConfigScreen;
 import com.venus.tools.escape.gui.AutoEscapeScreen;
 import com.venus.tools.waypoint.Waypoint;
 import com.venus.tools.waypoint.WaypointGroup;
@@ -959,11 +961,11 @@ public class WaypointScreen extends Screen {
     }
 
     private void openSettings() {
-        this.minecraft.gui.setScreen(new WaypointSettingsScreen(this));
+        this.minecraft.gui.setScreen(new UnifiedConfigScreen(this, ConfigEntry.TabCategory.WAYPOINT));
     }
 
     private void openEscapeScreen() {
-        this.minecraft.gui.setScreen(new AutoEscapeScreen(this));
+        this.minecraft.gui.setScreen(new UnifiedConfigScreen(this, ConfigEntry.TabCategory.ESCAPE));
     }
 
     public void refreshWaypoints() {

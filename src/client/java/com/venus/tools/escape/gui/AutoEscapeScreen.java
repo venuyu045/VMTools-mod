@@ -1,5 +1,6 @@
 package com.venus.tools.escape.gui;
 
+import com.venus.tools.common.gui.UnifiedConfigScreen;
 import com.venus.tools.common.gui.VanillaStyle;
 import com.venus.tools.common.gui.component.ThemedButton;
 import com.venus.tools.common.gui.component.ToastWidget;
@@ -102,6 +103,7 @@ public class AutoEscapeScreen extends Screen {
         // 顶部导航切换与关闭按钮（置于 Header 内）
         int topBtnY = panelY + 4;
         int navBtnW = 86;
+        int allSetBtnW = 66;
         int closeBtnW = 54;
         this.addRenderableWidget(ThemedButton.create(
                 Component.literal("路径点管理"),
@@ -113,6 +115,16 @@ public class AutoEscapeScreen extends Screen {
                 button -> {},
                 panelX + PADDING + navBtnW + 4, topBtnY, navBtnW, 20).withAccented(true);
         this.addRenderableWidget(escapeTabBtn);
+
+        this.addRenderableWidget(ThemedButton.create(
+                Component.literal("全部设置"),
+                button -> {
+                    saveAllConfigs();
+                    if (this.minecraft != null) {
+                        this.minecraft.gui.setScreen(new UnifiedConfigScreen(this));
+                    }
+                },
+                panelX + panelW - PADDING - closeBtnW - 4 - allSetBtnW, topBtnY, allSetBtnW, 20));
 
         this.addRenderableWidget(ThemedButton.create(
                 Component.literal(parent == null ? "关闭" : "返回"),

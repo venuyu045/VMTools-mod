@@ -5,6 +5,8 @@ import com.venus.tools.common.config.PingSettings;
 import com.venus.tools.fashion.ping.PingService;
 import com.venus.tools.fashion.ping.core.ClientContext;
 import com.venus.tools.fashion.ping.core.PingData;
+import com.venus.tools.fashion.ping.core.PingPreviewState;
+import com.venus.tools.fashion.ping.core.PingRaycast;
 import com.venus.tools.fashion.ping.core.PingStore;
 import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.Minecraft;
@@ -12,9 +14,12 @@ import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.renderer.RenderPipelines;
+import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
+import net.minecraft.world.Nameable;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.Vec3;
 
 import java.util.ArrayList;
@@ -110,6 +115,17 @@ public final class PingRenderer {
         String playerName;
         boolean own;
         EntityIconResolver.ResolvedIcon icon;
+
+        // 帧内分组渲染预计算缓存字段（避免 4 个渲染阶段重复计算）
+        float anchorX;
+        float anchorY;
+        float centerX;
+        float centerY;
+        float iconDrawSize;
+        boolean hasEntityIcon;
+        String primaryLine;
+        String detailLine;
+        boolean hasNameLine;
     }
 
     /** 一个待绘制的边缘指示（可变，池化复用）。 */
@@ -182,6 +198,11 @@ public final class PingRenderer {
         PROJECTOR.setView(snapshot.modelView, snapshot.projection,
                 snapshot.cameraX, snapshot.cameraY, snapshot.cameraZ, width, height);
 
+        if (distanceUnit == null) {
+            distanceUnit = Component.translatable("vmfashion.ping.hud.distance.unit").getString();
+        }
+        int guiScale = Math.max(1, minecraft.getWindow().getGuiScale());
+
         PingStore store = PingService.getInstance().relay().store();
         long now = store.now();
         List<PingData> pings = store.snapshot(dimension, now);
@@ -190,14 +211,10 @@ public final class PingRenderer {
             diagLastDrawnMarkers = 0;
             diagLastDrawnEdges = 0;
             diagLastState = "EMPTY_STORE";
+            drawPreviewHud(graphics, minecraft, width, height, guiScale);
             return;
         }
 
-        if (distanceUnit == null) {
-            distanceUnit = Component.translatable("vmfashion.ping.hud.distance.unit").getString();
-        }
-
-        int guiScale = Math.max(1, minecraft.getWindow().getGuiScale());
         float normalPartialTick = deltaTracker == null ? 1.0f : deltaTracker.getGameTimeDeltaPartialTick(true);
         float userScale = Math.max(0.6f, Math.min(1.6f, config.getMarkerScalePercent() / 100.0f));
         UUID self = ClientContext.selfUuid();
@@ -218,6 +235,9 @@ public final class PingRenderer {
                 continue;
             }
             if (!own && !config.isShowOthersPings()) {
+                continue;
+            }
+            if (config.isPlayerMuted(ping.playerUuid(), ping.playerName())) {
                 continue;
             }
 
@@ -280,6 +300,23 @@ public final class PingRenderer {
                     ? EntityIconResolver.resolve(minecraft, ping, liveEntity)
                     : EntityIconResolver.ResolvedIcon.NONE;
 
+            int markerColor = ping.kind().color();
+            String blockName = "";
+            String redstoneSummary = "";
+            if (targetUuid == null && !ping.hasEntityTarget()) {
+                BlockPos blockPos = PingHighlightTracker.resolvePingBlockPos(minecraft.level, ping);
+                if (blockPos != null) {
+                    BlockState state = minecraft.level.getBlockState(blockPos);
+                    blockName = resolveBlockDisplayName(minecraft.level, blockPos, state);
+                    RedstoneBlockAnalyzer.RedstoneInfo redstone =
+                            RedstoneBlockAnalyzer.analyze(state);
+                    if (redstone.redstone()) {
+                        markerColor = redstone.highlightColor();
+                        redstoneSummary = redstone.summary();
+                    }
+                }
+            }
+
             boolean onScreen = !projected.behindCamera
                     && projected.x >= 0f && projected.x <= width
                     && projected.y >= 0f && projected.y <= height;
@@ -305,8 +342,10 @@ public final class PingRenderer {
                 marker.scale = clampScale(WorldProjector.scaleForDistance(distance, 100f)) * userScale;
                 marker.alpha = markerAlpha;
                 marker.ageMs = ping.ageMs(now);
-                marker.color = ping.kind().color();
-                marker.targetName = ping.targetName();
+                marker.color = markerColor;
+                String rawTargetName = ping.targetName();
+                marker.targetName = (rawTargetName != null && !rawTargetName.isBlank()) ? rawTargetName : blockName;
+                marker.detailLine = redstoneSummary;
                 marker.playerName = ping.playerName();
                 marker.own = own;
                 marker.icon = resolvedIcon;
@@ -319,7 +358,7 @@ public final class PingRenderer {
                 item.directionY = directionY;
                 item.angle = EdgeIndicatorMath.angleOf(directionX, directionY);
                 item.side = EdgeIndicatorMath.sideOf(item.angle);
-                item.color = ping.kind().color();
+                item.color = markerColor;
                 item.alpha = Math.max(alpha, 0.42f);
                 item.distance = distance;
                 item.coordinate = edgeCoordinate(item.angle, width, height);
@@ -337,13 +376,21 @@ public final class PingRenderer {
         }
         drawMarkers(graphics, font, markerCount, config, showNames, guiScale);
         if (config.isShowEdgeIndicator() && edgeCount > 0) {
+            graphics.nextStratum();
             drawEdgeIndicators(graphics, font, edgeCount, config, guiScale);
         }
+        drawPreviewHud(graphics, minecraft, width, height, guiScale);
         trimLabelCache(pings.size());
     }
 
     // ==================== 屏幕内标记 ====================
 
+    /**
+     * 按 4 个渲染层级分组绘制屏幕内标点：
+     * 脉冲底纹层 → 徽章底框层 → 实体内图标层 → 文字标签层。
+     *
+     * <p>相比每个标点切换 2~3 次 {@code nextStratum()}，固定 4 个层级可大幅降低 {@code GuiRenderState} 重排开销。
+     */
     private static void drawMarkers(GuiGraphicsExtractor graphics, Font font, int count,
                                     PingSettings config, boolean showNames, int guiScale) {
         if (count <= 0) {
@@ -359,77 +406,182 @@ public final class PingRenderer {
             MARKER_POOL.set(j + 1, current);
         }
         int end = Math.min(count, MAX_MARKERS);
+        boolean showDistance = config.isShowDistance();
+        boolean anyPulse = false;
+        boolean anyEntityIcon = false;
+        boolean anyLabel = false;
+
         for (int i = end - 1; i >= 0; i--) {
-            drawMarker(graphics, font, MARKER_POOL.get(i), config, showNames, guiScale);
+            Marker m = MARKER_POOL.get(i);
+            float popScale = popInScale(m.ageMs);
+            float totalScale = m.scale * popScale;
+            m.hasEntityIcon = m.icon != null && !m.icon.isEmpty();
+            float baseSize = m.hasEntityIcon ? BASE_BADGE_SIZE : BASE_DOT_SIZE;
+            m.iconDrawSize = baseSize * totalScale;
+            // 直接保留亚像素浮点坐标，由 GPU 矩阵平移完成平滑插值，避免离散像素取整导致的视角移动卡顿感
+            m.anchorX = m.screenX;
+            m.anchorY = m.screenY;
+            m.centerX = m.anchorX;
+            m.centerY = m.anchorY - m.iconDrawSize * 0.42f;
+            m.primaryLine = buildPrimaryLabel(m, showDistance);
+            m.hasNameLine = showNames && !m.own && m.playerName != null && !m.playerName.isEmpty();
+
+            if (m.ageMs >= 0 && m.ageMs < PULSE_MS) {
+                anyPulse = true;
+            }
+            if (m.hasEntityIcon) {
+                anyEntityIcon = true;
+            }
+            if ((m.primaryLine != null && !m.primaryLine.isEmpty())
+                    || (m.detailLine != null && !m.detailLine.isEmpty())
+                    || m.hasNameLine) {
+                anyLabel = true;
+            }
+        }
+
+        // 第 1 层：脉冲底纹层
+        if (anyPulse) {
+            for (int i = end - 1; i >= 0; i--) {
+                Marker m = MARKER_POOL.get(i);
+                if (m.ageMs >= 0 && m.ageMs < PULSE_MS) {
+                    float progress = m.ageMs / (float) PULSE_MS;
+                    float easeOut = 1.0f - (1.0f - progress) * (1.0f - progress);
+                    float pulseSize = m.iconDrawSize * (0.95f + easeOut * 1.45f);
+                    float pulseAlpha = m.alpha * (1.0f - easeOut) * 0.85f;
+                    if (pulseAlpha > 0.02f) {
+                        drawTexturedCentered(graphics, TEX_PIN_RING, m.centerX, m.centerY, pulseSize,
+                                WorldProjector.withAlpha(m.color, pulseAlpha));
+                    }
+                }
+            }
             graphics.nextStratum();
+        }
+
+        // 第 2 层：徽章底框 / 定位针主体层
+        for (int i = end - 1; i >= 0; i--) {
+            Marker m = MARKER_POOL.get(i);
+            if (m.hasEntityIcon) {
+                int bgTint = WorldProjector.withAlpha(BADGE_BG_COLOR, m.alpha);
+                int borderTint = WorldProjector.withAlpha(m.color, m.alpha);
+                drawTexturedCentered(graphics, TEX_BADGE_BG, m.centerX, m.centerY, m.iconDrawSize, bgTint);
+                drawTexturedCentered(graphics, TEX_BADGE_BORDER, m.centerX, m.centerY, m.iconDrawSize, borderTint);
+            } else {
+                int dotTint = WorldProjector.withAlpha(m.color, m.alpha);
+                int coreTint = WorldProjector.withAlpha(0xFFFFFFFF, m.alpha * 0.92f);
+                drawTexturedCentered(graphics, TEX_PIN_DOT, m.centerX, m.centerY, m.iconDrawSize, dotTint);
+                drawTexturedCentered(graphics, TEX_PIN_CORE, m.centerX, m.centerY, m.iconDrawSize, coreTint);
+            }
+        }
+
+        // 第 3 层：实体内图标层
+        if (anyEntityIcon) {
+            graphics.nextStratum();
+            for (int i = end - 1; i >= 0; i--) {
+                Marker m = MARKER_POOL.get(i);
+                if (m.hasEntityIcon) {
+                    float innerCenterY = m.centerY - m.iconDrawSize * 0.07f;
+                    float innerIconSize = m.iconDrawSize * 0.56f;
+                    EntityIconResolver.draw(graphics, m.icon, m.centerX, innerCenterY, innerIconSize, m.alpha);
+                }
+            }
+        }
+
+        // 第 4 层：文字标签层
+        if (anyLabel) {
+            graphics.nextStratum();
+            for (int i = end - 1; i >= 0; i--) {
+                Marker m = MARKER_POOL.get(i);
+                boolean hasPrimary = m.primaryLine != null && !m.primaryLine.isEmpty();
+                boolean hasDetail = m.detailLine != null && !m.detailLine.isEmpty();
+                if (!hasPrimary && !hasDetail && !m.hasNameLine) {
+                    continue;
+                }
+                float labelTopY = m.anchorY + 3.0f;
+                int textColor = WorldProjector.withAlpha(0xFFF4F6FA, m.alpha);
+                int backdrop = WorldProjector.withAlpha(LABEL_BACKDROP, m.alpha);
+
+                if (hasPrimary) {
+                    drawCompactPillLabel(graphics, font, m.primaryLine, m.centerX, labelTopY, guiScale, textColor, backdrop);
+                    labelTopY += font.lineHeight + 3.0f;
+                }
+                if (hasDetail) {
+                    int detailColor = WorldProjector.withAlpha(m.color, m.alpha);
+                    drawCompactPillLabel(graphics, font, m.detailLine, m.centerX, labelTopY, guiScale, detailColor, backdrop);
+                    labelTopY += font.lineHeight + 3.0f;
+                }
+                if (m.hasNameLine) {
+                    drawCompactPillLabel(graphics, font, m.playerName, m.centerX, labelTopY, guiScale,
+                            WorldProjector.withAlpha(0xFFB8C0CC, m.alpha), backdrop);
+                }
+            }
         }
     }
 
-    private static void drawMarker(GuiGraphicsExtractor graphics, Font font, Marker marker,
-                                   PingSettings config, boolean showNames, int guiScale) {
-        float popScale = popInScale(marker.ageMs);
-        float totalScale = marker.scale * popScale;
-        boolean hasEntityIcon = marker.icon != null && !marker.icon.isEmpty();
+    /** 长按标点预览准星信息浮窗（显示方块/实体名称、红石实时参数与取消提示）。 */
+    private static void drawPreviewHud(GuiGraphicsExtractor graphics, Minecraft minecraft,
+                                       int width, int height, int guiScale) {
+        if (!PingPreviewState.isPreviewing()) {
+            return;
+        }
+        PingPreviewState.refreshInRenderFrame(minecraft);
+        PingRaycast.Target target = PingPreviewState.currentTarget();
+        Font font = minecraft.font;
+        float centerX = width * 0.5f;
+        float topY = height * 0.5f + 16.0f;
+        int backdrop = 0xB80D1017;
 
-        float baseSize = hasEntityIcon ? BASE_BADGE_SIZE : BASE_DOT_SIZE;
-        float iconDrawSize = baseSize * totalScale;
-        // 统一把标点基准锚点对齐到物理像素网格，图标、头像与文字胶囊共享同源位置，避免相对跳动撕裂
-        float anchorX = snapToPhysicalPixel(marker.screenX, guiScale);
-        float anchorY = snapToPhysicalPixel(marker.screenY, guiScale);
-        // 锚尖在 64x64 贴图的底部（~56/64），把锚点对齐在目标坐标正上方
-        float centerX = anchorX;
-        float anchorOffsetY = iconDrawSize * 0.42f;
-        float centerY = anchorY - anchorOffsetY;
+        graphics.nextStratum();
 
-        // 1. 脉冲波纹（新建前 520ms）
-        if (marker.ageMs >= 0 && marker.ageMs < PULSE_MS) {
-            float progress = marker.ageMs / (float) PULSE_MS;
-            float easeOut = 1.0f - (1.0f - progress) * (1.0f - progress);
-            float pulseSize = iconDrawSize * (0.95f + easeOut * 1.45f);
-            float pulseAlpha = marker.alpha * (1.0f - easeOut) * 0.85f;
-            if (pulseAlpha > 0.02f) {
-                drawTexturedCentered(graphics, TEX_PIN_RING, centerX, centerY, pulseSize,
-                        WorldProjector.withAlpha(marker.color, pulseAlpha));
-            }
+        if (target == null) {
+            drawCompactPillLabel(graphics, font, "无有效目标（对准方块或实体）", centerX, topY,
+                    guiScale, 0xFFB8C0CC, backdrop);
+            drawCompactPillLabel(graphics, font, "松开标点 · 右键 / Esc 取消", centerX,
+                    topY + font.lineHeight + 4.0f, guiScale, 0xFF8C96A6, backdrop);
+            return;
         }
 
-        // 2. 标点主体：实体徽章 vs 纯位置定位针
-        if (hasEntityIcon) {
-            int bgTint = WorldProjector.withAlpha(BADGE_BG_COLOR, marker.alpha);
-            int borderTint = WorldProjector.withAlpha(marker.color, marker.alpha);
-            drawTexturedCentered(graphics, TEX_BADGE_BG, centerX, centerY, iconDrawSize, bgTint);
-            drawTexturedCentered(graphics, TEX_BADGE_BORDER, centerX, centerY, iconDrawSize, borderTint);
-            // 隔离物品/头像与边框层，避免 GuiRenderState 在微移时重排遮挡顺序
-            graphics.nextStratum();
-            // 贴图里的方框中心略偏上（y = 27.5/64 ≈ -0.07h），使实体图标居中于框内
-            float innerCenterY = centerY - iconDrawSize * 0.07f;
-            float innerIconSize = iconDrawSize * 0.56f;
-            EntityIconResolver.draw(graphics, marker.icon, centerX, innerCenterY, innerIconSize, marker.alpha);
+        double dist = 0.0d;
+        if (minecraft.getCameraEntity() != null) {
+            Vec3 eye = minecraft.getCameraEntity().getEyePosition(1.0f);
+            dist = eye.distanceTo(new Vec3(target.x(), target.y(), target.z()));
+        }
+        String distText = dist < 10.0d
+                ? String.format(Locale.ROOT, "%.1f %s", dist, distanceUnit)
+                : Math.round(dist) + " " + distanceUnit;
+
+        String titleLine;
+        String extraLine = "";
+        int accentColor = target.kind().color();
+
+        if (target.isBlock()) {
+            BlockState state = minecraft.level.getBlockState(target.blockPos());
+            String blockName = state.getBlock().getName().getString();
+            MultiBlockResolver.ResolvedBlock resolved = MultiBlockResolver.resolve(
+                    minecraft.level, target.blockPos(), state);
+            if (resolved != null && resolved.multiBlock()) {
+                blockName = blockName + " (复合)";
+            }
+            RedstoneBlockAnalyzer.RedstoneInfo redstone = RedstoneBlockAnalyzer.analyze(state);
+            if (redstone.redstone()) {
+                accentColor = redstone.highlightColor();
+                extraLine = redstone.summary();
+            }
+            titleLine = blockName + " · " + distText;
         } else {
-            int dotTint = WorldProjector.withAlpha(marker.color, marker.alpha);
-            int coreTint = WorldProjector.withAlpha(0xFFFFFFFF, marker.alpha * 0.92f);
-            drawTexturedCentered(graphics, TEX_PIN_DOT, centerX, centerY, iconDrawSize, dotTint);
-            drawTexturedCentered(graphics, TEX_PIN_CORE, centerX, centerY, iconDrawSize, coreTint);
+            String entityName = target.entityName() == null || target.entityName().isBlank()
+                    ? "实体"
+                    : target.entityName();
+            titleLine = entityName + " · " + distText;
         }
 
-        // 3. 下方紧凑文字标签：实体名 + 距离（物理像素对齐平移，消除整数像素跳变闪烁）
-        String primaryLine = buildPrimaryLabel(marker, config.isShowDistance());
-        boolean hasNameLine = showNames && !marker.own && marker.playerName != null && !marker.playerName.isEmpty();
-        if ((primaryLine != null && !primaryLine.isEmpty()) || hasNameLine) {
-            graphics.nextStratum();
-            float labelTopY = anchorY + 3.0f;
-            int textColor = WorldProjector.withAlpha(0xFFF4F6FA, marker.alpha);
-            int backdrop = WorldProjector.withAlpha(LABEL_BACKDROP, marker.alpha);
-
-            if (primaryLine != null && !primaryLine.isEmpty()) {
-                drawCompactPillLabel(graphics, font, primaryLine, centerX, labelTopY, guiScale, textColor, backdrop);
-                labelTopY += font.lineHeight + 3.0f;
-            }
-            if (hasNameLine) {
-                drawCompactPillLabel(graphics, font, marker.playerName, centerX, labelTopY, guiScale,
-                        WorldProjector.withAlpha(0xFFB8C0CC, marker.alpha), backdrop);
-            }
+        drawCompactPillLabel(graphics, font, titleLine, centerX, topY, guiScale, accentColor, backdrop);
+        topY += font.lineHeight + 4.0f;
+        if (!extraLine.isEmpty()) {
+            drawCompactPillLabel(graphics, font, extraLine, centerX, topY, guiScale, 0xFFF4F6FA, backdrop);
+            topY += font.lineHeight + 4.0f;
         }
+        drawCompactPillLabel(graphics, font, "松开确认 · 右键 / Esc 取消", centerX, topY,
+                guiScale, 0xFF9BA5B4, backdrop);
     }
 
     private static String buildPrimaryLabel(Marker marker, boolean showDistance) {
@@ -470,8 +622,8 @@ public final class PingRenderer {
             return;
         }
         int textWidth = font.width(text);
-        float alignedX = snapToPhysicalPixel(centerX - textWidth * 0.5f, guiScale);
-        float alignedY = snapToPhysicalPixel(topY, guiScale);
+        float alignedX = centerX - textWidth * 0.5f;
+        float alignedY = topY;
         var pose = graphics.pose();
         pose.pushMatrix();
         try {
@@ -528,7 +680,6 @@ public final class PingRenderer {
                     : null;
             EdgeIndicator.draw(graphics, font, item.directionX, item.directionY,
                     color, distance, textColor, slots[i], item.icon, item.alpha);
-            graphics.nextStratum();
         }
     }
 
@@ -558,13 +709,24 @@ public final class PingRenderer {
         return EDGE_POOL.get(index);
     }
 
-    private static float clampScale(float scale) {
-        return Math.max(MIN_SCALE, Math.min(MAX_SCALE, scale));
+    private static String resolveBlockDisplayName(ClientLevel level, BlockPos pos, BlockState state) {
+        if (state == null || state.isAir()) {
+            return "";
+        }
+        String blockName = state.getBlock().getName().getString();
+        String base = blockName == null ? "" : blockName.trim();
+        if (level != null && pos != null && level.getBlockEntity(pos) instanceof Nameable nameable
+                && nameable.hasCustomName() && nameable.getCustomName() != null) {
+            String custom = nameable.getCustomName().getString();
+            if (custom != null && !custom.isBlank() && !custom.trim().equals(base)) {
+                return base.isEmpty() ? custom.trim() : base + " (" + custom.trim() + ")";
+            }
+        }
+        return base;
     }
 
-    private static float snapToPhysicalPixel(float value, int guiScale) {
-        int safeScale = Math.max(1, guiScale);
-        return Math.round(value * safeScale) / (float) safeScale;
+    private static float clampScale(float scale) {
+        return Math.max(MIN_SCALE, Math.min(MAX_SCALE, scale));
     }
 
     /** 距离文字（<10 格保留 1 位小数，>=10 格取整，更干净不冗长；避免 10.0 临界缓存键碰撞）。 */
@@ -576,17 +738,17 @@ public final class PingRenderer {
         }
         long roundedTenths = Math.round(Math.max(0.0d, distance) * 10.0d);
         int bucket;
-        String value;
         if (roundedTenths < 100L) {
             bucket = (int) roundedTenths;
-            value = String.format(Locale.ROOT, "%.1f", roundedTenths / 10.0d);
         } else {
             long roundedWhole = Math.round(distance);
             bucket = 10_000 + (int) Math.min(Integer.MAX_VALUE - 10_000L, roundedWhole);
-            value = String.valueOf(roundedWhole);
         }
         if (bucket != label.bucket) {
             label.bucket = bucket;
+            String value = roundedTenths < 100L
+                    ? String.format(Locale.ROOT, "%.1f", roundedTenths / 10.0d)
+                    : String.valueOf(bucket - 10_000);
             label.text = value + " " + distanceUnit;
         }
         return label;
@@ -607,5 +769,7 @@ public final class PingRenderer {
         LABEL_CACHE.clear();
         SEEN_LIVE_POS.clear();
         lastRenderedLevel = null;
+        PingHighlightTracker.invalidate();
+        WorldHighlightRenderer.invalidate();
     }
 }

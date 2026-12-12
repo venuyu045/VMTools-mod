@@ -99,6 +99,16 @@ public final class ToolsPaths {
         return root().resolve("ui_state.json");
     }
 
+    /** 全键盘键位记忆备忘 {@code config/toolsmod/keymap_notes.json}。 */
+    public static Path keymapNotes() {
+        return root().resolve("keymap_notes.json");
+    }
+
+    /** 键位记忆备忘备份 {@code config/toolsmod/keymap_notes.backup.json}。 */
+    public static Path keymapNotesBackup() {
+        return root().resolve("keymap_notes.backup.json");
+    }
+
     // ==================== 认证与同步 ====================
 
     /** 认证会话 {@code config/toolsmod/session.json}（权限 600）。 */
@@ -158,6 +168,11 @@ public final class ToolsPaths {
     /** 诊断导出目录 {@code config/toolsmod/diag/}。 */
     public static Path diag() {
         return root().resolve("diag");
+    }
+
+    /** 自定义表情 PNG 目录 {@code config/toolsmod/emotes/}。 */
+    public static Path emotesDir() {
+        return root().resolve("emotes");
     }
 
     // ==================== 迁移相关 ====================

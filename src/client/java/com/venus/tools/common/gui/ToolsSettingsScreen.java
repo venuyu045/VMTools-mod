@@ -1,6 +1,7 @@
 package com.venus.tools.common.gui;
 
 import com.venus.tools.ToolsClient;
+import com.venus.tools.common.config.ConfigEntry;
 import com.venus.tools.common.config.ToolsConfig;
 import com.venus.tools.common.config.UiStyle;
 import com.venus.tools.common.config.UiTheme;
@@ -49,9 +50,9 @@ public final class ToolsSettingsScreen extends Screen {
                 : ToolsClient.getInstance().getConfig();
     }
 
-    /** Mod Menu 的入口工厂。 */
+    /** 统一设置入口工厂（Phase 1 起转发到 {@link UnifiedConfigScreen}）。 */
     public static Screen createScreen(Screen parent) {
-        return new ToolsSettingsScreen(parent);
+        return new UnifiedConfigScreen(parent);
     }
 
     @Override
@@ -121,21 +122,11 @@ public final class ToolsSettingsScreen extends Screen {
     // ==================== 各子系统导航 ====================
 
     private void openWaypointSettings() {
-        try {
-            com.venus.tools.waypoint.gui.WaypointSettingsScreen screen =
-                    new com.venus.tools.waypoint.gui.WaypointSettingsScreen(this);
-            setScreenSafely(screen);
-        } catch (Throwable t) {
-            ToolsClient.LOGGER.error("打开路径点设置失败", t);
-        }
+        setScreenSafely(new UnifiedConfigScreen(this, ConfigEntry.TabCategory.WAYPOINT));
     }
 
     private void openFashionSettings() {
-        try {
-            setScreenSafely(com.venus.tools.fashion.gui.SettingsScreen.createScreen(this));
-        } catch (Throwable t) {
-            ToolsClient.LOGGER.error("打开时装设置失败", t);
-        }
+        setScreenSafely(new UnifiedConfigScreen(this, ConfigEntry.TabCategory.FASHION));
     }
 
     private void openWardrobe() {
@@ -147,19 +138,11 @@ public final class ToolsSettingsScreen extends Screen {
     }
 
     private void openPingSettings() {
-        try {
-            setScreenSafely(new com.venus.tools.fashion.gui.PingSettingsScreen(this));
-        } catch (Throwable t) {
-            ToolsClient.LOGGER.error("打开标点设置失败", t);
-        }
+        setScreenSafely(new UnifiedConfigScreen(this, ConfigEntry.TabCategory.PING));
     }
 
     private void openEscapeScreen() {
-        try {
-            setScreenSafely(new com.venus.tools.escape.gui.AutoEscapeScreen(this));
-        } catch (Throwable t) {
-            ToolsClient.LOGGER.error("打开自动逃逸设置失败", t);
-        }
+        setScreenSafely(new UnifiedConfigScreen(this, ConfigEntry.TabCategory.ESCAPE));
     }
 
     /** 切界面统一走这里，避免每个调用点各写一遍空判断。 */

@@ -27,10 +27,15 @@ public final class WaypointSettings {
     /** 绕过移动检测（传送时冻结移动包）。 */
     private boolean freezeEnabled = true;
 
+    /** Tab 列表快捷传送命令模板（支持 {@code {player}} 占位符）。 */
+    private String quickTeleportCommand = "/tpa {player}";
+
     /** 把越界值拉回合法区间。 */
     void sanitize() {
         confirmCommand = confirmCommand == null ? "" : confirmCommand.trim();
         confirmDelay = Math.max(100, Math.min(2000, confirmDelay));
+        quickTeleportCommand = quickTeleportCommand == null || quickTeleportCommand.isBlank()
+                ? "/tpa {player}" : quickTeleportCommand.trim();
     }
 
     public boolean isAutoConfirmTeleport() {
@@ -63,5 +68,15 @@ public final class WaypointSettings {
 
     public void setFreezeEnabled(boolean freezeEnabled) {
         this.freezeEnabled = freezeEnabled;
+    }
+
+    public String getQuickTeleportCommand() {
+        return quickTeleportCommand == null || quickTeleportCommand.isBlank()
+                ? "/tpa {player}" : quickTeleportCommand.trim();
+    }
+
+    public void setQuickTeleportCommand(String quickTeleportCommand) {
+        this.quickTeleportCommand = quickTeleportCommand == null || quickTeleportCommand.isBlank()
+                ? "/tpa {player}" : quickTeleportCommand.trim();
     }
 }

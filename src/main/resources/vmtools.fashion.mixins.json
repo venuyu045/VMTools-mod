@@ -16,8 +16,12 @@
     "SpinAttackEffectLayerMixin",
     "StuckInBodyLayerMixin",
     "WingsLayerMixin",
+    "ping.EntityRendererMixin",
     "ping.GameRendererMixin",
-    "ping.MinecraftPickBlockMixin"
+    "ping.LevelRendererMixin",
+    "ping.MinecraftEntityGlowMixin",
+    "ping.MinecraftPickBlockMixin",
+    "ping.RenderTypeInvoker"
   ],
   "injectors": {
     "defaultRequire": 0

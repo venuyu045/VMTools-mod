@@ -1,7 +1,9 @@
 package com.venus.tools.fashion.gui;
 
+import com.venus.tools.common.config.ConfigEntry;
 import com.venus.tools.common.config.UiStyle;
 import com.venus.tools.ToolsClient;
+import com.venus.tools.common.gui.UnifiedConfigScreen;
 import com.venus.tools.fashion.config.ConfigReloader;
 import com.venus.tools.common.config.ToolsConfig;
 import com.venus.tools.common.gui.component.ThemedButton;
@@ -108,9 +110,9 @@ public final class SettingsScreen extends Screen {
         loadFromConfig(currentConfig());
     }
 
-    /** Mod Menu / 命令用的工厂方法。 */
+    /** Mod Menu / 命令用的工厂方法（统一重定向到全部设置页）。 */
     public static Screen createScreen(Screen parent) {
-        return new SettingsScreen(parent);
+        return new UnifiedConfigScreen(parent, ConfigEntry.TabCategory.FASHION);
     }
 
     /** 当前配置；预览器 / 初始化早期可能为 null，调用方按默认值兜底。 */
@@ -332,10 +334,10 @@ public final class SettingsScreen extends Screen {
 
     // ==================== 动作 ====================
 
-    /** 打开标点设置（返回时回到本界面，改动仍需在本界面点「完成」才写盘）。 */
+    /** 打开标点设置（统一重定向到全部设置页的标点分类）。 */
     private void openPingSettings() {
         if (this.minecraft != null) {
-            this.minecraft.gui.setScreen(new PingSettingsScreen(this));
+            this.minecraft.gui.setScreen(new UnifiedConfigScreen(this, ConfigEntry.TabCategory.PING));
         }
     }
 

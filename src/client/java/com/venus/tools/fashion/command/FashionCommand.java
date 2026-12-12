@@ -4,6 +4,7 @@ import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import com.venus.tools.ToolsClient;
 import com.venus.tools.fashion.config.ConfigReloader;
+import com.venus.tools.common.config.ConfigEntry;
 import com.venus.tools.common.config.ToolsConfig;
 import com.venus.tools.fashion.cosmetic.CosmeticDefinition;
 import com.venus.tools.fashion.cosmetic.CosmeticPack;
@@ -11,7 +12,11 @@ import com.venus.tools.fashion.cosmetic.CosmeticRegistry;
 import com.venus.tools.fashion.cosmetic.LocalLoadout;
 import com.venus.tools.fashion.cosmetic.PackLoader;
 import com.venus.tools.fashion.cosmetic.WardrobeCollection;
+import com.venus.tools.common.gui.KeymapMemoryScreen;
+import com.venus.tools.common.gui.UnifiedConfigScreen;
 import com.venus.tools.common.keybind.ToolsKeyMappings;
+import com.venus.tools.emote.EmoteRegistry;
+import com.venus.tools.emote.EmoteService;
 import com.venus.tools.fashion.gui.WardrobeScreen;
 import com.venus.tools.fashion.loadout.LoadoutService;
 import com.venus.tools.fashion.loadout.WornCosmetic;
@@ -26,6 +31,7 @@ import net.fabricmc.fabric.api.client.command.v2.ClientCommands;
 import net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallback;
 import net.fabricmc.fabric.api.client.command.v2.FabricClientCommandSource;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.screens.ChatScreen;
 import net.minecraft.commands.CommandBuildContext;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
@@ -74,6 +80,7 @@ public final class FashionCommand {
                 // 打开衣柜界面（gui 是 open 的别名，玩家更可能先猜 gui）
                 .then(ClientCommands.literal("open").executes(ctx -> open(ctx.getSource())))
                 .then(ClientCommands.literal("gui").executes(ctx -> open(ctx.getSource())))
+                .then(ClientCommands.literal("settings").executes(ctx -> openUnifiedSettings(ConfigEntry.TabCategory.FASHION)))
                 // 配置热更新：/vmfashion config reload（等价于旧的 /vmfashion reload，但会重读 config.json）
                 .then(ClientCommands.literal("config")
                         .then(ClientCommands.literal("reload")
@@ -99,17 +106,28 @@ public final class FashionCommand {
         PingCommand.attach(root);
         dispatcher.register(root);
 
-        // 统一入口别名：/vmtools fashion <同样的子树>
-        // redirect 需要 CommandNode 而不是 builder，所以先取已注册的节点
+        // 统一入口：/vmtools、/vmtools settings、/vmtools keymap、/vmtools emote、/vmtools ping ...、/vmtools fashion <同子树>
         try {
+            var vmtoolsRoot = ClientCommands.literal("vmtools")
+                    .executes(ctx -> openUnifiedSettings(null))
+                    .then(ClientCommands.literal("settings").executes(ctx -> openUnifiedSettings(null)))
+                    .then(ClientCommands.literal("config").executes(ctx -> openUnifiedSettings(null)))
+                    .then(ClientCommands.literal("keymap").executes(ctx -> openKeymap()))
+                    .then(ClientCommands.literal("emote")
+                            .executes(ctx -> openEmoteWheel(ctx.getSource()))
+                            .then(ClientCommands.literal("reload")
+                                    .executes(ctx -> reloadEmotes(ctx.getSource())))
+                            .then(ClientCommands.argument("id", StringArgumentType.word())
+                                    .executes(ctx -> sendEmoteById(ctx.getSource(), StringArgumentType.getString(ctx, "id")))));
+            PingCommand.attach(vmtoolsRoot);
             var fashionNode = dispatcher.getRoot().getChild("vmfashion");
             if (fashionNode != null) {
-                dispatcher.register(ClientCommands.literal("vmtools")
-                        .then(ClientCommands.literal("fashion").redirect(fashionNode)));
+                vmtoolsRoot.then(ClientCommands.literal("fashion").redirect(fashionNode));
             }
+            dispatcher.register(vmtoolsRoot);
         } catch (Throwable t) {
             // 别名注册失败不影响主命令
-            ToolsClient.LOGGER.warn("注册 /vmtools fashion 别名失败: {}", t.toString());
+            ToolsClient.LOGGER.warn("注册 /vmtools 命令入口失败: {}", t.toString());
         }
     }
 
@@ -225,6 +243,64 @@ public final class FashionCommand {
     private static int open(FabricClientCommandSource source) {
         WardrobeScreen.open();
         source.sendFeedback(feedback("vmfashion.command.open", ToolsKeyMappings.wardrobeKeyName()));
+        return 1;
+    }
+
+    /** 打开仿 malilib 全部设置页（/vmtools settings）。通过 mc.execute 投递，避免 ChatScreen 关闭时立即清屏。 */
+    private static int openUnifiedSettings(ConfigEntry.TabCategory initialTab) {
+        Minecraft mc = Minecraft.getInstance();
+        if (mc == null) {
+            return 0;
+        }
+        mc.execute(() -> {
+            var current = mc.gui.screen();
+            var parent = current instanceof ChatScreen ? null : current;
+            mc.gui.setScreen(new UnifiedConfigScreen(parent, initialTab));
+        });
+        return 1;
+    }
+
+    /** 打开全键盘键位记忆本（/vmtools keymap）。 */
+    private static int openKeymap() {
+        Minecraft mc = Minecraft.getInstance();
+        if (mc == null) {
+            return 0;
+        }
+        mc.execute(() -> {
+            var current = mc.gui.screen();
+            var parent = current instanceof ChatScreen ? null : current;
+            mc.gui.setScreen(new KeymapMemoryScreen(parent));
+        });
+        return 1;
+    }
+
+    /** 打开表情托盘（/vmtools emote）。 */
+    private static int openEmoteWheel(FabricClientCommandSource source) {
+        Minecraft mc = Minecraft.getInstance();
+        if (mc == null) {
+            return 0;
+        }
+        mc.execute(() -> mc.gui.setScreen(new com.venus.tools.emote.EmoteWheelScreen()));
+        return 1;
+    }
+
+    /** 重载本地与自定义表情目录（/vmtools emote reload）。 */
+    private static int reloadEmotes(FabricClientCommandSource source) {
+        EmoteRegistry.getInstance().invalidateTextures();
+        int count = EmoteRegistry.getInstance().reload();
+        source.sendFeedback(Component.literal("[VMTools] 已重新加载 " + count + " 个表情"));
+        return 1;
+    }
+
+    /** 直接按 ID 发送头顶表情（/vmtools emote <id>）。 */
+    private static int sendEmoteById(FabricClientCommandSource source, String emoteId) {
+        EmoteRegistry.EmoteDef def = EmoteRegistry.getInstance().find(emoteId);
+        if (def == null) {
+            source.sendFeedback(Component.literal("[VMTools] 未找到表情: " + emoteId));
+            return 0;
+        }
+        EmoteService.getInstance().sendEmote(def);
+        source.sendFeedback(Component.literal("[VMTools] 已发送表情: " + def.displayName()));
         return 1;
     }
 

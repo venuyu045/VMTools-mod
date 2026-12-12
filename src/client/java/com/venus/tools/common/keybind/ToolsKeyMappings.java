@@ -9,6 +9,8 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 
+import java.util.function.Consumer;
+
 /**
  * 全模组快捷键注册与消费。
  *
@@ -60,6 +62,8 @@ public final class ToolsKeyMappings {
     public static final String KEY_NAME_WARDROBE = "key.vmfashion.open_wardrobe";
     /** 标点按键翻译键（<b>不可改</b>，见类注释）。 */
     public static final String KEY_NAME_PING = "key.vmfashion.ping";
+    /** 表情托盘按键翻译键（Phase 3 新增，默认 G）。 */
+    public static final String KEY_NAME_EMOTE_WHEEL = "key.vmtools.emote_wheel";
 
     /** 路径点默认键：M。 */
     private static final int DEFAULT_WAYPOINT = InputConstants.KEY_M;
@@ -67,18 +71,25 @@ public final class ToolsKeyMappings {
     private static final int DEFAULT_WARDROBE = InputConstants.KEY_K;
     /** 标点默认键：鼠标中键。 */
     private static final int DEFAULT_PING = InputConstants.MOUSE_BUTTON_MIDDLE;
+    /** 表情托盘默认键：G。 */
+    private static final int DEFAULT_EMOTE_WHEEL = InputConstants.KEY_G;
 
     private static KeyMapping waypointKey;
     private static KeyMapping wardrobeKey;
     private static KeyMapping pingKey;
+    private static KeyMapping emoteWheelKey;
     private static boolean registered;
 
     /** 路径点按键按下时的动作（由 P4 注册）。 */
     private static Runnable waypointAction;
     /** 衣柜按键按下时的动作（由 P5 注册）。 */
     private static Runnable wardrobeAction;
-    /** 标点按键按下时的动作（由 P6 注册）。 */
+    /** 标点按键按下时的动作（兼容旧入口）。 */
     private static Runnable pingAction;
+    /** 表情托盘按键按下时的动作（Phase 3 注册）。 */
+    private static Runnable emoteWheelAction;
+    /** 标点按键每 tick 状态机驱动器（支持短按标点 + 长按高亮预览）。 */
+    private static Consumer<Minecraft> pingTickHandler;
 
     private ToolsKeyMappings() {
     }
@@ -97,6 +108,7 @@ public final class ToolsKeyMappings {
         waypointKey = registerOne(KEY_NAME_WAYPOINT, InputConstants.Type.KEYBOARD, DEFAULT_WAYPOINT);
         wardrobeKey = registerOne(KEY_NAME_WARDROBE, InputConstants.Type.KEYBOARD, DEFAULT_WARDROBE);
         pingKey = registerOne(KEY_NAME_PING, InputConstants.Type.MOUSE, DEFAULT_PING);
+        emoteWheelKey = registerOne(KEY_NAME_EMOTE_WHEEL, InputConstants.Type.KEYBOARD, DEFAULT_EMOTE_WHEEL);
 
         ClientTickEvents.END_CLIENT_TICK.register(ToolsKeyMappings::tick);
     }
@@ -149,7 +161,12 @@ public final class ToolsKeyMappings {
             // 仍然要把积压的点击消费掉，否则关掉界面后会连续触发
             consumeAll(waypointKey);
             consumeAll(wardrobeKey);
-            consumeAll(pingKey);
+            consumeAll(emoteWheelKey);
+            if (pingTickHandler != null) {
+                pingTickHandler.accept(minecraft);
+            } else {
+                consumeAll(pingKey);
+            }
             return;
         }
         if (consumeAll(waypointKey) && waypointAction != null) {
@@ -160,7 +177,17 @@ public final class ToolsKeyMappings {
             runSafely("衣柜", wardrobeAction);
             return;
         }
-        if (consumeAll(pingKey) && pingAction != null && minecraft.player != null) {
+        if (consumeAll(emoteWheelKey) && emoteWheelAction != null) {
+            runSafely("表情托盘", emoteWheelAction);
+            return;
+        }
+        if (pingTickHandler != null) {
+            try {
+                pingTickHandler.accept(minecraft);
+            } catch (Throwable t) {
+                ToolsClient.LOGGER.error("执行标点预览状态机失败", t);
+            }
+        } else if (consumeAll(pingKey) && pingAction != null && minecraft.player != null) {
             runSafely("标点", pingAction);
         }
     }
@@ -207,6 +234,16 @@ public final class ToolsKeyMappings {
         pingAction = action;
     }
 
+    /** 注册标点长/短按状态机回调（Phase 2 调用）。 */
+    public static void setPingTickHandler(Consumer<Minecraft> handler) {
+        pingTickHandler = handler;
+    }
+
+    /** 注册表情托盘快捷键动作（Phase 3 调用）。 */
+    public static void setEmoteWheelAction(Runnable action) {
+        emoteWheelAction = action;
+    }
+
     // ==================== 查询（渲染 / 命中判断 / 命令提示用） ====================
 
     /** 路径点按键（未注册时返回 {@code null}）。 */
@@ -229,6 +266,11 @@ public final class ToolsKeyMappings {
         return pingKey;
     }
 
+    /** 表情托盘按键（未注册时返回 {@code null}）。 */
+    public static KeyMapping emoteWheelKey() {
+        return emoteWheelKey;
+    }
+
     /** 路径点绑定键的可读名称，用于命令提示 / 文档。 */
     public static String waypointKeyName() {
         return readableName(waypointKey, "M");
@@ -242,6 +284,11 @@ public final class ToolsKeyMappings {
     /** 标点绑定键的可读名称，用于命令提示 / 文档。 */
     public static String pingKeyName() {
         return readableName(pingKey, "Mouse Middle");
+    }
+
+    /** 表情托盘绑定键的可读名称，用于命令提示 / 文档。 */
+    public static String emoteWheelKeyName() {
+        return readableName(emoteWheelKey, "G");
     }
 
     /** 取按键的可读名称；未注册或取名字失败时返回兜底文案。 */

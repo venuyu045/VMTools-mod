@@ -1,9 +1,11 @@
 package com.venus.tools.fashion.ping.core;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
@@ -40,8 +42,15 @@ public final class PingStore {
      * {@code putAll} 并发时，B 可能基于旧值判断后写回更小的值，让游标回退、服务端重放旧标点。
      */
     private final AtomicLong lastSeq = new AtomicLong(0L);
+    /** 单调递增版本号：每次集合内容变化时递增，供渲染侧复用快照列表。 */
+    private final AtomicLong version = new AtomicLong(0L);
     /** 服务端时钟。 */
     private final PingClock clock = new PingClock();
+    /** 最近一次排序快照缓存（按 version + dimension + 最早过期时间判定有效性）。 */
+    private volatile SnapshotCache cachedSnapshot;
+
+    private record SnapshotCache(long version, String dimension, long nextExpireMs, List<PingData> list) {
+    }
 
     public PingClock clock() {
         return clock;
@@ -49,6 +58,11 @@ public final class PingStore {
 
     public long lastSeq() {
         return lastSeq.get();
+    }
+
+    /** 当前仓库数据版本号（每次增删改清递增）。 */
+    public long version() {
+        return version.get();
     }
 
     /** 插入/替换一条标点（同 id 覆盖，保证长轮询重放不会出现重复标记）。 */
@@ -59,6 +73,7 @@ public final class PingStore {
         pings.put(data.id(), data);
         lastSeq.accumulateAndGet(data.seq(), Math::max);
         trimToLimit();
+        version.incrementAndGet();
     }
 
     /** 批量插入（长轮询一帧返回多条）。 */
@@ -66,19 +81,24 @@ public final class PingStore {
         if (batch == null || batch.isEmpty()) {
             return;
         }
+        boolean changed = false;
         for (PingData data : batch) {
             if (data != null) {
                 pings.put(data.id(), data);
                 lastSeq.accumulateAndGet(data.seq(), Math::max);
+                changed = true;
             }
         }
-        trimToLimit();
+        if (changed) {
+            trimToLimit();
+            version.incrementAndGet();
+        }
     }
 
     /** 移除一条（例如服务端撤回或刷新同一实体的旧标点）。 */
     public void remove(String id) {
-        if (id != null) {
-            pings.remove(id);
+        if (id != null && pings.remove(id) != null) {
+            version.incrementAndGet();
         }
     }
 
@@ -89,51 +109,86 @@ public final class PingStore {
         if (targetUuid == null) {
             return;
         }
+        boolean[] removed = {false};
         pings.entrySet().removeIf(entry -> {
             PingData ping = entry.getValue();
             if (!targetUuid.equals(ping.targetUuid())) {
                 return false;
             }
-            return ownerUuid == null || ping.isOwn(ownerUuid);
+            if (ownerUuid == null || ping.isOwn(ownerUuid)) {
+                removed[0] = true;
+                return true;
+            }
+            return false;
         });
+        if (removed[0]) {
+            version.incrementAndGet();
+        }
     }
 
     /** 清理所有已过期的标点；返回清理条数（诊断用）。 */
     public int expire(long nowMs) {
         int before = pings.size();
         pings.entrySet().removeIf(entry -> entry.getValue().expired(nowMs));
-        return before - pings.size();
+        int removed = before - pings.size();
+        if (removed > 0) {
+            version.incrementAndGet();
+        }
+        return removed;
     }
 
     /**
-     * 渲染快照：按 {@code seq} 升序（先来的先画，后来的压在上面），已过期的顺手剔除。
+     * 渲染快照：按 {@code serverTime, seq} 升序（先来的先画，后来的压在上面），已过期的顺手剔除。
      *
      * @param nowMs 当前服务端时间（{@link PingClock#now()}）
      */
     public List<PingData> snapshot(long nowMs) {
-        List<PingData> out = new ArrayList<>(pings.size());
-        for (PingData data : pings.values()) {
-            if (!data.expired(nowMs)) {
-                out.add(data);
-            }
-        }
-        out.sort(Comparator.comparingLong(PingData::serverTime).thenComparingLong(PingData::seq));
-        return out;
+        return snapshot("", nowMs);
     }
 
-    /** 同一维度的快照（渲染只用当前维度的标点）。 */
+    /**
+     * 同一维度的排序快照（带版本与过期时间缓存：在数据版本与维度不变且未到最近过期时间时零分配复用）。
+     */
     public List<PingData> snapshot(String dimension, long nowMs) {
-        List<PingData> all = snapshot(nowMs);
-        if (dimension == null || dimension.isBlank()) {
-            return all;
+        String dimKey = (dimension == null || dimension.isBlank()) ? "" : dimension;
+        long ver = version.get();
+        SnapshotCache cache = cachedSnapshot;
+        if (cache != null
+                && cache.version == ver
+                && Objects.equals(cache.dimension, dimKey)
+                && nowMs < cache.nextExpireMs) {
+            return cache.list;
         }
-        List<PingData> out = new ArrayList<>(all.size());
-        for (PingData data : all) {
-            if (dimension.equals(data.dimension())) {
-                out.add(data);
+
+        // 若到了缓存的最早过期时间，顺手清掉已过期条目并刷新版本号
+        if (cache != null && nowMs >= cache.nextExpireMs) {
+            expire(nowMs);
+        }
+
+        long buildVer = version.get();
+        List<PingData> out = new ArrayList<>(pings.size());
+        long minExpire = Long.MAX_VALUE;
+        boolean filterDim = !dimKey.isEmpty();
+        for (PingData data : pings.values()) {
+            if (data.expired(nowMs)) {
+                continue;
+            }
+            if (filterDim && !dimKey.equals(data.dimension())) {
+                continue;
+            }
+            out.add(data);
+            if (data.expiresAt() < minExpire) {
+                minExpire = data.expiresAt();
             }
         }
-        return out;
+        if (out.size() > 1) {
+            out.sort(Comparator.comparingLong(PingData::serverTime).thenComparingLong(PingData::seq));
+        }
+        List<PingData> immutable = Collections.unmodifiableList(out);
+        if (version.get() == buildVer) {
+            cachedSnapshot = new SnapshotCache(buildVer, dimKey, minExpire, immutable);
+        }
+        return immutable;
     }
 
     /** 当前存活条数。 */
@@ -145,11 +200,23 @@ public final class PingStore {
     public void clear() {
         pings.clear();
         lastSeq.set(0L);
+        cachedSnapshot = null;
+        version.incrementAndGet();
     }
 
     /** 只清别人的标点，保留自己的（切维度时自己的标记还能看见一会儿）。 */
     public void clearOthers(UUID self) {
-        pings.entrySet().removeIf(entry -> !entry.getValue().isOwn(self));
+        boolean[] removed = {false};
+        pings.entrySet().removeIf(entry -> {
+            if (!entry.getValue().isOwn(self)) {
+                removed[0] = true;
+                return true;
+            }
+            return false;
+        });
+        if (removed[0]) {
+            version.incrementAndGet();
+        }
     }
 
     /**

@@ -3,6 +3,99 @@
 本文件格式遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本号遵循[语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [5.8.0] — 2026-12-13
+
+### 新增与优化
+
+- **键位记忆本支持识别 MaLiLib 体系模组热键并支持直接解绑**：
+  - 新增 `MalilibKeybindBridge` 反射桥接器（无硬性运行期依赖），自动扫描 `InputEventHandler.getKeybindManager().getKeybindCategories()` 下注册的所有 MaLiLib 前置模组热键（如 Litematica、Tweakeroo、MiniHUD、ItemScroller、TweakerMore、MaLiLib 等），将 SDL3 扫描码与鼠标键码映射至全键盘视图，支持单键与多键组合展示及按模组名/功能名搜索定位；
+  - 升级同键冲突判定为基于组合键签名的精准检测，避免 `LCtrl + F` 与 `LCtrl + G` 等不同组合误报为冲突；
+  - 在 `KeymapMemoryScreen` 左侧「游戏绑键」列表为每条绑定新增「解绑」按钮，并在栏头新增「全部解绑」（带二次确认弹窗），支持直接解绑原版 / Fabric `KeyMapping`（清空并保存 `options.txt`）与 MaLiLib 热键（调用 `clearKeys()`、`ConfigManager.saveAllConfigs()` 并刷新 `updateUsedKeys()`）。
+- **Tab 列表分组文案简化**：
+  - 将 `EnhancedTabOverlay` 的玩家分组标题由「真实玩家」与「假人 / Bot」调整为「玩家」与「假人」，详情卡片中的假人状态文案同步简化为「假人」。
+
+## [5.7.0] — 2026-12-12
+
+### 新增与优化
+
+- **增强 Tab 列表前缀解析、双展示模式与高对比度重绘**：
+  - 新增 `EnhancedTabOverlay#parseTabDisplayName` 与 `TabPrefixMode`，自动剥离服务器展示名中的 `[服务器][组织]` 前缀（例如 `[main][理想乡]Venus_Yu`），正常模式下仅展示干净玩家名避免截断；
+  - 在设置页「Tab 与表情 → 服标与组织标签展示方式」提供两种可切换方案：**右键详情显示全部**（右键解锁交互时展示完整前缀，并可右键玩家行展开详情面板）与**悬停显示服务器与组织**（交互模式下鼠标悬停玩家行弹出服务器与组织卡片）；
+  - 重绘增强 Tab 为深色半透高对比 HUD 面板，所有玩家名、状态徽标与延迟统一使用纯白/高对比色并启用文字阴影，解决默认主题下名字过浅看不清的问题。
+- **全部设置页面统一重定向与分类增强**：
+  - 修复 `/vmtools settings`、`/vmtools keymap`、`/vmtools ping settings`、`/vmfashion open` 等命令因在 `ChatScreen` 关闭前同步 `setScreen` 导致打不开界面的问题，统一通过 `mc.execute(...)` 投递，并补充 `/vmtools`、`/vmtools config`、`/vmfashion settings` 命令入口；
+  - 将路径点设置、时装设置、标点设置、逃逸设置等单独入口及 `SettingsScreen.createScreen` / `PingSettingsScreen.createScreen` 统一重定向到 `UnifiedConfigScreen` 对应标签页；
+  - 在 `UnifiedConfigScreen` 顶部新增首项「全部」标签页，既提供全模组全部设置项总表，也保留通用、路径点、标点、时装、自动逃逸、Tab 与表情各自单独的分类列表。
+- **标点方块可透视渲染、方块命名与丝滑跟随**：
+  - 新增 `RenderTypeInvoker` 与无深度测试 `RenderPipeline` / `OitPipelineSet`，使 `WorldHighlightRenderer` 渲染的方块标点轮廓与半透填充支持穿墙透视（兼容普通渲染与改进透明 OIT 模式）；
+  - 修复 `PingRenderer` 标记所有方块时未解析方块名称、导致红石元件只显示状态标签（如延迟/模式）而不显示方块本名的问题，现在所有方块标点均显示 `<方块名> · <距离>`（红石参数作为副行展示）；
+  - 移除 `PingRenderer` 与 `EdgeIndicator` 中导致视角转动时标点与文字阶梯跳动的 `snapToPhysicalPixel` 离散像素取整，改为全浮点亚像素 GPU 矩阵平移，并移除长按预览 8ms 刷新节流，提升高刷屏幕移动视角时的标点丝滑度。
+
+## [5.6.1] — 2026-12-12
+
+### 修复
+
+- **首次编译与全量单测联调修复（Phase 1~3 合并验证）**：
+  - 修复 `TabInteractionState` 误引用不存在的 `org.lwjgl.glfw.GLFW` 导致的编译失败，改用 MC 26.3 的 `InputConstants.MOUSE_BUTTON_RIGHT` / `InputConstants.PRESS`；
+  - 同步修正 `EnhancedTabOverlay#handleMouseClick` 与 `EmoteWheelScreen#mouseClicked` 中沿用旧版 GLFW `0`/`1` 键码的隐患，统一改为 SDL3 键码（左键 `InputConstants.MOUSE_BUTTON_LEFT` = 1，右键 `InputConstants.MOUSE_BUTTON_RIGHT` = 3），并加固 `EmoteWheelScreen#tick` 对非键盘绑定的兼容判断；
+  - 修复 `UnifiedConfigScreen#queueEntryTooltip` 通配符泛型捕获编译错误（抽离 `formatDefaultValue` 类型辅助方法）；
+  - 修复 `EmoteBillboardRenderer` 调用 `FashionRenderState#vmfashion$getUuid()` 方法名拼写偏差；
+  - 修复 `EmoteRelay` 调用 `PingClock#sync(serverTime, localTime)` 与 `PingClock#offsetMs()` 签名不匹配；
+  - 在 `VanillaStyle` 补齐 `roundedPanel` 组合绘制方法供表情轮盘与增强 Tab 按钮复用；
+  - 修复 `EmoteRegistry` 静态字段 `INSTANCE` 早于 `BUILTINS` 初始化导致单元测试及运行时触发 `ExceptionInInitializerError`（`defs` 为 null）的问题。
+
+## [5.6.0] — 2026-12-12
+
+### 新增
+
+- **重构增强 Tab 玩家列表（#3）**：
+  - 新增 `PresenceService` 与 `PlayerPresence`，对接网站后端 `GET /api/bluemap/players` 实时拉取在线玩家的 Bot 归属与挂机（AFK）状态（离线或未收录时平滑降级为“未知/在线”）；
+  - 新增 `EnhancedTabOverlay`、`TabInteractionState` 与 `PlayerTabOverlayMixin` / `MouseHandlerMixin`，支持在统一设置页「Tab 与表情」开关与配置，将玩家分为「真实玩家」与「假人 / Bot」分组展示，并高亮 `[在线]` / `[挂机]` / `[BOT]` 状态徽标与延迟；
+  - 支持按住 `Tab` 时按鼠标右键解锁光标进入交互模式（松开 `Tab` 自动恢复视角），可直接点击玩家行 `[传送]` 按钮发送可自定义模板的 `/tpa {player}` 命令，或点击 `[屏蔽]` / `[已屏蔽]` 实时联动单玩家标点屏蔽名单。
+- **表情托盘与头顶 3D 展示（#7）**：
+  - 新增默认绑定 `G` 键的表情快捷键（`key.vmtools.emote_wheel`）与 `/vmtools emote` 命令，打开半透明径向表情轮盘 `EmoteWheelScreen`（支持滑选松手即发、点击发送、数字键 `1~8` 快捷发送及滚轮/按钮翻页）；
+  - 新增 `EmoteRegistry`（预置 8 款抗锯齿气泡表情，支持 `config/toolsmod/emotes/*.png` 自定义静态图与纵向序列帧动画）、`EmoteStore`、`EmoteRelay`（复用标点认证与 `/api/ping/rooms/{roomId}/emotes` 同步，断网/单机自动降级本地预览）；
+  - 新增 `EmoteBillboardRenderer` 并接入 `AvatarRendererMixin#submitNameDisplay`，在玩家头顶名牌上方渲染朝向摄像机且参与深度测试的 3D 表情气泡（含弹出弹性缩放、轻柔上下浮动、末尾淡出与远距离裁剪）。
+
+## [5.5.0] — 2026-12-12
+
+### 新增
+
+- **单玩家标点屏蔽（#2）**：
+  - 在 `PingSettings` 新增线程安全的 `mutedPlayers` 屏蔽判定与管理方法（优先匹配规范化 UUID，同时兼容小写玩家名 fallback）；
+  - `PingRenderer` 与 `PingService.onRemotePings` 均拦截已屏蔽玩家的屏幕标点、边缘箭头、3D 高亮及标点提示音；
+  - 新增 `MutedPlayersScreen`（从统一设置页「标点与高亮 → 单玩家标点屏蔽名单」进入），支持在线玩家一键屏蔽/解封及手工添加/移除条目；新增 `/vmtools ping mute <name>`、`/vmtools ping unmute <name>`、`/vmtools ping muted`（同步挂载 `/vmtools ping ...` 命令入口）。
+- **长按标点预览与多方块/红石 3D 高亮（#5）**：
+  - 新增 `PingPreviewState` 短按/长按状态机：短按（`< 180ms`）保持零延迟快捷标点；长按（`>= 180ms`）进入高亮预览模式，实时追踪准星所指方块或实体，松手确认发送标点，右键或 `Esc` 立即取消且不触发放方块/打开暂停菜单；
+  - 新增 `MultiBlockResolver`：对大箱子/陷阱箱/铜箱子、床、门/双格高方块及伸出活塞联动合并为无中缝 `VoxelShape`；
+  - 新增 `RedstoneBlockAnalyzer`：针对红石粉、中继器、比较器、侦测器、活塞、发射/投掷器、漏斗、红石灯、标靶、合成器、铜灯泡、火把、拉杆、按钮、压力板、绊线等提取亮红/琥珀红状态色与实时参数（信号强度、延迟、模式、朝向等），同步展示于长按准星预览 HUD 与标点徽章；
+  - 新增 `WorldHighlightRenderer` 与 `LevelRendererMixin`，在 MC 26.3 `submitFeatures` 管线渲染预览方块与 `PingStore` 存活方块标点的精准 `VoxelShape` 轮廓线及柔和半透填充，并按 `(BlockPos, BlockState)` 缓存几何顶点避免每帧重算。
+- **标记实体高亮描边（#6）**：
+  - 新增 `PingHighlightTracker`、`MinecraftEntityGlowMixin` 与 `EntityRendererMixin`，为长按预览及已标中实体赋予对应 `PingKind` 颜色的原版贴身轮廓光，实体死亡或掉落物被拾取后立即消失；
+  - 在 `PingSettings` 与统一设置页新增「实体包围盒线框兜底」开关，支持在 Iris 等光影覆盖原生轮廓缓冲时额外绘制 3D 实体包围盒描边线框。
+
+### 修复
+
+- **修正 `PingRaycast` 红石元件穿透问题**：改用基于 `BlockGetter.traverseBlocks` 的 `OUTLINE` 联合射线与实体射线取最近交点，红石粉、红石火把、拉杆、按钮、压力板、绊线、中继器、门等元件不再穿透到后方墙壁；同时支持按配置跳过纯装饰性可替换花草。
+
+## [5.4.0] — 2026-12-12
+
+### 新增
+
+- **仿 malilib 统一设置中心（`UnifiedConfigScreen`）**：
+  - 将 Mod Menu「配置」入口及 `ToolsSettingsScreen.createScreen` 统一接入全新 6 标签页设置界面（通用与外观 / 路径点与传送 / 标点与高亮 / 时装与同步 / 自动逃逸 / Tab 与表情），新增 `/vmtools settings` 命令；
+  - 建立声明式 `ConfigEntry<T>` 与 `ConfigSession` 编辑模型，整合全部配置（含虚空逃逸、血量监控及 Phase 2/3 预留项），支持实时跨页搜索、「仅已改」过滤、行内单条 Reset、悬浮详细 Tooltip、列表项管理弹窗与「保存并生效」热重载。
+- **全键盘键位记忆本（`KeymapMemoryScreen`）**：
+  - 支持从统一设置页顶栏按钮或 `/vmtools keymap` 命令打开，完整绘制 104 键标准分区键盘与右侧 5 键鼠标示意图；
+  - 自动扫描 `options.keyMappings` 中的原版与第三方模组绑定，并合并持久化于 `config/toolsmod/keymap_notes.json`（`KeymapNoteStore`，原子写 + 备份）的多修饰键组合自定义备忘；支持按关键词高亮闪烁定位与同键位冲突提示。
+- **9-Slice 九宫格贴图渲染骨架（`NineSliceRenderer`）**：
+  - 提供不失真 9 宫格切分渲染引擎与 `ClientResourceReloader` 缓存联动，贴图缺失时自动无感回退 `VanillaStyle` 矢量绘制，并在通用设置预留自定义皮肤开关。
+
+### 优化
+
+- **标点快照版本缓存与 4 层渲染归并**：在 `PingStore` 增加单调递增版本号并缓存按维度排序的不可变快照列表，消除每帧重复分配与重排；将 `PingRenderer.drawMarkers` 内每标点多次 `nextStratum()` 归并优化为脉冲底纹、徽章底框、实体图标、文字标签固定 4 个层级。
+- **圆角矩形绘制合批优化**：优化 `VanillaStyle.roundedGradient` 与 `roundedOutline`，合并相同缩进条带与零缩进垂直边缘，减少高列表页面滚动时的 `fill()` 提交次数。
+
 ## [5.3.5] — 2026-12-06
 
 ### 优化与修复

@@ -2,12 +2,14 @@ package com.venus.tools.fashion.config;
 
 import com.venus.tools.ToolsClient;
 import com.venus.tools.common.config.ToolsConfig;
+import com.venus.tools.emote.EmoteService;
 import com.venus.tools.fashion.cosmetic.PackLoader;
 import com.venus.tools.fashion.loadout.LoadoutService;
 import com.venus.tools.fashion.ping.PingService;
 import com.venus.tools.fashion.render.CosmeticAssets;
 import com.venus.tools.fashion.sync.AssetSyncService;
 import com.venus.tools.fashion.sync.SyncService;
+import com.venus.tools.presence.PresenceService;
 
 /**
  * 配置热更新：不重启游戏就能让 {@code config.json} 的改动生效。
@@ -45,6 +47,8 @@ public final class ConfigReloader {
         AssetSyncService.getInstance().initialize(fresh);
         // 标点中继依赖同步层的新 FashionAuth 实例，必须在它重建之后再重启
         PingService.getInstance().applyConfig(fresh);
+        PresenceService.getInstance().applyConfig(fresh);
+        EmoteService.getInstance().applyConfig(fresh);
 
         PackLoader.LoadResult result = PackLoader.reload();
         LoadoutService.getInstance().invalidate();
@@ -56,6 +60,8 @@ public final class ConfigReloader {
             SyncService.getInstance().onJoin();
             AssetSyncService.getInstance().onJoin();
             PingService.getInstance().onJoin();
+            PresenceService.getInstance().onJoin();
+            EmoteService.getInstance().onJoin();
         }
         return result.cosmeticCount();
     }

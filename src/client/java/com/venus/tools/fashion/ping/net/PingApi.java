@@ -135,6 +135,29 @@ public final class PingApi {
         });
     }
 
+    /** 发送一条头顶表情（不重试，防止重复广播）。 */
+    public CompletableFuture<JsonObject> sendEmote(String roomId, JsonObject body) {
+        return post("/rooms/" + encodePath(roomId) + "/emotes", body, true);
+    }
+
+    /** 长轮询拉取同房间头顶表情。 */
+    public CompletableFuture<JsonObject> pollEmotes(String roomId, long since, int timeoutSeconds, String dimension) {
+        int waitSeconds = Math.max(1, Math.min(25, timeoutSeconds));
+        String basePath = "/rooms/" + encodePath(roomId) + "/emotes?since=" + Math.max(0L, since)
+                + "&timeout=" + waitSeconds;
+        final String path = (dimension == null || dimension.isBlank())
+                ? basePath
+                : basePath + "&dimension=" + java.net.URLEncoder.encode(dimension, StandardCharsets.UTF_8);
+        final Duration timeout = Duration.ofSeconds(waitSeconds + 8L);
+        return guarded(() -> {
+            HttpRequest.Builder builder = request(path, true, timeout);
+            if (builder == null) {
+                return CompletableFuture.failedFuture(new ApiException(-1, "no_base_url", "未配置中继后端地址"));
+            }
+            return send(builder.GET().build(), true);
+        });
+    }
+
     // ==================== 底层 ====================
 
     /** 保证所有异常都以 failedFuture 形式返回，绝不从调用方线程同步抛出。 */

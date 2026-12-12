@@ -17,8 +17,10 @@ public class AutoEscapeConfig {
 
     private static final Logger LOGGER = LoggerFactory.getLogger("VMTools/AutoEscape");
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
-    private static final Path CONFIG_PATH = FabricLoader.getInstance().getConfigDir()
-            .resolve("vmtools/auto_escape.json");
+
+    private static Path configPath() {
+        return FabricLoader.getInstance().getConfigDir().resolve("vmtools/auto_escape.json");
+    }
 
     // ==================== 配置项 ====================
 
@@ -44,9 +46,10 @@ public class AutoEscapeConfig {
      * 从文件加载配置
      */
     public static AutoEscapeConfig load() {
-        if (Files.exists(CONFIG_PATH)) {
+        Path path = configPath();
+        if (Files.exists(path)) {
             try {
-                String json = Files.readString(CONFIG_PATH);
+                String json = Files.readString(path);
                 AutoEscapeConfig config = GSON.fromJson(json, AutoEscapeConfig.class);
                 // Gson 对空文件或 "null" 内容会返回 null，必须回退到默认配置
                 if (config == null) {
@@ -67,8 +70,9 @@ public class AutoEscapeConfig {
      */
     public void save() {
         try {
-            Files.createDirectories(CONFIG_PATH.getParent());
-            Files.writeString(CONFIG_PATH, GSON.toJson(this));
+            Path path = configPath();
+            Files.createDirectories(path.getParent());
+            Files.writeString(path, GSON.toJson(this));
         } catch (IOException e) {
             LOGGER.warn("保存自动逃脱配置文件失败", e);
         }

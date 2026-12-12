@@ -84,6 +84,18 @@ public final class PingSettings {
     /** 调试日志：把每次请求/响应摘要打进日志（排查中继问题时用）。 */
     private boolean debugLogging = false;
 
+    /** 是否对标记方块与实体渲染 3D 高亮描边。 */
+    private boolean highlightTargets = true;
+
+    /** 光影兼容兜底：为被标记实体额外绘制 3D 包围盒高亮线框（应对 Iris 等光影覆盖原生轮廓）。 */
+    private boolean entityBoxFallback = false;
+
+    /** 标点射线是否穿透装饰性花草/高草（绝不穿透红石元件与交互方块）。 */
+    private boolean skipDecorativeFoliage = true;
+
+    /** 单玩家标点屏蔽名单（规范化 UUID 字符串或小写玩家名 → 展示名）。 */
+    private java.util.Map<String, String> mutedPlayers = new java.util.LinkedHashMap<>();
+
     // ==================== 读取 / 保存（由 ToolsConfig 统一负责） ====================
 
     /** 把越界值拉回合法区间（手改配置写错了也不至于让界面炸掉）。 */
@@ -101,6 +113,96 @@ public final class PingSettings {
         pingTtlSeconds = Math.max(3, Math.min(20, pingTtlSeconds));
         pollTimeoutSeconds = Math.max(5, Math.min(25, pollTimeoutSeconds));
         markerScalePercent = Math.max(60, Math.min(160, markerScalePercent));
+        sanitizeMutedPlayers();
+    }
+
+    private synchronized void sanitizeMutedPlayers() {
+        if (mutedPlayers == null) {
+            mutedPlayers = new java.util.LinkedHashMap<>();
+            return;
+        }
+        java.util.Map<String, String> cleaned = new java.util.LinkedHashMap<>();
+        for (java.util.Map.Entry<String, String> entry : mutedPlayers.entrySet()) {
+            String key = normalizeMuteKey(entry.getKey());
+            if (key.isEmpty()) {
+                continue;
+            }
+            String val = entry.getValue() == null ? "" : entry.getValue().trim();
+            cleaned.put(key, val.isEmpty() ? key : val);
+        }
+        mutedPlayers = cleaned;
+    }
+
+    /** 规范化屏蔽名单键：去空白并转小写。 */
+    public static String normalizeMuteKey(String raw) {
+        return raw == null ? "" : raw.trim().toLowerCase(java.util.Locale.ROOT);
+    }
+
+    /** 判断某玩家是否已被屏蔽（同时匹配 UUID 键、小写玩家名键以及展示名）。 */
+    public synchronized boolean isPlayerMuted(java.util.UUID playerUuid, String playerName) {
+        if (mutedPlayers == null || mutedPlayers.isEmpty()) {
+            return false;
+        }
+        if (playerUuid != null) {
+            String uuidKey = playerUuid.toString().toLowerCase(java.util.Locale.ROOT);
+            if (mutedPlayers.containsKey(uuidKey)) {
+                return true;
+            }
+        }
+        if (playerName != null && !playerName.isBlank()) {
+            String nameKey = normalizeMuteKey(playerName);
+            if (mutedPlayers.containsKey(nameKey)) {
+                return true;
+            }
+            for (String displayName : mutedPlayers.values()) {
+                if (displayName != null && displayName.trim().equalsIgnoreCase(nameKey)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    /** 添加屏蔽玩家；有 UUID 时优先以规范化 UUID 为键，并清理同名旧 fallback 键。 */
+    public synchronized void mutePlayer(java.util.UUID playerUuid, String playerName) {
+        if (mutedPlayers == null) {
+            mutedPlayers = new java.util.LinkedHashMap<>();
+        }
+        String cleanName = playerName == null ? "" : playerName.trim();
+        if (playerUuid != null) {
+            String uuidKey = playerUuid.toString().toLowerCase(java.util.Locale.ROOT);
+            if (!cleanName.isEmpty()) {
+                mutedPlayers.remove(normalizeMuteKey(cleanName));
+            }
+            mutedPlayers.put(uuidKey, cleanName.isEmpty() ? uuidKey : cleanName);
+            return;
+        }
+        String nameKey = normalizeMuteKey(cleanName);
+        if (!nameKey.isEmpty()) {
+            mutedPlayers.put(nameKey, cleanName);
+        }
+    }
+
+    /** 解除屏蔽（支持传入 UUID、键名或展示名，忽略大小写）；返回是否实际移除了条目。 */
+    public synchronized boolean unmutePlayer(String keyOrName) {
+        if (mutedPlayers == null || mutedPlayers.isEmpty() || keyOrName == null || keyOrName.isBlank()) {
+            return false;
+        }
+        String target = normalizeMuteKey(keyOrName);
+        if (mutedPlayers.remove(target) != null) {
+            return true;
+        }
+        java.util.Iterator<java.util.Map.Entry<String, String>> it = mutedPlayers.entrySet().iterator();
+        boolean removed = false;
+        while (it.hasNext()) {
+            java.util.Map.Entry<String, String> entry = it.next();
+            String val = entry.getValue() == null ? "" : entry.getValue().trim();
+            if (entry.getKey().equalsIgnoreCase(target) || val.equalsIgnoreCase(target)) {
+                it.remove();
+                removed = true;
+            }
+        }
+        return removed;
     }
 
     /**
@@ -308,6 +410,44 @@ public final class PingSettings {
 
     public void setDebugLogging(boolean debugLogging) {
         this.debugLogging = debugLogging;
+    }
+
+    public boolean isHighlightTargets() {
+        return highlightTargets;
+    }
+
+    public void setHighlightTargets(boolean highlightTargets) {
+        this.highlightTargets = highlightTargets;
+    }
+
+    public boolean isEntityBoxFallback() {
+        return entityBoxFallback;
+    }
+
+    public void setEntityBoxFallback(boolean entityBoxFallback) {
+        this.entityBoxFallback = entityBoxFallback;
+    }
+
+    public boolean isSkipDecorativeFoliage() {
+        return skipDecorativeFoliage;
+    }
+
+    public void setSkipDecorativeFoliage(boolean skipDecorativeFoliage) {
+        this.skipDecorativeFoliage = skipDecorativeFoliage;
+    }
+
+    public synchronized java.util.Map<String, String> getMutedPlayers() {
+        if (mutedPlayers == null) {
+            mutedPlayers = new java.util.LinkedHashMap<>();
+        }
+        return new java.util.LinkedHashMap<>(mutedPlayers);
+    }
+
+    public synchronized void setMutedPlayers(java.util.Map<String, String> mutedPlayers) {
+        this.mutedPlayers = mutedPlayers == null
+                ? new java.util.LinkedHashMap<>()
+                : new java.util.LinkedHashMap<>(mutedPlayers);
+        sanitizeMutedPlayers();
     }
 
     // ==================== 界面常量（轮盘 / HUD / 边缘指示共用） ====================

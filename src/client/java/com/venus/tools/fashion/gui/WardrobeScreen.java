@@ -11,6 +11,8 @@ import com.venus.tools.fashion.cosmetic.CosmeticRegistry;
 import com.venus.tools.fashion.cosmetic.LocalLoadout;
 import com.venus.tools.fashion.cosmetic.WardrobeCollection;
 import com.venus.tools.common.gui.component.SearchField;
+import com.venus.tools.common.config.ConfigEntry;
+import com.venus.tools.common.gui.UnifiedConfigScreen;
 import com.venus.tools.common.gui.component.ThemedButton;
 import com.venus.tools.common.gui.component.ToastWidget;
 import com.venus.tools.fashion.render.CosmeticAssets;
@@ -351,9 +353,8 @@ public final class WardrobeScreen extends Screen {
         if (minecraft == null) {
             return;
         }
-        // 从游戏内打开：parent 传 null，ESC 直接回到游戏（命令执行时聊天界面还没关，
-        // 拿当前 screen 当 parent 会把聊天框又弹回来）
-        minecraft.gui.setScreen(new WardrobeScreen(null));
+        // 通过 execute 投递，避免从聊天命令调用时 ChatScreen 关闭瞬间覆盖新界面
+        minecraft.execute(() -> minecraft.gui.setScreen(new WardrobeScreen(null)));
     }
 
     /**
@@ -621,10 +622,10 @@ public final class WardrobeScreen extends Screen {
         }
     }
 
-    /** 打开时装设置界面（返回时回到衣柜）。 */
+    /** 打开统一设置页并定位到「时装与同步」（返回时回到衣柜）。 */
     private void openSettings() {
         if (this.minecraft != null) {
-            this.minecraft.gui.setScreen(new SettingsScreen(this));
+            this.minecraft.gui.setScreen(new UnifiedConfigScreen(this, ConfigEntry.TabCategory.FASHION));
         }
     }
 

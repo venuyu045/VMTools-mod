@@ -3,7 +3,9 @@
   "package": "com.venus.tools.mixin",
   "compatibilityLevel": "JAVA_25",
   "client": [
-    "LocalPlayerMixin"
+    "LocalPlayerMixin",
+    "MouseHandlerMixin",
+    "PlayerTabOverlayMixin"
   ],
   "injectors": {
     "defaultRequire": 0

@@ -2,7 +2,7 @@ package com.venus.tools.common.integration;
 
 import com.terraformersmc.modmenu.api.ConfigScreenFactory;
 import com.terraformersmc.modmenu.api.ModMenuApi;
-import com.venus.tools.common.gui.ToolsSettingsScreen;
+import com.venus.tools.common.gui.UnifiedConfigScreen;
 import net.minecraft.client.gui.screens.Screen;
 
 /**
@@ -23,7 +23,7 @@ public final class ModMenuIntegration implements ModMenuApi {
 
     @Override
     public ConfigScreenFactory<?> getModConfigScreenFactory() {
-        // Mod Menu 点「配置」时传入当前 Mod 列表界面作为 parent，ESC 后回到那里
-        return (ConfigScreenFactory<Screen>) ToolsSettingsScreen::createScreen;
+        // Mod Menu 点「配置」时打开仿 malilib 统一设置界面，ESC 后回到 Mod 列表
+        return (ConfigScreenFactory<Screen>) UnifiedConfigScreen::createScreen;
     }
 }

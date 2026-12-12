@@ -17,7 +17,9 @@ import java.util.UUID;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -187,5 +189,39 @@ class PingCoreAndCodecTest {
         assertFalse(degenerate.projected);
         assertFalse(Float.isNaN(degenerate.x));
         assertFalse(Float.isNaN(degenerate.y));
+    }
+
+    @Test
+    void pingStoreShouldIncrementVersionAndReuseCachedSortedSnapshot() {
+        PingStore store = new PingStore();
+        assertEquals(0L, store.version());
+
+        UUID alice = UUID.randomUUID();
+        PingData p1 = new PingData("id-1", 1L, alice, "Alice", "minecraft:overworld",
+                1.0, 64.0, 1.0, PingKind.DEFAULT, null, null, "", 1_000L, 10_000L, false);
+        PingData p2 = new PingData("id-2", 2L, alice, "Alice", "minecraft:overworld",
+                2.0, 64.0, 2.0, PingKind.DANGER, null, null, "", 2_000L, 20_000L, false);
+
+        store.put(p1);
+        long v1 = store.version();
+        assertTrue(v1 > 0L);
+
+        // 版本与维度不变且未到最近过期时间时，直接复用同一个缓存快照引用
+        var snapA = store.snapshot("minecraft:overworld", 5_000L);
+        var snapB = store.snapshot("minecraft:overworld", 6_000L);
+        assertSame(snapA, snapB);
+        assertEquals(1, snapA.size());
+
+        // 插入新标点后版本递增，快照刷新
+        store.put(p2);
+        assertTrue(store.version() > v1);
+        var snapC = store.snapshot("minecraft:overworld", 6_500L);
+        assertNotSame(snapB, snapC);
+        assertEquals(2, snapC.size());
+
+        // 跨越 p1 的过期时间 10_000L 时自动剔除过期标点并刷新缓存
+        var snapExpired = store.snapshot("minecraft:overworld", 10_500L);
+        assertEquals(1, snapExpired.size());
+        assertEquals("id-2", snapExpired.get(0).id());
     }
 }

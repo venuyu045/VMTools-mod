@@ -2,11 +2,14 @@ package com.venus.tools.fashion.ping.command;
 
 import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
+import com.venus.tools.ToolsClient;
+import com.venus.tools.common.config.ConfigEntry;
 import com.venus.tools.common.config.PingSettings;
+import com.venus.tools.common.config.ToolsConfig;
+import com.venus.tools.common.gui.UnifiedConfigScreen;
 import com.venus.tools.common.keybind.ToolsKeyMappings;
 import com.venus.tools.common.util.ChatUtil;
 import com.venus.tools.fashion.config.ConfigReloader;
-import com.venus.tools.fashion.gui.PingSettingsScreen;
 import com.venus.tools.fashion.ping.PingService;
 import com.venus.tools.fashion.ping.core.ClientContext;
 import com.venus.tools.fashion.ping.core.PingAction;
@@ -21,7 +24,15 @@ import net.fabricmc.fabric.api.client.command.v2.ClientCommands;
 import net.fabricmc.fabric.api.client.command.v2.FabricClientCommandSource;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.ChatScreen;
+import net.minecraft.client.multiplayer.ClientPacketListener;
+import net.minecraft.client.multiplayer.PlayerInfo;
+import net.minecraft.commands.SharedSuggestionProvider;
 import net.minecraft.network.chat.Component;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
 
 /**
  * 标点子命令 —— 挂在 {@code /vmfashion} 下（{@code /vmfashion ping ...}），只在本地执行，不会发给服务器。
@@ -55,6 +66,15 @@ public final class PingCommand {
                 .then(ClientCommands.literal("settings").executes(ctx -> settings()))
                 .then(ClientCommands.literal("help").executes(ctx -> help()))
                 .then(ClientCommands.literal("debug").executes(ctx -> debug()))
+                .then(ClientCommands.literal("mute")
+                        .then(ClientCommands.argument("name", StringArgumentType.word())
+                                .suggests((ctx, builder) -> SharedSuggestionProvider.suggest(onlinePlayerNames(), builder))
+                                .executes(ctx -> mute(StringArgumentType.getString(ctx, "name")))))
+                .then(ClientCommands.literal("unmute")
+                        .then(ClientCommands.argument("name", StringArgumentType.word())
+                                .suggests((ctx, builder) -> SharedSuggestionProvider.suggest(mutedDisplayNames(), builder))
+                                .executes(ctx -> unmute(StringArgumentType.getString(ctx, "name")))))
+                .then(ClientCommands.literal("muted").executes(ctx -> muted()))
                 .then(ClientCommands.literal("config")
                         .then(ClientCommands.literal("reload").executes(ctx -> configReload()))));
     }
@@ -68,9 +88,104 @@ public final class PingCommand {
                 ToolsKeyMappings.pingKeyName()));
         ChatUtil.showLocalMessage(Component.translatable("vmfashion.ping.command.help.clear"));
         ChatUtil.showLocalMessage(Component.translatable("vmfashion.ping.command.help.settings"));
+        ChatUtil.showLocalMessage(Component.translatable("vmfashion.ping.command.help.mute"));
+        ChatUtil.showLocalMessage(Component.translatable("vmfashion.ping.command.help.unmute"));
+        ChatUtil.showLocalMessage(Component.translatable("vmfashion.ping.command.help.muted"));
         ChatUtil.showLocalMessage(Component.translatable("vmfashion.ping.command.help.config"));
         ChatUtil.showLocalMessage(Component.translatable("vmfashion.ping.command.help.debug"));
         return 1;
+    }
+
+    private static int mute(String rawName) {
+        String trimmed = rawName == null ? "" : rawName.trim();
+        if (trimmed.isEmpty()) {
+            return 0;
+        }
+        PingSettings settings = PingService.getInstance().settings();
+        UUID onlineUuid = null;
+        String exactName = trimmed;
+        Minecraft mc = Minecraft.getInstance();
+        ClientPacketListener conn = mc == null ? null : mc.getConnection();
+        if (conn != null) {
+            for (PlayerInfo info : conn.getOnlinePlayers()) {
+                if (info != null && info.getProfile() != null && info.getProfile().name() != null
+                        && info.getProfile().name().equalsIgnoreCase(trimmed)) {
+                    onlineUuid = info.getProfile().id();
+                    exactName = info.getProfile().name();
+                    break;
+                }
+            }
+        }
+        settings.mutePlayer(onlineUuid, exactName);
+        saveToolsConfigQuietly();
+        ChatUtil.showLocalMessage(Component.translatable("vmfashion.ping.command.muted.added", exactName));
+        return 1;
+    }
+
+    private static int unmute(String rawName) {
+        String trimmed = rawName == null ? "" : rawName.trim();
+        if (trimmed.isEmpty()) {
+            return 0;
+        }
+        PingSettings settings = PingService.getInstance().settings();
+        boolean removed = settings.unmutePlayer(trimmed);
+        if (removed) {
+            saveToolsConfigQuietly();
+            ChatUtil.showLocalMessage(Component.translatable("vmfashion.ping.command.muted.removed", trimmed));
+            return 1;
+        }
+        ChatUtil.showLocalMessage(Component.translatable("vmfashion.ping.command.muted.not_found", trimmed));
+        return 0;
+    }
+
+    private static int muted() {
+        PingSettings settings = PingService.getInstance().settings();
+        Map<String, String> map = settings.getMutedPlayers();
+        if (map.isEmpty()) {
+            ChatUtil.showLocalMessage(Component.translatable("vmfashion.ping.command.muted.empty"));
+            return 1;
+        }
+        ChatUtil.showLocalMessage(Component.translatable("vmfashion.ping.command.muted.header", map.size()));
+        for (Map.Entry<String, String> entry : map.entrySet()) {
+            String key = entry.getKey();
+            String val = entry.getValue();
+            String line = key.equalsIgnoreCase(val) ? val : val + " (" + key + ")";
+            ChatUtil.showLocalMessage(Component.literal("  - " + line));
+        }
+        return 1;
+    }
+
+    private static List<String> onlinePlayerNames() {
+        List<String> names = new ArrayList<>();
+        Minecraft mc = Minecraft.getInstance();
+        ClientPacketListener conn = mc == null ? null : mc.getConnection();
+        UUID self = ClientContext.selfUuid();
+        if (conn != null) {
+            for (PlayerInfo info : conn.getOnlinePlayers()) {
+                if (info != null && info.getProfile() != null && info.getProfile().name() != null) {
+                    if (self != null && self.equals(info.getProfile().id())) {
+                        continue;
+                    }
+                    names.add(info.getProfile().name());
+                }
+            }
+        }
+        return names;
+    }
+
+    private static List<String> mutedDisplayNames() {
+        PingSettings settings = PingService.getInstance().settings();
+        return new ArrayList<>(settings.getMutedPlayers().values());
+    }
+
+    private static void saveToolsConfigQuietly() {
+        ToolsClient client = ToolsClient.getInstance();
+        if (client != null) {
+            ToolsConfig cfg = client.getConfig();
+            if (cfg != null) {
+                cfg.save();
+            }
+        }
     }
 
     private static int status() {
@@ -111,9 +226,11 @@ public final class PingCommand {
         if (minecraft == null) {
             return 0;
         }
-        var current = minecraft.gui.screen();
-        var parent = current instanceof ChatScreen ? null : current;
-        minecraft.gui.setScreen(new PingSettingsScreen(parent));
+        minecraft.execute(() -> {
+            var current = minecraft.gui.screen();
+            var parent = current instanceof ChatScreen ? null : current;
+            minecraft.gui.setScreen(new UnifiedConfigScreen(parent, ConfigEntry.TabCategory.PING));
+        });
         return 1;
     }
 
@@ -138,8 +255,7 @@ public final class PingCommand {
             return 0;
         }
         PingKind kind = overrideKind != null ? overrideKind : target.kind();
-        PingData ping = relay.sendPing(target.x(), target.y(), target.z(), kind,
-                target.entityUuid(), target.entityName(), target.entityTypeId());
+        PingData ping = relay.sendPing(target, kind);
         if (ping == null) {
             ChatUtil.showLocalMessage(Component.translatable("vmfashion.ping.status.local_only"));
             return 0;

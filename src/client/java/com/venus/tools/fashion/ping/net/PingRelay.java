@@ -322,10 +322,26 @@ public final class PingRelay {
      * @return 本地占位标点（调用方可用于播放音效/动画）；中继不可用<b>且</b>配置关掉了
      *         「降级为本地标点」时返回 {@code null}（这次标点谁都不该看见）
      */
-    /** 兼容旧签名的发送入口（无 {@code targetType}）。 */
+    /** 兼容旧签名的发送入口（无 {@code targetType} / {@code blockPos}）。 */
     public PingData sendPing(double x, double y, double z, PingKind kind,
                              UUID targetUuid, String targetName) {
-        return sendPing(x, y, z, kind, targetUuid, targetName, "");
+        return sendPing(x, y, z, kind, targetUuid, targetName, "", null);
+    }
+
+    /** 兼容旧签名的发送入口（无 {@code blockPos}）。 */
+    public PingData sendPing(double x, double y, double z, PingKind kind,
+                             UUID targetUuid, String targetName, String targetType) {
+        return sendPing(x, y, z, kind, targetUuid, targetName, targetType, null);
+    }
+
+    /** 直接根据射线拾取目标发送标点（保留精确 {@code blockPos}）。 */
+    public PingData sendPing(com.venus.tools.fashion.ping.core.PingRaycast.Target target, PingKind kind) {
+        if (target == null) {
+            return null;
+        }
+        return sendPing(target.x(), target.y(), target.z(),
+                kind != null ? kind : target.kind(),
+                target.entityUuid(), target.entityName(), target.entityTypeId(), target.blockPos());
     }
 
     /**
@@ -338,7 +354,8 @@ public final class PingRelay {
      *         「降级为本地标点」时返回 {@code null}（这次标点谁都不该看见）
      */
     public PingData sendPing(double x, double y, double z, PingKind kind,
-                             UUID targetUuid, String targetName, String targetType) {
+                             UUID targetUuid, String targetName, String targetType,
+                             net.minecraft.core.BlockPos blockPos) {
         UUID self = ClientContext.selfUuid();
         String selfName = ClientContext.selfName();
         String currentDimension = dimension.isBlank() ? ClientContext.dimensionId() : dimension;
@@ -351,7 +368,7 @@ public final class PingRelay {
         }
 
         PingData localPing = PingData.local(self, selfName, currentDimension, x, y, z, kind,
-                targetUuid, targetName, targetType, clock.now(), ttl);
+                targetUuid, targetName, targetType, blockPos, clock.now(), ttl);
 
         PingApi currentApi = api;
         boolean canSend = state == State.ONLINE && currentApi != null && currentApi.hasToken()
@@ -416,7 +433,7 @@ public final class PingRelay {
                     serverId, seq, localPing.playerUuid(), localPing.playerName(),
                     localPing.dimension(), localPing.x(), localPing.y(), localPing.z(),
                     localPing.kind(), localPing.targetUuid(), localPing.targetName(),
-                    localPing.targetType(), serverTime, expiresAt, false);
+                    localPing.targetType(), localPing.blockPos(), serverTime, expiresAt, false);
             store.remove(localPing.id());
             store.put(confirmed);
             lastErrorKey = "";

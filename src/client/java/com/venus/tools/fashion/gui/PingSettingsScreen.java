@@ -1,7 +1,9 @@
 package com.venus.tools.fashion.gui;
 
+import com.venus.tools.common.config.ConfigEntry;
 import com.venus.tools.common.config.UiStyle;
 import com.venus.tools.ToolsClient;
+import com.venus.tools.common.gui.UnifiedConfigScreen;
 import com.venus.tools.fashion.config.ConfigReloader;
 import com.venus.tools.common.config.ToolsConfig;
 import com.venus.tools.common.config.PingSettings;
@@ -98,9 +100,9 @@ public final class PingSettingsScreen extends Screen {
         loadFromConfig(currentConfig());
     }
 
-    /** 工厂方法（命令 / 外部入口用）。 */
+    /** 工厂方法（命令 / 外部入口统一重定向到全部设置页的标点分类）。 */
     public static Screen createScreen(Screen parent) {
-        return new PingSettingsScreen(parent);
+        return new UnifiedConfigScreen(parent, ConfigEntry.TabCategory.PING);
     }
 
     private static ToolsConfig currentConfig() {

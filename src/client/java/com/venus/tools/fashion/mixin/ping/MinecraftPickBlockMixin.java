@@ -3,6 +3,7 @@ package com.venus.tools.fashion.mixin.ping;
 import com.venus.tools.ToolsClient;
 import com.venus.tools.common.config.ToolsConfig;
 import com.venus.tools.common.keybind.ToolsKeyMappings;
+import com.venus.tools.fashion.ping.core.PingPreviewState;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import org.spongepowered.asm.mixin.Mixin;
@@ -11,11 +12,14 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 /**
- * 抑制"选取方块" —— 按下标点键时，鼠标中键不应该顺便触发原版的 {@code pickBlockOrEntity}。
+ * 抑制"选取方块"与长按标点预览时的误交互（右键使用物品 / Esc 暂停）。
  *
  * <p>26.3 的 {@code Minecraft#tick()} 在 {@code gui.screen() == null} 时先调 {@code handleKeybinds()}，
- * 而标点动作在 tick 末尾（Fabric {@code END_CLIENT_TICK}）消费按键；因此在标点键按下期间
- * （{@code pingKey.isDown()}）取消原版 {@code pickBlockOrEntity}，避免把准星指着的方块/刷怪蛋复制到手上。
+ * 而标点状态机在 tick 末尾消费按键；因此：
+ * <ul>
+ *   <li>标点键按下期间取消原版 {@code pickBlockOrEntity}，避免复制准星方块/刷怪蛋；</li>
+ *   <li>长按标点预览期间按右键或 {@code Esc} 时，取消本次标点并阻止触发右键使用物品或弹出暂停菜单。</li>
+ * </ul>
  */
 @Mixin(Minecraft.class)
 public class MinecraftPickBlockMixin {
@@ -29,6 +33,20 @@ public class MinecraftPickBlockMixin {
         }
         KeyMapping ping = ToolsKeyMappings.pingKey();
         if (ping != null && ping.isDown()) {
+            ci.cancel();
+        }
+    }
+
+    @Inject(method = "startUseItem", at = @At("HEAD"), cancellable = true)
+    private void vmfashion$cancelPreviewOnRightClick(CallbackInfo ci) {
+        if (PingPreviewState.cancelFromInput()) {
+            ci.cancel();
+        }
+    }
+
+    @Inject(method = "pauseGame", at = @At("HEAD"), cancellable = true)
+    private void vmfashion$cancelPreviewOnPause(boolean pauseOnly, CallbackInfo ci) {
+        if (PingPreviewState.isPreviewing() && PingPreviewState.cancelFromInput()) {
             ci.cancel();
         }
     }

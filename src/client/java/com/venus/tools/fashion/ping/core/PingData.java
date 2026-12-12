@@ -1,5 +1,7 @@
 package com.venus.tools.fashion.ping.core;
 
+import net.minecraft.core.BlockPos;
+
 import java.util.UUID;
 
 /**
@@ -13,6 +15,7 @@ import java.util.UUID;
  *   <li>{@code x/y/z}：世界坐标；</li>
  *   <li>{@code kind}：标点类型（纯标点模式下由目标类型自动着色映射）；</li>
  *   <li>{@code targetUuid/targetName/targetType}：点到实体时带上（可选）；</li>
+ *   <li>{@code blockPos}：客户端本地命中方块时记录的精确方块坐标（可选，不走 v1 协议也能做 3D 高亮）；</li>
  *   <li>{@code serverTime} / {@code expiresAt}：服务端时间戳与过期时间（毫秒）；</li>
  *   <li>{@code local}：是否是"只在自己这边显示"的降级标点（中继不可用时）。</li>
  * </ul>
@@ -33,12 +36,35 @@ public record PingData(
         UUID targetUuid,
         String targetName,
         String targetType,
+        BlockPos blockPos,
         long serverTime,
         long expiresAt,
         boolean local
 ) {
 
-    /** 兼容旧调用的 14 参数构造器（{@code targetType} 缺省为空串）。 */
+    /** 兼容旧调用的 15 参数构造器（{@code blockPos} 缺省为 {@code null}）。 */
+    public PingData(
+            String id,
+            long seq,
+            UUID playerUuid,
+            String playerName,
+            String dimension,
+            double x,
+            double y,
+            double z,
+            PingKind kind,
+            UUID targetUuid,
+            String targetName,
+            String targetType,
+            long serverTime,
+            long expiresAt,
+            boolean local
+    ) {
+        this(id, seq, playerUuid, playerName, dimension, x, y, z, kind,
+                targetUuid, targetName, targetType, null, serverTime, expiresAt, local);
+    }
+
+    /** 兼容旧调用的 14 参数构造器（{@code targetType} 缺省为空串，{@code blockPos} 为 {@code null}）。 */
     public PingData(
             String id,
             long seq,
@@ -56,7 +82,7 @@ public record PingData(
             boolean local
     ) {
         this(id, seq, playerUuid, playerName, dimension, x, y, z, kind,
-                targetUuid, targetName, "", serverTime, expiresAt, local);
+                targetUuid, targetName, "", null, serverTime, expiresAt, local);
     }
 
     /** 本地标点（降级或乐观占位）的构造：没有服务端 id/seq，过期时间由客户端自己算。 */
@@ -65,7 +91,7 @@ public record PingData(
                                  UUID targetUuid, String targetName,
                                  long nowMs, long ttlMs) {
         return local(playerUuid, playerName, dimension, x, y, z, kind,
-                targetUuid, targetName, "", nowMs, ttlMs);
+                targetUuid, targetName, "", null, nowMs, ttlMs);
     }
 
     /** 带实体类型标识的本地标点构造。 */
@@ -73,10 +99,20 @@ public record PingData(
                                  double x, double y, double z, PingKind kind,
                                  UUID targetUuid, String targetName, String targetType,
                                  long nowMs, long ttlMs) {
+        return local(playerUuid, playerName, dimension, x, y, z, kind,
+                targetUuid, targetName, targetType, null, nowMs, ttlMs);
+    }
+
+    /** 带实体类型标识与可选精确方块坐标的本地标点构造。 */
+    public static PingData local(UUID playerUuid, String playerName, String dimension,
+                                 double x, double y, double z, PingKind kind,
+                                 UUID targetUuid, String targetName, String targetType,
+                                 BlockPos blockPos, long nowMs, long ttlMs) {
         return new PingData(
                 "local-" + Long.toHexString(nowMs) + "-" + Integer.toHexString((int) (x * 31 + z * 17 + y)),
                 -1L, playerUuid, playerName, dimension, x, y, z, kind,
                 targetUuid, targetName, targetType == null ? "" : targetType,
+                blockPos == null ? null : blockPos.immutable(),
                 nowMs, nowMs + Math.max(1_000L, ttlMs), true);
     }
 
