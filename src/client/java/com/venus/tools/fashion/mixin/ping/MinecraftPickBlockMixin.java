@@ -4,7 +4,7 @@ import com.venus.tools.ToolsClient;
 import com.venus.tools.common.config.ToolsConfig;
 import com.venus.tools.common.keybind.ToolsKeyMappings;
 import com.venus.tools.fashion.ping.core.PingPreviewState;
-import net.minecraft.client.KeyMapping;
+import com.venus.tools.tab.TabInteractionState;
 import net.minecraft.client.Minecraft;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
@@ -31,8 +31,7 @@ public class MinecraftPickBlockMixin {
         if (config != null && !config.getPing().isEnabled()) {
             return;
         }
-        KeyMapping ping = ToolsKeyMappings.pingKey();
-        if (ping != null && ping.isDown()) {
+        if (ToolsKeyMappings.isPingDown()) {
             ci.cancel();
         }
     }
@@ -46,6 +45,11 @@ public class MinecraftPickBlockMixin {
 
     @Inject(method = "pauseGame", at = @At("HEAD"), cancellable = true)
     private void vmfashion$cancelPreviewOnPause(boolean pauseOnly, CallbackInfo ci) {
+        if (TabInteractionState.isInteractive()) {
+            TabInteractionState.deactivate((Minecraft) (Object) this);
+            ci.cancel();
+            return;
+        }
         if (PingPreviewState.isPreviewing() && PingPreviewState.cancelFromInput()) {
             ci.cancel();
         }

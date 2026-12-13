@@ -1,5 +1,7 @@
 package com.venus.tools.common.config;
 
+import com.venus.tools.common.keybind.ModKeybind;
+
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -26,12 +28,14 @@ public final class ConfigEntry<T> {
         STRING,
         ENUM_CYCLE,
         STRING_LIST,
+        KEYBIND,
         ACTION_LINK
     }
 
     /** 统一设置页顶部标签分类。 */
     public enum TabCategory {
         GENERAL("general", "通用与外观", "vmtools.config.tab.general"),
+        KEYBINDS("keybinds", "按键绑定", "vmtools.config.tab.keybinds"),
         WAYPOINT("waypoint", "路径点与传送", "vmtools.config.tab.waypoint"),
         PING("ping", "标点与高亮", "vmtools.config.tab.ping"),
         FASHION("fashion", "时装与同步", "vmtools.config.tab.fashion"),
@@ -282,6 +286,16 @@ public final class ConfigEntry<T> {
                 .label(label).tooltip(tooltip).defaultValue(def)
                 .getter(getter).setter(setter)
                 .validator(Objects::nonNull)
+                .build();
+    }
+
+    public static ConfigEntry<String> keybindEntry(String id, TabCategory cat, String label, String tooltip,
+                                                   String def, Supplier<String> getter, Consumer<String> setter) {
+        return new Builder<String>(id, cat, Type.KEYBIND)
+                .label(label).tooltip(tooltip).defaultValue(ModKeybind.normalize(def))
+                .getter(getter).setter(setter)
+                .validator(ModKeybind::isValid)
+                .formatter(ModKeybind::formatDisplay)
                 .build();
     }
 

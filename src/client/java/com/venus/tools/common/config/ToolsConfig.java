@@ -55,6 +55,9 @@ public final class ToolsConfig {
     /** 标点配置。 */
     private PingSettings ping = new PingSettings();
 
+    /** 内置快捷键绑定配置。 */
+    private KeybindSettings keybinds = new KeybindSettings();
+
     // ==================== 加载 ====================
 
     /**
@@ -191,10 +194,14 @@ public final class ToolsConfig {
         if (ping == null) {
             ping = new PingSettings();
         }
+        if (keybinds == null) {
+            keybinds = new KeybindSettings();
+        }
         common.sanitize();
         waypoint.sanitize();
         fashion.sanitize();
         ping.sanitize();
+        keybinds.sanitize();
     }
 
     // ==================== 区块访问器（永不返回 null） ====================
@@ -231,6 +238,14 @@ public final class ToolsConfig {
         return ping;
     }
 
+    /** 内置快捷键绑定配置。 */
+    public KeybindSettings getKeybinds() {
+        if (keybinds == null) {
+            keybinds = new KeybindSettings();
+        }
+        return keybinds;
+    }
+
     // ==================== 区块替换（GUI「恢复默认」用） ====================
 
     public void setCommon(CommonSettings common) {
@@ -247,6 +262,10 @@ public final class ToolsConfig {
 
     public void setPing(PingSettings ping) {
         this.ping = ping == null ? new PingSettings() : ping;
+    }
+
+    public void setKeybinds(KeybindSettings keybinds) {
+        this.keybinds = keybinds == null ? new KeybindSettings() : keybinds;
     }
 
     // ==================== 便捷委托（旧调用点兼容） ====================

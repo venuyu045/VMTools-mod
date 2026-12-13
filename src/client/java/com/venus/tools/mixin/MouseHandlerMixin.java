@@ -1,5 +1,6 @@
 package com.venus.tools.mixin;
 
+import com.venus.tools.common.keybind.ToolsKeyMappings;
 import com.venus.tools.tab.TabInteractionState;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.MouseHandler;
@@ -27,9 +28,13 @@ public class MouseHandlerMixin {
         if (buttonInfo == null || this.minecraft == null || window != this.minecraft.getWindow().handle()) {
             return;
         }
+        boolean screenOpen = this.minecraft.gui == null || this.minecraft.gui.screen() != null;
         if (TabInteractionState.onMouseButton(this.minecraft, buttonInfo.button(), action)) {
+            ToolsKeyMappings.onMouseButtonReleaseOnly(buttonInfo.button(), action);
             ci.cancel();
+            return;
         }
+        ToolsKeyMappings.onMouseInput(buttonInfo.button(), action, screenOpen);
     }
 
     @Inject(method = "onScroll", at = @At("HEAD"), cancellable = true)

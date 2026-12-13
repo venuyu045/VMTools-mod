@@ -199,11 +199,13 @@ public class ToolsClient implements ClientModInitializer {
         // ---- 步骤 12：生命周期事件 ----
         registerLifecycleEvents();
 
-        LOGGER.info("[{}] 初始化完成：快捷键 {} / {} / {}",
+        LOGGER.info("[{}] 初始化完成：快捷键 设置 {} / 路径点 {} / 衣柜 {} / 标点 {} / 表情 {}",
                 MOD_NAME,
+                ToolsKeyMappings.settingsKeyName(),
                 ToolsKeyMappings.waypointKeyName(),
                 ToolsKeyMappings.wardrobeKeyName(),
-                ToolsKeyMappings.pingKeyName());
+                ToolsKeyMappings.pingKeyName(),
+                ToolsKeyMappings.emoteWheelKeyName());
     }
 
     /**
@@ -273,6 +275,18 @@ public class ToolsClient implements ClientModInitializer {
 
     /** 步骤 11：把快捷键接到对应界面。 */
     private void registerKeyActions() {
+        ToolsKeyMappings.setSettingsAction(() -> {
+            Minecraft minecraft = Minecraft.getInstance();
+            if (minecraft != null && minecraft.gui.screen() == null) {
+                minecraft.gui.setScreen(new com.venus.tools.common.gui.UnifiedConfigScreen(null));
+            }
+        });
+        ToolsKeyMappings.setKeymapMemoryAction(() -> {
+            Minecraft minecraft = Minecraft.getInstance();
+            if (minecraft != null && minecraft.gui.screen() == null) {
+                minecraft.gui.setScreen(new com.venus.tools.common.gui.KeymapMemoryScreen(null));
+            }
+        });
         ToolsKeyMappings.setWaypointAction(() -> {
             Minecraft minecraft = Minecraft.getInstance();
             if (minecraft != null && minecraft.gui.screen() == null) {

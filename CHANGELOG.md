@@ -3,6 +3,27 @@
 本文件格式遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本号遵循[语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [5.9.1] — 2026-12-13
+
+### 优化
+
+- **模组按键绑定支持按 `Esc` 设为未绑定**：
+  - 在 `UnifiedConfigScreen` 录制按键绑定时，按下 `Esc` 将直接清除该功能的快捷键绑定并显示为「未绑定」（同时仍保留右键快捷清空功能）。
+
+## [5.9.0] — 2026-12-13
+
+### 新增与优化
+
+- **新增「橡木风格（`OAK_WOOD`）」全模组主题**：
+  - 新增 `UiTheme.OAK_WOOD`、`ThemePalette.OAK_WOOD` 与 `OakThemeRenderer`，提供温暖橡木木板纹理外框、金色角铁铆钉、羊皮纸列表底槽（深棕墨水高对比文字）、绿宝石/红石双色宝石开关条、红石发光能量滑条与石质立体滑块、羊皮纸高光激活页签及界面左下角装饰性 MC 物品图标；
+  - 同步适配统一设置页（`UnifiedConfigScreen`）、全键盘键位记忆本（`KeymapMemoryScreen`）、路径点工作台（`WaypointScreen`）、3D 时装衣柜（`WardrobeScreen`）及全部子界面。
+- **Tab 玩家列表橡木化与右键展开固定交互重做**：
+  - 为 `EnhancedTabOverlay` 适配橡木风格（橡木木板框 + 金色角铁 + 羊皮纸玩家列表底 + 橡木快捷操作按钮 + 羊皮纸详情卡与悬停提示）；
+  - 新增 `HudTabListMixin` 并调整 `TabInteractionState` 与 `EnhancedTabOverlay`：按住 `Tab` 时按鼠标右键展开固定列表后，**无需再长按 `Tab` 保持开启**，再次右键（或按 `Esc`）即可关闭并恢复视角控制；玩家行详情切换改为左键点击（`传送` / `屏蔽` 按钮保持左键优先）。
+- **模组内置全快捷键系统（脱离 MC 原版控制设置，打开设置默认 `V + M`）**：
+  - 新增 `ModKeybind`、`KeybindSettings` 与 `KeyboardHandlerMixin`，并将全部需要按键绑定的功能（打开模组设置默认 `V + M`、路径点 `M`、衣柜 `K`、快捷标点 `鼠标中键`、表情托盘 `G`、键位记忆本）全部迁入模组设置「按键绑定」标签页内录制与管理，不再注册到 MC 原版「控制 → 按键绑定」；
+  - 支持单键、鼠标按键与多键组合（如 `V + M`）实时录制（左键录制、右键清空、`Esc` 取消），并在触发时按组合键长度优先匹配（按 `V + M` 打开设置时自动抑制单键 `M` 触发路径点），同步接入 `KeymapMemoryScreen` 展示与直接解绑。
+
 ## [5.8.0] — 2026-12-13
 
 ### 新增与优化

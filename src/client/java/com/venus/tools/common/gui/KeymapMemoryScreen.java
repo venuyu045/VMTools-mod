@@ -8,6 +8,7 @@ import com.venus.tools.common.keybind.KeyboardLayout;
 import com.venus.tools.common.keybind.KeyBindingNote;
 import com.venus.tools.common.keybind.KeymapNoteStore;
 import com.venus.tools.common.keybind.MalilibKeybindBridge;
+import com.venus.tools.common.keybind.ToolsKeyMappings;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
@@ -45,10 +46,15 @@ public final class KeymapMemoryScreen extends Screen {
             String comboLabel,
             String comboSignature,
             KeyMapping vanillaMapping,
-            MalilibKeybindBridge.MalilibBinding malilibBinding
+            MalilibKeybindBridge.MalilibBinding malilibBinding,
+            String vmtoolsBindingId
     ) {
         boolean isMalilib() {
             return malilibBinding != null;
+        }
+
+        boolean isVmtools() {
+            return vmtoolsBindingId != null && !vmtoolsBindingId.isEmpty();
         }
 
         boolean isCombo() {
@@ -149,9 +155,19 @@ public final class KeymapMemoryScreen extends Screen {
         int toolbarY = panelY + HEADER_H + 5;
         int clearW = 42;
         int searchW = Math.min(260, Math.max(100, innerW - clearW - 180));
-        this.searchField = new SearchField(this.font, panelX + PAD, toolbarY, searchW, TOOLBAR_H);
+        boolean oak = VanillaStyle.isOakTheme();
+        int sfX = oak ? panelX + PAD + 4 : panelX + PAD;
+        int sfY = oak ? toolbarY + 5 : toolbarY;
+        int sfW = oak ? Math.max(40, searchW - 8) : searchW;
+        int sfH = oak ? Math.max(10, TOOLBAR_H - 6) : TOOLBAR_H;
+        this.searchField = new SearchField(this.font, sfX, sfY, sfW, sfH);
+        if (oak) {
+            this.searchField.getWidget().setBordered(false);
+            this.searchField.getWidget().setTextColor(OakThemeRenderer.PARCHMENT_TEXT);
+            this.searchField.getWidget().setTextShadow(false);
+        }
         this.searchField.getWidget().setHint(Component.literal("搜索键位 / 模组名 / 备忘（如: 灵魂出窍 / 箱子 / tpa）")
-                .withStyle(s -> s.withColor(VanillaStyle.MUTED_COLOR)));
+                .withStyle(s -> s.withColor(oak ? OakThemeRenderer.PARCHMENT_MUTED : VanillaStyle.MUTED_COLOR)));
         this.searchField.getWidget().setValue(searchQuery);
         this.searchField.setOnSearchChanged(q -> {
             this.searchQuery = q == null ? "" : q;
@@ -206,7 +222,7 @@ public final class KeymapMemoryScreen extends Screen {
         if (!selectedBindings.isEmpty()) {
             this.addRenderableWidget(ThemedButton.create(Component.literal("全部解绑"),
                     b -> confirmUnbindAll(selectedBindings),
-                    leftColX + leftColW - 58, detailY + 3, 54, 16));
+                    leftColX + leftColW - 58, detailY + 3, 54, 16).withDanger(true));
         }
 
         for (int i = 0; i < selectedBindings.size(); i++) {
@@ -217,7 +233,7 @@ public final class KeymapMemoryScreen extends Screen {
                 int bx = leftColX + leftColW - 6 - unbindW;
                 this.addRenderableWidget(ThemedButton.create(Component.literal("解绑"),
                         b -> unbindSingle(info),
-                        bx, ry + 1, unbindW, 18));
+                        bx, ry + 1, unbindW, 18).withDanger(true));
             }
         }
 
@@ -238,7 +254,7 @@ public final class KeymapMemoryScreen extends Screen {
                 int editW = 32;
                 int bx = rightColX + rightColW - 6 - delW;
                 this.addRenderableWidget(ThemedButton.create(Component.literal("删"), b -> confirmDeleteNote(note),
-                        bx, ry + 1, delW, 18));
+                        bx, ry + 1, delW, 18).withDanger(true));
                 this.addRenderableWidget(ThemedButton.create(Component.literal("编辑"), b -> openNoteEditor(note),
                         bx - editW - 2, ry + 1, editW, 18));
             }
@@ -267,7 +283,24 @@ public final class KeymapMemoryScreen extends Screen {
                         ? mapping.getCategory().label().getString()
                         : "其他";
                 gameBindingsByKey.computeIfAbsent(keyId, k -> new ArrayList<>())
-                        .add(new GameBindingInfo(actionName, categoryName, "", keyId, mapping, null));
+                        .add(new GameBindingInfo(actionName, categoryName, "", keyId, mapping, null, null));
+            }
+        }
+
+        // 追加扫描 VMTools 模组内置快捷键（含 V + M 组合键）
+        for (ToolsKeyMappings.BindingDescriptor bd : ToolsKeyMappings.describeBindings()) {
+            String sig = "vmtools:" + String.join("+", bd.keyIds());
+            GameBindingInfo info = new GameBindingInfo(
+                    bd.actionName(),
+                    "VMTools",
+                    bd.displayCombo(),
+                    sig,
+                    null,
+                    null,
+                    bd.id()
+            );
+            for (String keyId : bd.keyIds()) {
+                gameBindingsByKey.computeIfAbsent(keyId, k -> new ArrayList<>()).add(info);
             }
         }
 
@@ -279,7 +312,8 @@ public final class KeymapMemoryScreen extends Screen {
                     mb.comboLabel(),
                     mb.comboSignature(),
                     null,
-                    mb
+                    mb,
+                    null
             );
             for (String keyId : mb.keyIds()) {
                 gameBindingsByKey.computeIfAbsent(keyId, k -> new ArrayList<>()).add(info);
@@ -309,6 +343,11 @@ public final class KeymapMemoryScreen extends Screen {
             } else {
                 ToastWidget.showError("解绑 MaLiLib 键位失败");
             }
+        } else if (info.isVmtools()) {
+            if (ToolsKeyMappings.unbindById(info.vmtoolsBindingId())) {
+                ToastWidget.showSuccess("已解绑：" + info.actionName());
+                changed = true;
+            }
         }
         if (changed) {
             scanGameBindings();
@@ -331,6 +370,7 @@ public final class KeymapMemoryScreen extends Screen {
                 Component.literal("解绑"),
                 () -> {
                     int vanillaCount = 0;
+                    int vmtoolsCount = 0;
                     List<MalilibKeybindBridge.MalilibBinding> malilibTargets = new ArrayList<>();
                     for (GameBindingInfo info : snapshot) {
                         if (info.vanillaMapping() != null) {
@@ -338,6 +378,10 @@ public final class KeymapMemoryScreen extends Screen {
                             vanillaCount++;
                         } else if (info.malilibBinding() != null) {
                             malilibTargets.add(info.malilibBinding());
+                        } else if (info.isVmtools()) {
+                            if (ToolsKeyMappings.unbindById(info.vmtoolsBindingId())) {
+                                vmtoolsCount++;
+                            }
                         }
                     }
                     if (vanillaCount > 0) {
@@ -350,7 +394,7 @@ public final class KeymapMemoryScreen extends Screen {
                     int malilibCount = malilibTargets.isEmpty()
                             ? 0
                             : MalilibKeybindBridge.unbindBatch(malilibTargets);
-                    int total = vanillaCount + malilibCount;
+                    int total = vanillaCount + vmtoolsCount + malilibCount;
                     if (total > 0) {
                         ToastWidget.showSuccess("已解绑 " + total + " 项键位绑定");
                     } else {
@@ -529,6 +573,14 @@ public final class KeymapMemoryScreen extends Screen {
         VanillaStyle.drawText(context, this.font, "全键盘键位记忆本", panelX + PAD + 4,
                 panelY + (HEADER_H - this.font.lineHeight) / 2, VanillaStyle.textColor());
 
+        if (VanillaStyle.isOakTheme() && searchField != null) {
+            int innerW = panelW - PAD * 2;
+            int clearW = 42;
+            int searchW = Math.min(260, Math.max(100, innerW - clearW - 180));
+            OakThemeRenderer.drawParchmentField(context, panelX + PAD, panelY + HEADER_H + 5,
+                    searchW, TOOLBAR_H, searchField.getWidget().isFocused(), 1.0f);
+        }
+
         // 工具栏右侧图例与搜索计数
         drawLegendAndStats(context);
 
@@ -551,6 +603,10 @@ public final class KeymapMemoryScreen extends Screen {
 
         super.extractRenderState(context, mouseX, mouseY, delta);
 
+        if (VanillaStyle.isOakTheme()) {
+            OakThemeRenderer.drawKeymapDecor(context, panelX, panelY, panelH);
+        }
+
         if (hoveredKey != null) {
             queueKeyTooltip(context, hoveredKey, mouseX, mouseY);
         }
@@ -570,6 +626,7 @@ public final class KeymapMemoryScreen extends Screen {
 
     private KeyboardLayout.KeyDef drawKeyboardAndMouse(GuiGraphicsExtractor context, int mouseX, int mouseY) {
         ThemePalette p = VanillaStyle.palette();
+        boolean oak = VanillaStyle.isOakTheme();
         KeyboardLayout.KeyDef hoveredDef = null;
         boolean searchActive = !searchQuery.isBlank();
         float pulse = 0.5f + 0.5f * (float) Math.sin(System.currentTimeMillis() / 160.0);
@@ -593,28 +650,55 @@ public final class KeymapMemoryScreen extends Screen {
 
             // 键帽填充色
             int bgColor;
-            if (selected) {
-                bgColor = p.accentSoft();
-            } else if (hovered) {
-                bgColor = p.btnHoverTop();
-            } else if (hasGameBind || hasNotes) {
-                bgColor = p.btnBgTop();
-            } else {
-                bgColor = p.vanillaWidgets() ? 0xFFA6A6A6 : p.btnDisabledBg();
-            }
-
-            // 键帽边框色（优先级：选中 > 搜索闪烁 > 冲突红 > 有游戏绑定主题色 > 无绑定中性灰）
             int borderColor;
-            if (selected) {
-                borderColor = p.textPrimary();
-            } else if (searchMatch) {
-                borderColor = VanillaStyle.lerpColor(p.accent(), 0xFFFFFFFF, pulse);
-            } else if (hasConflict) {
-                borderColor = p.danger();
-            } else if (hasGameBind) {
-                borderColor = p.accent();
+            int textColor;
+            if (oak) {
+                if (selected) {
+                    bgColor = 0xFFFFF1C7;
+                    borderColor = 0xFFD93829;
+                } else if (hasConflict) {
+                    bgColor = 0xFFF5BDB6;
+                    borderColor = 0xFFB91C1C;
+                } else if (hasGameBind || hasNotes) {
+                    bgColor = hovered ? 0xFFFBE1D6 : 0xFFF6CFC2;
+                    borderColor = 0xFFD93829;
+                } else if (hovered) {
+                    bgColor = 0xFFF4E4BD;
+                    borderColor = 0xFFD99A26;
+                } else {
+                    bgColor = 0xFFE9D6B0;
+                    borderColor = 0xFF7B5329;
+                }
+                if (searchMatch) {
+                    borderColor = VanillaStyle.lerpColor(0xFFF3C447, 0xFFFFFFFF, pulse);
+                }
+                textColor = 0xFF3B2210;
             } else {
-                borderColor = p.btnBorder();
+                if (selected) {
+                    bgColor = p.accentSoft();
+                } else if (hovered) {
+                    bgColor = p.btnHoverTop();
+                } else if (hasGameBind || hasNotes) {
+                    bgColor = p.btnBgTop();
+                } else {
+                    bgColor = p.vanillaWidgets() ? 0xFFA6A6A6 : p.btnDisabledBg();
+                }
+
+                // 键帽边框色（优先级：选中 > 搜索闪烁 > 冲突红 > 有游戏绑定主题色 > 无绑定中性灰）
+                if (selected) {
+                    borderColor = p.textPrimary();
+                } else if (searchMatch) {
+                    borderColor = VanillaStyle.lerpColor(p.accent(), 0xFFFFFFFF, pulse);
+                } else if (hasConflict) {
+                    borderColor = p.danger();
+                } else if (hasGameBind) {
+                    borderColor = p.accent();
+                } else {
+                    borderColor = p.btnBorder();
+                }
+                textColor = (hasGameBind || hasNotes || selected || hovered)
+                        ? p.textPrimary()
+                        : p.textMuted();
             }
 
             if (searchActive && !searchMatch && !selected) {
@@ -622,25 +706,25 @@ public final class KeymapMemoryScreen extends Screen {
                 borderColor = VanillaStyle.withAlpha(borderColor, 0.45f);
             }
 
-            int radius = p.vanillaWidgets() ? 0 : 2;
+            int radius = (p.vanillaWidgets() || oak) ? 0 : 2;
             if (radius > 0) {
                 VanillaStyle.roundedFill(context, kx, ky, kw, kh, radius, bgColor);
                 VanillaStyle.roundedOutline(context, kx, ky, kw, kh, radius, borderColor, true, true);
             } else {
                 context.fill(kx, ky, kx + kw, ky + kh, bgColor);
+                if (oak && kw > 3 && kh > 3) {
+                    context.fill(kx + 1, ky + 1, kx + kw - 1, ky + 2, 0x45FFFFFF);
+                }
                 context.outline(kx, ky, kw, kh, borderColor);
             }
 
             if (searchMatch) {
                 int glowAlpha = Math.round((0.35f + 0.55f * pulse) * 255f);
-                int glow = (glowAlpha << 24) | (p.accent() & 0x00FFFFFF);
+                int glow = (glowAlpha << 24) | ((oak ? 0xFFF3C447 : p.accent()) & 0x00FFFFFF);
                 context.outline(kx - 1, ky - 1, kw + 2, kh + 2, glow);
             }
 
             // 键帽标签文字
-            int textColor = (hasGameBind || hasNotes || selected || hovered)
-                    ? p.textPrimary()
-                    : p.textMuted();
             if (searchActive && !searchMatch && !selected) {
                 textColor = VanillaStyle.withAlpha(textColor, 0.5f);
             }
@@ -650,7 +734,7 @@ public final class KeymapMemoryScreen extends Screen {
             }
             int tx = kx + (kw - this.font.width(label)) / 2;
             int ty = ky + (kh - this.font.lineHeight) / 2;
-            context.text(this.font, label, tx, ty, textColor, p.textShadow());
+            context.text(this.font, label, tx, ty, textColor, !oak && p.textShadow());
 
             // 自定义备忘角标点（右上角小色点）
             if (hasNotes && kw >= 8 && kh >= 8) {
@@ -670,24 +754,28 @@ public final class KeymapMemoryScreen extends Screen {
         String keyTitle = selectedDef != null ? selectedDef.fullName() : selectedKeyId;
 
         // 左栏：游戏内绑定（原版/Fabric + MaLiLib 体系模组）
-        NineSliceRenderer.drawSlot(context, leftColX, detailY, leftColW, detailH, 1.0f);
+        VanillaStyle.parchmentPanel(context, leftColX, detailY, leftColW, detailH, 1.0f);
         List<GameBindingInfo> bindings = gameBindingsByKey.getOrDefault(selectedKeyId, List.of());
         Set<String> conflictingSignatures = findConflictingSignatures(bindings);
         String leftTitle = "游戏绑键 [" + keyTitle + "] (" + bindings.size() + ")";
-        int leftTitleColor = !conflictingSignatures.isEmpty() ? VanillaStyle.dangerColor() : VanillaStyle.accentColor();
+        int leftTitleColor = !conflictingSignatures.isEmpty() ? VanillaStyle.slotDangerColor() : VanillaStyle.slotAccentColor();
         int leftTitleMaxW = bindings.isEmpty() ? leftColW - 12 : leftColW - 68;
-        VanillaStyle.drawText(context, this.font, trimText(leftTitle, leftTitleMaxW),
+        VanillaStyle.drawSlotText(context, this.font, trimText(leftTitle, leftTitleMaxW),
                 leftColX + 6, detailY + 6, leftTitleColor);
-        VanillaStyle.separator(context, leftColX + 4, leftColX + leftColW - 4, detailY + 20);
+        if (VanillaStyle.isOakTheme()) {
+            context.fill(leftColX + 4, detailY + 20, leftColX + leftColW - 4, detailY + 21, OakThemeRenderer.PARCHMENT_DIVIDER);
+        } else {
+            VanillaStyle.separator(context, leftColX + 4, leftColX + leftColW - 4, detailY + 20);
+        }
 
         int listTop = detailY + 24;
         int listBottom = detailY + detailH - 4;
         context.enableScissor(leftColX + 2, listTop, leftColX + leftColW - 2, listBottom);
         try {
             if (bindings.isEmpty()) {
-                VanillaStyle.drawCenteredText(context, this.font, "该键位暂无游戏或模组绑定",
+                VanillaStyle.drawSlotCenteredText(context, this.font, "该键位暂无游戏或模组绑定",
                         leftColX + leftColW / 2, listTop + Math.max(8, (listBottom - listTop) / 2 - 4),
-                        VanillaStyle.mutedTextColor());
+                        VanillaStyle.slotMutedTextColor());
             } else {
                 for (int i = 0; i < bindings.size(); i++) {
                     int ry = listTop + i * DETAIL_ROW_H - detailLeftScroll;
@@ -699,12 +787,15 @@ public final class KeymapMemoryScreen extends Screen {
                             && mouseY >= ry && mouseY <= ry + 20;
                     boolean rowConflict = conflictingSignatures.contains(info.comboSignature());
                     int indicator = rowConflict
-                            ? VanillaStyle.dangerColor()
-                            : (info.isMalilib() ? 0xFF38BDF8 : VanillaStyle.accentColor());
+                            ? VanillaStyle.slotDangerColor()
+                            : (info.isMalilib() ? 0xFF0284C7 : VanillaStyle.slotAccentColor());
                     VanillaStyle.listRow(context, leftColX + 2, ry, leftColW - 40, 20, hovered, false, indicator);
+                    if (VanillaStyle.isOakTheme() && i > 0) {
+                        context.fill(leftColX + 6, ry, leftColX + leftColW - 42, ry + 1, OakThemeRenderer.PARCHMENT_DIVIDER);
+                    }
                     String line = info.displayLine();
-                    VanillaStyle.drawText(context, this.font, trimText(line, leftColW - 48),
-                            leftColX + 8, ry + 6, VanillaStyle.textColor());
+                    VanillaStyle.drawSlotText(context, this.font, trimText(line, leftColW - 48),
+                            leftColX + 8, ry + 6, VanillaStyle.slotTextColor());
 
                     if (hovered) {
                         List<Component> tip = new ArrayList<>();
@@ -728,18 +819,22 @@ public final class KeymapMemoryScreen extends Screen {
         }
 
         // 右栏：用户自定义备忘
-        NineSliceRenderer.drawSlot(context, rightColX, detailY, rightColW, detailH, 1.0f);
+        VanillaStyle.parchmentPanel(context, rightColX, detailY, rightColW, detailH, 1.0f);
         List<KeyBindingNote> notes = noteStore.notesForKey(selectedKeyId);
-        VanillaStyle.drawText(context, this.font, "自定义备忘 (" + notes.size() + ")",
-                rightColX + 6, detailY + 6, VanillaStyle.accentColor());
-        VanillaStyle.separator(context, rightColX + 4, rightColX + rightColW - 4, detailY + 20);
+        VanillaStyle.drawSlotText(context, this.font, "自定义备忘 (" + notes.size() + ")",
+                rightColX + 6, detailY + 6, VanillaStyle.slotAccentColor());
+        if (VanillaStyle.isOakTheme()) {
+            context.fill(rightColX + 4, detailY + 20, rightColX + rightColW - 4, detailY + 21, OakThemeRenderer.PARCHMENT_DIVIDER);
+        } else {
+            VanillaStyle.separator(context, rightColX + 4, rightColX + rightColW - 4, detailY + 20);
+        }
 
         context.enableScissor(rightColX + 2, listTop, rightColX + rightColW - 2, listBottom);
         try {
             if (notes.isEmpty()) {
-                VanillaStyle.drawCenteredText(context, this.font, "暂无自定义备忘，点击右上角新增",
+                VanillaStyle.drawSlotCenteredText(context, this.font, "暂无自定义备忘，点击右上角新增",
                         rightColX + rightColW / 2, listTop + Math.max(8, (listBottom - listTop) / 2 - 4),
-                        VanillaStyle.mutedTextColor());
+                        VanillaStyle.slotMutedTextColor());
             } else {
                 for (int i = 0; i < notes.size(); i++) {
                     int ry = listTop + i * DETAIL_ROW_H - detailRightScroll;
@@ -751,12 +846,15 @@ public final class KeymapMemoryScreen extends Screen {
                             && mouseY >= ry && mouseY <= ry + 20;
                     VanillaStyle.listRow(context, rightColX + 2, ry, rightColW - 68, 20,
                             hovered, false, note.colorHex());
+                    if (VanillaStyle.isOakTheme() && i > 0) {
+                        context.fill(rightColX + 6, ry, rightColX + rightColW - 70, ry + 1, OakThemeRenderer.PARCHMENT_DIVIDER);
+                    }
 
                     String prefix = note.formatModifiersPrefix();
                     String tag = note.categoryTag().isEmpty() ? "" : " [" + note.categoryTag() + "]";
                     String text = prefix + note.customTitle() + tag;
-                    VanillaStyle.drawText(context, this.font, trimText(text, rightColW - 78),
-                            rightColX + 8, ry + 6, VanillaStyle.textColor());
+                    VanillaStyle.drawSlotText(context, this.font, trimText(text, rightColW - 78),
+                            rightColX + 8, ry + 6, VanillaStyle.slotTextColor());
 
                     if (hovered && !note.description().isEmpty()) {
                         context.setTooltipForNextFrame(Component.literal(note.description()), mouseX, mouseY);

@@ -1,5 +1,6 @@
 package com.venus.tools.common.gui.component;
 
+import com.venus.tools.common.gui.OakThemeRenderer;
 import com.venus.tools.common.gui.ThemePalette;
 import com.venus.tools.common.gui.VanillaStyle;
 import net.minecraft.client.Minecraft;
@@ -87,6 +88,20 @@ public final class ValueSlider extends AbstractSliderButton {
         int bw = getWidth();
         int bh = getHeight();
         boolean hovered = this.active && (this.isHovered() || this.isFocused());
+
+        if (VanillaStyle.isOakTheme()) {
+            OakThemeRenderer.drawOakSlider(context, bx, by, bw, bh, this.value, hovered, this.active, this.alpha);
+            Font font = Minecraft.getInstance().font;
+            String text = trimLabel(font, getMessage().getString(), Math.max(8, bw - 10));
+            int textColor = this.active
+                    ? VanillaStyle.withAlpha(0xFFFFFFFF, this.alpha)
+                    : VanillaStyle.withAlpha(p.btnDisabledText(), this.alpha);
+            int tx = bx + (bw - font.width(text)) / 2;
+            int ty = by + (bh - font.lineHeight) / 2;
+            context.text(font, text, tx, ty, textColor, true);
+            this.handleCursor(context);
+            return;
+        }
 
         int bgTop = this.active
                 ? VanillaStyle.withAlpha(p.slotBgTop(), this.alpha)

@@ -19,6 +19,7 @@ import com.venus.tools.fashion.render.CosmeticAssets;
 import com.venus.tools.fashion.render.CosmeticThumbnailRenderer;
 import com.venus.tools.fashion.sync.AssetSyncService;
 import com.venus.tools.fashion.sync.SyncService;
+import com.venus.tools.common.gui.OakThemeRenderer;
 import com.venus.tools.common.gui.UIState;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
@@ -678,6 +679,10 @@ public final class WardrobeScreen extends Screen {
         // 控件（搜索框 / 三个按钮）由 Screen 统一绘制
         super.extractRenderState(context, mouseX, mouseY, delta);
 
+        if (com.venus.tools.common.gui.VanillaStyle.isOakTheme()) {
+            OakThemeRenderer.drawWardrobeDecor(context, panelX, panelY, panelHeight);
+        }
+
         // 全局 Toast：换装 / 脱下的反馈（ToastWidget 内部按 toastEnabled 决定是否显示）
         ToastWidget.render(context);
     }
@@ -702,15 +707,20 @@ public final class WardrobeScreen extends Screen {
     }
 
     private void drawTabs(GuiGraphicsExtractor context, int mouseX, int mouseY, float alpha) {
+        boolean oak = com.venus.tools.common.gui.VanillaStyle.isOakTheme();
         for (TabEntry tab : tabs) {
             boolean active = tab.category() == selectedCategory;
             boolean hovered = isInside(mouseX, mouseY, tab.x(), tab.y(), tab.width(), tab.height());
             VanillaStyle.tabItem(context, tab.x(), tab.y(), tab.width(), tab.height(), active, hovered, alpha);
-            int labelColor = active ? VanillaStyle.textColor()
-                    : (hovered ? VanillaStyle.textColor() : VanillaStyle.mutedTextColor());
-            drawCentered(context, tab.label(), tab.x() + tab.width() / 2,
-                    tab.y() + (tab.height() - this.font.lineHeight) / 2,
-                    withAlpha(labelColor, alpha));
+            int labelColor = (oak && active)
+                    ? OakThemeRenderer.PARCHMENT_TEXT
+                    : (active ? VanillaStyle.textColor()
+                    : (hovered ? VanillaStyle.textColor() : VanillaStyle.mutedTextColor()));
+            String plain = tab.label().getString();
+            int cx = tab.x() + tab.width() / 2;
+            int ty = tab.y() + (tab.height() - this.font.lineHeight) / 2;
+            boolean shadow = !(oak && active) && VanillaStyle.useTextShadow();
+            context.text(this.font, plain, cx - this.font.width(plain) / 2, ty, withAlpha(labelColor, alpha), shadow);
         }
     }
 

@@ -40,6 +40,7 @@ public final class ToolsConfigModel {
         NavigationActions nav = actions == null ? new NavigationActions() {} : actions;
 
         CommonSettings common = cfg.getCommon();
+        KeybindSettings keybinds = cfg.getKeybinds();
         WaypointSettings waypoint = cfg.getWaypoint();
         PingSettings ping = cfg.getPing();
         FashionSettings fashion = cfg.getFashion();
@@ -50,7 +51,7 @@ public final class ToolsConfigModel {
         list.add(ConfigEntry.enumCycle(
                 "common.ui_theme", ConfigEntry.TabCategory.GENERAL,
                 "界面外观主题",
-                "切换全模组所有界面的配色与圆角/原版质感（共 6 套主题）。",
+                "切换全模组所有界面的配色与圆角/橡木/原版质感（共 7 套主题）。",
                 UiTheme.MC_VANILLA,
                 common::getUiTheme, common::setUiTheme,
                 UiTheme::next,
@@ -90,6 +91,49 @@ public final class ToolsConfigModel {
                 "查看所有原版与第三方模组快捷键分布，并为组合键添加自定义备忘录。",
                 "打开键位记忆本…",
                 nav::openKeymapMemory));
+
+        // ==================== 1.5. 按键绑定（模组内统一管理，不再注册到 MC 控制设置） ====================
+        list.add(ConfigEntry.keybindEntry(
+                "keybind.open_settings", ConfigEntry.TabCategory.KEYBINDS,
+                "打开模组设置",
+                "打开 VMTools 全部设置界面的快捷键（默认 V + M；左键点击录制，按 Esc 或右键设为未绑定）。",
+                KeybindSettings.DEFAULT_OPEN_SETTINGS,
+                keybinds::getOpenSettings, keybinds::setOpenSettings));
+
+        list.add(ConfigEntry.keybindEntry(
+                "keybind.open_waypoints", ConfigEntry.TabCategory.KEYBINDS,
+                "打开路径点管理",
+                "打开路径点管理工作台的快捷键（默认 M；支持单键或组合键）。",
+                KeybindSettings.DEFAULT_OPEN_WAYPOINTS,
+                keybinds::getOpenWaypoints, keybinds::setOpenWaypoints));
+
+        list.add(ConfigEntry.keybindEntry(
+                "keybind.open_wardrobe", ConfigEntry.TabCategory.KEYBINDS,
+                "打开时装衣柜",
+                "打开 3D 时装衣柜界面的快捷键（默认 K；支持单键或组合键）。",
+                KeybindSettings.DEFAULT_OPEN_WARDROBE,
+                keybinds::getOpenWardrobe, keybinds::setOpenWardrobe));
+
+        list.add(ConfigEntry.keybindEntry(
+                "keybind.ping", ConfigEntry.TabCategory.KEYBINDS,
+                "快捷标点 / 长按预览",
+                "短按立即标点，长按进入 3D 高亮预览的快捷键（默认 鼠标中键；支持鼠标或键盘按键）。",
+                KeybindSettings.DEFAULT_PING,
+                keybinds::getPing, keybinds::setPing));
+
+        list.add(ConfigEntry.keybindEntry(
+                "keybind.emote_wheel", ConfigEntry.TabCategory.KEYBINDS,
+                "打开表情托盘",
+                "呼出径向表情托盘的快捷键（默认 G；支持按住滑选松手发送）。",
+                KeybindSettings.DEFAULT_EMOTE_WHEEL,
+                keybinds::getEmoteWheel, keybinds::setEmoteWheel));
+
+        list.add(ConfigEntry.keybindEntry(
+                "keybind.open_keymap_memory", ConfigEntry.TabCategory.KEYBINDS,
+                "打开键位记忆本",
+                "快速打开全键盘键位记忆本的快捷键（默认 未绑定）。",
+                KeybindSettings.DEFAULT_OPEN_KEYMAP_MEMORY,
+                keybinds::getOpenKeymapMemory, keybinds::setOpenKeymapMemory));
 
         // ==================== 2. 路径点与传送 ====================
         list.add(ConfigEntry.boolEntry(
@@ -556,6 +600,7 @@ public final class ToolsConfigModel {
         }
         return switch (theme) {
             case MC_VANILLA -> "MC 原版";
+            case OAK_WOOD -> "橡木风格";
             case DARK_GREEN -> "深绿风格";
             case FROST_BLUE -> "冰川极光";
             case AMETHYST -> "紫晶幻夜";

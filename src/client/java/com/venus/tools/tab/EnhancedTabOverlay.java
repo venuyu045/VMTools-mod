@@ -7,6 +7,7 @@ import com.venus.tools.common.config.PingSettings;
 import com.venus.tools.common.config.TabPrefixMode;
 import com.venus.tools.common.config.ToolsConfig;
 import com.venus.tools.common.config.UiTheme;
+import com.venus.tools.common.gui.OakThemeRenderer;
 import com.venus.tools.common.gui.ThemePalette;
 import com.venus.tools.common.gui.VanillaStyle;
 import com.venus.tools.common.gui.component.ToastWidget;
@@ -526,6 +527,7 @@ public final class EnhancedTabOverlay {
         int panelY = Math.max(10, Math.min(28, (screenH - panelH) / 4));
 
         ThemePalette palette = VanillaStyle.palette();
+        boolean oak = VanillaStyle.isOakTheme();
         Font font = mc.font;
 
         double mouseX = interactive && mc.mouseHandler != null
@@ -535,11 +537,14 @@ public final class EnhancedTabOverlay {
 
         drawTabPanel(graphics, palette, panelX, panelY, panelW, panelH);
 
-        // 顶部统计栏（复用缓存 summary，高对比度阴影白字）
-        drawHudText(graphics, font, cachedSummary, panelX + PANEL_PAD, panelY + 7, COLOR_TEXT_BRIGHT);
+        // 顶部统计栏（复用缓存 summary，高对比度阴影白字/暖金字）
+        int headerTitleColor = oak ? 0xFFFCE8B2 : COLOR_TEXT_BRIGHT;
+        drawHudText(graphics, font, cachedSummary, panelX + PANEL_PAD, panelY + 7, headerTitleColor);
 
-        String modeTag = interactive ? "交互已解锁" : "右键解锁交互";
-        int modeColor = interactive ? palette.accent() : COLOR_TEXT_SUB;
+        String modeTag = interactive ? "已展开 · 右键关闭" : "右键展开";
+        int modeColor = oak
+                ? (interactive ? 0xFFFCD34D : 0xFFEAD6AE)
+                : (interactive ? palette.accent() : COLOR_TEXT_SUB);
         int modeW = font.width(modeTag);
         drawHudText(graphics, font, modeTag, panelX + panelW - PANEL_PAD - modeW, panelY + 7, modeColor);
 
@@ -547,6 +552,10 @@ public final class EnhancedTabOverlay {
         int bodyX = panelX + PANEL_PAD;
         int bodyY = panelY + HEADER_H + 3;
         int bodyBottom = bodyY + bodyH;
+        if (oak) {
+            OakThemeRenderer.drawParchmentPanel(graphics, bodyX - 2, bodyY - 1,
+                    panelW - PANEL_PAD * 2 + 4, bodyH + 2, 0.98f);
+        }
         graphics.enableScissor(panelX + 2, bodyY, panelX + panelW - 2, bodyBottom);
         try {
             renderItems(mc, graphics, font, palette, cfg, items, maxCols,
@@ -555,7 +564,7 @@ public final class EnhancedTabOverlay {
             graphics.disableScissor();
         }
 
-        // 右键详情面板（仅在 RIGHT_CLICK_DETAIL 模式且选中玩家行时显示）
+        // 详情面板（仅在 RIGHT_CLICK_DETAIL 模式且左键选中玩家行时显示）
         if (detailEntry != null) {
             int detailY = bodyBottom + 2;
             drawDetailCard(graphics, font, palette, panelX + PANEL_PAD, detailY, panelW - PANEL_PAD * 2, detailBoxH - 4,
@@ -564,13 +573,15 @@ public final class EnhancedTabOverlay {
 
         // 底部提示栏
         int footerY = panelY + panelH - FOOTER_H;
-        graphics.fill(panelX + 6, footerY, panelX + panelW - 6, footerY + 1, 0x33FFFFFF);
+        graphics.fill(panelX + 6, footerY, panelX + panelW - 6, footerY + 1,
+                oak ? 0xFF8C5D33 : 0x33FFFFFF);
         String tpCmd = cfg.getWaypoint().getQuickTeleportCommand();
         int scrollPct = (maxScrollOffset > 0 && interactive)
                 ? Math.round(scrollOffset * 100f / maxScrollOffset) : -1;
         int hintMaxW = panelW - PANEL_PAD * 2;
         String trimmedHint = resolveTrimmedHint(font, interactive, prefixMode, tpCmd, scrollPct, hintMaxW);
-        drawCenteredHudText(graphics, font, trimmedHint, panelX + panelW / 2, footerY + 4, COLOR_TEXT_SUB);
+        drawCenteredHudText(graphics, font, trimmedHint, panelX + panelW / 2, footerY + 4,
+                oak ? 0xFFEAD6AE : COLOR_TEXT_SUB);
 
         // 悬停方案：在列表外绘制悬浮提示，展示所在服务器与组织
         if (interactive && prefixMode == TabPrefixMode.HOVER_TOOLTIP && hoveredRowEntry != null) {
@@ -692,11 +703,20 @@ public final class EnhancedTabOverlay {
                                           Font font,
                                           int x, int y, int w,
                                           SectionBanner banner) {
-        graphics.fill(x, y + 2, x + 2, y + SECTION_HEADER_H - 3, banner.badgeColor());
-        drawHudText(graphics, font, banner.title(), x + 6, y + 3, COLOR_TEXT_SUB);
+        boolean oak = VanillaStyle.isOakTheme();
+        int barColor = oak
+                ? (banner.badgeColor() == COLOR_BOT ? 0xFF6D28D9 : 0xFF15803D)
+                : banner.badgeColor();
+        graphics.fill(x, y + 2, x + 2, y + SECTION_HEADER_H - 3, barColor);
+        if (oak) {
+            VanillaStyle.drawSlotText(graphics, font, banner.title(), x + 6, y + 3, OakThemeRenderer.PARCHMENT_TEXT);
+        } else {
+            drawHudText(graphics, font, banner.title(), x + 6, y + 3, COLOR_TEXT_SUB);
+        }
         int lineStart = x + 10 + font.width(banner.title());
         if (lineStart < x + w - 4) {
-            graphics.fill(lineStart, y + SECTION_HEADER_H / 2, x + w - 2, y + SECTION_HEADER_H / 2 + 1, 0x26FFFFFF);
+            graphics.fill(lineStart, y + SECTION_HEADER_H / 2, x + w - 2, y + SECTION_HEADER_H / 2 + 1,
+                    oak ? OakThemeRenderer.PARCHMENT_DIVIDER : 0x26FFFFFF);
         }
     }
 
@@ -714,6 +734,7 @@ public final class EnhancedTabOverlay {
                                       boolean showAfkStatus,
                                       double mouseX,
                                       double mouseY) {
+        boolean oak = VanillaStyle.isOakTheme();
         boolean isBot = cached.presence != null && cached.presence.bot();
         boolean isAfk = cached.presence != null && cached.presence.afk();
         boolean hovered = interactive && mouseX >= x && mouseX < x + w && mouseY >= y && mouseY < y + ROW_H;
@@ -721,19 +742,34 @@ public final class EnhancedTabOverlay {
         if (hovered) {
             hoveredRowEntry = cached;
         }
-        int indicator = isBot ? COLOR_BOT : (isAfk ? COLOR_AFK : COLOR_ONLINE);
-        if (selected) {
-            VanillaStyle.roundedFill(graphics, x + 1, y + 1, w - 2, ROW_H - 2, 2,
-                    VanillaStyle.withAlpha(palette.accent(), 0.24f));
-            VanillaStyle.roundedFill(graphics, x + 2, y + 3, 2, ROW_H - 6, 1, palette.accent());
-        } else if (hovered) {
-            VanillaStyle.roundedFill(graphics, x + 1, y + 1, w - 2, ROW_H - 2, 2, 0x26FFFFFF);
-            VanillaStyle.roundedFill(graphics, x + 2, y + 3, 2, ROW_H - 6, 1, indicator);
+        int indicator = oak
+                ? (isBot ? 0xFF6D28D9 : (isAfk ? 0xFFB45309 : 0xFF15803D))
+                : (isBot ? COLOR_BOT : (isAfk ? COLOR_AFK : COLOR_ONLINE));
+        if (oak) {
+            if (selected) {
+                graphics.fill(x + 1, y + 1, x + w - 1, y + ROW_H - 1, 0x38D99A26);
+                graphics.fill(x + 2, y + 3, x + 4, y + ROW_H - 3, 0xFFB45309);
+            } else if (hovered) {
+                graphics.fill(x + 1, y + 1, x + w - 1, y + ROW_H - 1, 0x28D99A26);
+                graphics.fill(x + 2, y + 3, x + 4, y + ROW_H - 3, indicator);
+            } else {
+                graphics.fill(x + 1, y + 1, x + w - 1, y + ROW_H - 1, 0x128A6234);
+            }
         } else {
-            VanillaStyle.roundedFill(graphics, x + 1, y + 1, w - 2, ROW_H - 2, 2, 0x16000000);
+            if (selected) {
+                VanillaStyle.roundedFill(graphics, x + 1, y + 1, w - 2, ROW_H - 2, 2,
+                        VanillaStyle.withAlpha(palette.accent(), 0.24f));
+                VanillaStyle.roundedFill(graphics, x + 2, y + 3, 2, ROW_H - 6, 1, palette.accent());
+            } else if (hovered) {
+                VanillaStyle.roundedFill(graphics, x + 1, y + 1, w - 2, ROW_H - 2, 2, 0x26FFFFFF);
+                VanillaStyle.roundedFill(graphics, x + 2, y + 3, 2, ROW_H - 6, 1, indicator);
+            } else {
+                VanillaStyle.roundedFill(graphics, x + 1, y + 1, w - 2, ROW_H - 2, 2, 0x16000000);
+            }
         }
         if (showFullInline) {
-            addRightHitbox(x, y, w, ROW_H, cached.detailAction);
+            // 先注册整行左键详情命中区，后续按钮（传送/屏蔽）后注册会优先命中
+            addHitbox(x, y, w, ROW_H, cached.detailAction);
         }
 
         // 1. 头像
@@ -746,8 +782,12 @@ public final class EnhancedTabOverlay {
         // 2. 状态徽标（按分钟桶缓存挂机时长字符串）
         if (showAfkStatus) {
             String badge = cached.afkBadge(nowMs);
-            int badgeColor = isBot ? COLOR_BOT : (isAfk ? COLOR_AFK : COLOR_ONLINE);
-            drawHudText(graphics, font, badge, curX, y + 5, badgeColor);
+            int badgeColor = indicator;
+            if (oak) {
+                VanillaStyle.drawSlotText(graphics, font, badge, curX, y + 5, badgeColor);
+            } else {
+                drawHudText(graphics, font, badge, curX, y + 5, badgeColor);
+            }
             curX += font.width(badge) + 4;
         }
 
@@ -780,17 +820,32 @@ public final class EnhancedTabOverlay {
         // 延迟显示（已缓存字符串）
         int ms = cached.latencyMs;
         String pingText = cached.latencyText;
-        int pingColor = ms < 0 ? COLOR_TEXT_SUB
-                : (ms < 100 ? COLOR_ONLINE : (ms < 220 ? COLOR_AFK : 0xFFFB7185));
+        int pingColor;
+        if (oak) {
+            pingColor = ms < 0 ? OakThemeRenderer.PARCHMENT_MUTED
+                    : (ms < 100 ? 0xFF15803D : (ms < 220 ? 0xFFB45309 : 0xFFB91C1C));
+        } else {
+            pingColor = ms < 0 ? COLOR_TEXT_SUB
+                    : (ms < 100 ? COLOR_ONLINE : (ms < 220 ? COLOR_AFK : 0xFFFB7185));
+        }
         int pingW = font.width(pingText);
-        drawHudText(graphics, font, pingText, rightEdge - pingW, y + 5, pingColor);
+        if (oak) {
+            VanillaStyle.drawSlotText(graphics, font, pingText, rightEdge - pingW, y + 5, pingColor);
+        } else {
+            drawHudText(graphics, font, pingText, rightEdge - pingW, y + 5, pingColor);
+        }
         rightEdge -= pingW + 5;
 
-        // 4. 玩家名字：默认显示干净玩家名；右键详情方案下交互态展示完整服标+组织+名字，均用高对比白字+阴影绘制
+        // 4. 玩家名字：默认显示干净玩家名；详情方案下交互态展示完整服标+组织+名字
         int nameMaxW = Math.max(20, rightEdge - curX);
         String shown = cached.clippedName(font, nameMaxW, showFullInline);
-        int nameColor = isAfk ? COLOR_TEXT_AFK : COLOR_TEXT_BRIGHT;
-        drawHudText(graphics, font, shown, curX, y + 5, nameColor);
+        if (oak) {
+            int nameColor = isAfk ? 0xFF6B4E32 : OakThemeRenderer.PARCHMENT_TEXT;
+            VanillaStyle.drawSlotText(graphics, font, shown, curX, y + 5, nameColor);
+        } else {
+            int nameColor = isAfk ? COLOR_TEXT_AFK : COLOR_TEXT_BRIGHT;
+            drawHudText(graphics, font, shown, curX, y + 5, nameColor);
+        }
     }
 
     private static void drawMiniButton(GuiGraphicsExtractor graphics,
@@ -800,6 +855,12 @@ public final class EnhancedTabOverlay {
                                        String text,
                                        boolean hovered,
                                        boolean dangerActive) {
+        if (VanillaStyle.isOakTheme()) {
+            OakThemeRenderer.drawOakButton(graphics, x, y, w, h, hovered, false, dangerActive, true, null, 1.0f);
+            drawCenteredHudText(graphics, font, text, x + w / 2, y + (h - font.lineHeight) / 2,
+                    dangerActive ? 0xFFFFFFFF : 0xFFFCE8B2);
+            return;
+        }
         int bg = dangerActive
                 ? (hovered ? 0xFFE11D48 : 0xCC9F1239)
                 : (hovered ? palette.accent() : 0xCC242C3A);
@@ -810,6 +871,16 @@ public final class EnhancedTabOverlay {
 
     private static void drawTabPanel(GuiGraphicsExtractor graphics, ThemePalette palette,
                                      int x, int y, int w, int h) {
+        if (VanillaStyle.isOakTheme()) {
+            OakThemeRenderer.drawOakPanel(graphics, x, y, w, h, 0.96f);
+            OakThemeRenderer.drawWoodPlanks(graphics, x + 2, y + 2, w - 4, HEADER_H - 1,
+                    0xFF734724, 0xFF553418, 0.98f);
+            graphics.fill(x + 6, y + 4, x + 8, y + HEADER_H - 4, 0xFFF3C447);
+            graphics.fill(x + 2, y + HEADER_H, x + w - 2, y + HEADER_H + 1, 0xFF261407);
+            graphics.fill(x + 2, y + HEADER_H + 1, x + w - 2, y + HEADER_H + 2, 0xFF8C5D33);
+            OakThemeRenderer.drawGoldCorners(graphics, x, y, w, h, 1.0f);
+            return;
+        }
         boolean lightTheme = palette.vanillaWidgets() || palette.theme() == UiTheme.IVORY_LIGHT;
         int bgTop = lightTheme ? COLOR_HUD_BG_TOP : VanillaStyle.withAlpha(palette.panelBgTop(), 0.94f);
         int bgBot = lightTheme ? COLOR_HUD_BG_BOT : VanillaStyle.withAlpha(palette.panelBgBottom(), 0.94f);
@@ -829,8 +900,14 @@ public final class EnhancedTabOverlay {
                                        int x, int y, int w, int h,
                                        CachedPlayerEntry entry,
                                        long nowMs) {
-        VanillaStyle.roundedPanel(graphics, x, y, w, h, 3, 0xEE18202C, 0xEE121822,
-                VanillaStyle.withAlpha(palette.accent(), 0.65f));
+        boolean oak = VanillaStyle.isOakTheme();
+        if (oak) {
+            OakThemeRenderer.drawParchmentPanel(graphics, x, y, w, h, 0.98f);
+            graphics.outline(x + 1, y + 1, Math.max(2, w - 2), Math.max(2, h - 2), 0xFFA67638);
+        } else {
+            VanillaStyle.roundedPanel(graphics, x, y, w, h, 3, 0xEE18202C, 0xEE121822,
+                    VanillaStyle.withAlpha(palette.accent(), 0.65f));
+        }
         String fullTitle = entry.fullNameText.isEmpty() ? entry.name : entry.fullNameText;
         String serverLabel = entry.serverTag.isEmpty() ? "未标注" : entry.serverTag;
         String orgLabel = entry.orgTag.isEmpty() ? "未标注" : entry.orgTag;
@@ -841,8 +918,13 @@ public final class EnhancedTabOverlay {
         String line1 = trimText(font, "完整名: " + fullTitle + "   (MCID: " + entry.name + ")", w - 16);
         String line2 = trimText(font, "服务器: " + serverLabel + "  ·  组织: " + orgLabel
                 + "  ·  状态: " + statusText + "  ·  延迟: " + entry.latencyText, w - 16);
-        drawHudText(graphics, font, line1, x + 8, y + 7, COLOR_TEXT_BRIGHT);
-        drawHudText(graphics, font, line2, x + 8, y + 21, COLOR_TEXT_SUB);
+        if (oak) {
+            VanillaStyle.drawSlotText(graphics, font, line1, x + 8, y + 7, OakThemeRenderer.PARCHMENT_TEXT);
+            VanillaStyle.drawSlotText(graphics, font, line2, x + 8, y + 21, OakThemeRenderer.PARCHMENT_MUTED);
+        } else {
+            drawHudText(graphics, font, line1, x + 8, y + 7, COLOR_TEXT_BRIGHT);
+            drawHudText(graphics, font, line2, x + 8, y + 21, COLOR_TEXT_SUB);
+        }
     }
 
     private static void drawHoverTooltip(GuiGraphicsExtractor graphics,
@@ -874,11 +956,18 @@ public final class EnhancedTabOverlay {
         int by = Math.max(4, Math.min(screenH - boxH - 4, my + 12));
 
         graphics.nextStratum();
-        VanillaStyle.roundedPanel(graphics, bx, by, boxW, boxH, 3, 0xF412161F, 0xF40C1017,
-                VanillaStyle.withAlpha(palette.accent(), 0.85f));
+        boolean oak = VanillaStyle.isOakTheme();
+        if (oak) {
+            OakThemeRenderer.drawOakPanel(graphics, bx, by, boxW, boxH, 0.98f);
+        } else {
+            VanillaStyle.roundedPanel(graphics, bx, by, boxW, boxH, 3, 0xF412161F, 0xF40C1017,
+                    VanillaStyle.withAlpha(palette.accent(), 0.85f));
+        }
         int ty = by + 5;
         for (int i = 0; i < lines.size(); i++) {
-            int color = i == 0 ? COLOR_TEXT_BRIGHT : (i <= 2 ? palette.accent() : COLOR_TEXT_SUB);
+            int color = oak
+                    ? (i == 0 ? 0xFFFCE8B2 : (i <= 2 ? 0xFFF3C447 : 0xFFD6B98C))
+                    : (i == 0 ? COLOR_TEXT_BRIGHT : (i <= 2 ? palette.accent() : COLOR_TEXT_SUB));
             drawHudText(graphics, font, trimText(font, lines.get(i), boxW - 12), bx + 7, ty, color);
             ty += font.lineHeight + 2;
         }
@@ -1107,12 +1196,12 @@ public final class EnhancedTabOverlay {
         String hint;
         if (interactive) {
             hint = prefixMode == TabPrefixMode.HOVER_TOOLTIP
-                    ? "悬停玩家看服务器与组织 · 点击 [传送](" + cmdKey + ") · 滚轮翻页 · 右键空白退出"
-                    : "右键玩家行看详情 · 点击 [传送](" + cmdKey + ") · 滚轮翻页 · 右键空白退出";
+                    ? "悬停看服标与组织 · 左键[传送](" + cmdKey + ") · 滚轮翻页 · 再次右键关闭"
+                    : "左键玩家行看详情 · 左键[传送](" + cmdKey + ") · 滚轮翻页 · 再次右键关闭";
         } else {
             hint = prefixMode == TabPrefixMode.HOVER_TOOLTIP
-                    ? "按住 Tab 时按鼠标右键解锁光标，悬停玩家查看服务器与组织"
-                    : "按住 Tab 时按鼠标右键解锁交互并查看完整前缀与详情";
+                    ? "按住 Tab 时按鼠标右键展开固定，松开 Tab 仍保持开启"
+                    : "按住 Tab 时按鼠标右键展开固定，松开 Tab 仍可查看详情与操作";
         }
         if (scrollPct >= 0 && interactive) {
             hint += " (" + scrollPct + "%)";

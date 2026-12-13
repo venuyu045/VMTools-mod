@@ -1,5 +1,6 @@
 package com.venus.tools.common.gui;
 
+import com.mojang.blaze3d.platform.InputConstants;
 import com.venus.tools.ToolsClient;
 import com.venus.tools.common.config.ConfigEntry;
 import com.venus.tools.common.config.ConfigSession;
@@ -10,6 +11,8 @@ import com.venus.tools.common.gui.component.SearchField;
 import com.venus.tools.common.gui.component.ThemedButton;
 import com.venus.tools.common.gui.component.ToastWidget;
 import com.venus.tools.common.gui.component.ValueSlider;
+import com.venus.tools.common.keybind.KeyBindingNote;
+import com.venus.tools.common.keybind.ModKeybind;
 import com.venus.tools.escape.AutoEscapeConfig;
 import com.venus.tools.escape.AutoEscapeManager;
 import com.venus.tools.escape.HealthMonitorConfig;
@@ -23,12 +26,15 @@ import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.input.KeyEvent;
+import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.network.chat.Component;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * 仿 malilib {@code GuiConfigsBase} 风格的统一设置界面（#1）。
@@ -88,6 +94,16 @@ public final class UnifiedConfigScreen extends Screen {
     /** 当前筛选后的可见条目快照与各行顶部 Y（每帧绘制和 Tooltip 复用）。 */
     private List<ConfigEntry<?>> filteredEntries = List.of();
     private final Map<String, ThemedButton> rowResetButtons = new LinkedHashMap<>();
+    private final Map<String, ThemedButton> rowKeybindButtons = new LinkedHashMap<>();
+    private final List<int[]> oakStringFieldRects = new ArrayList<>();
+    private int searchBoxX;
+    private int searchBoxY;
+    private int searchBoxW;
+
+    private ConfigEntry<String> capturingKeybindEntry = null;
+    private ThemedButton capturingKeybindButton = null;
+    private final Set<String> captureHeldKeys = new LinkedHashSet<>();
+    private final Set<String> capturePeakKeys = new LinkedHashSet<>();
 
     public UnifiedConfigScreen(Screen parent) {
         this(parent, null);
@@ -144,6 +160,9 @@ public final class UnifiedConfigScreen extends Screen {
 
         this.clearWidgets();
         this.rowResetButtons.clear();
+        this.rowKeybindButtons.clear();
+        this.oakStringFieldRects.clear();
+        this.capturingKeybindButton = null;
 
         this.panelW = Math.min(640, Math.max(280, this.width - 16));
         this.panelH = Math.min(400, Math.max(200, this.height - 16));
@@ -202,7 +221,7 @@ public final class UnifiedConfigScreen extends Screen {
                         this.scroll = 0;
                         rebuildWidgets();
                     },
-                    tx, ty, tabW, TAB_H).withAccented(selected);
+                    tx, ty, tabW, TAB_H).withTabStyle(true).withAccented(selected);
             this.addRenderableWidget(tabBtn);
         }
 
@@ -211,10 +230,23 @@ public final class UnifiedConfigScreen extends Screen {
         int resetAllW = 78;
         int onlyModW = 86;
         int searchW = Math.max(80, innerW - resetAllW - onlyModW - 8);
+        boolean oak = VanillaStyle.isOakTheme();
+        this.searchBoxX = panelX + PAD;
+        this.searchBoxY = toolbarY;
+        this.searchBoxW = searchW;
 
-        this.searchField = new SearchField(this.font, panelX + PAD, toolbarY, searchW, TOOLBAR_H);
+        int sfX = oak ? searchBoxX + 4 : searchBoxX;
+        int sfY = oak ? searchBoxY + 5 : searchBoxY;
+        int sfW = oak ? Math.max(40, searchW - 8) : searchW;
+        int sfH = oak ? Math.max(10, TOOLBAR_H - 6) : TOOLBAR_H;
+        this.searchField = new SearchField(this.font, sfX, sfY, sfW, sfH);
+        if (oak) {
+            this.searchField.getWidget().setBordered(false);
+            this.searchField.getWidget().setTextColor(OakThemeRenderer.PARCHMENT_TEXT);
+            this.searchField.getWidget().setTextShadow(false);
+        }
         this.searchField.getWidget().setHint(Component.literal("搜索设置项 / 说明...")
-                .withStyle(s -> s.withColor(VanillaStyle.MUTED_COLOR)));
+                .withStyle(s -> s.withColor(oak ? OakThemeRenderer.PARCHMENT_MUTED : VanillaStyle.MUTED_COLOR)));
         this.searchField.getWidget().setValue(searchQuery);
         this.searchField.setOnSearchChanged(query -> {
             this.searchQuery = query == null ? "" : query;
@@ -300,8 +332,9 @@ public final class UnifiedConfigScreen extends Screen {
                     boolean next = !Boolean.TRUE.equals(session.getDraft(entry));
                     session.setDraft(entry, next);
                     btnHolder[0].setMessage(booleanText(next));
+                    btnHolder[0].withToggleState(next);
                     refreshRowReset(entry);
-                }, controlColX, ctrlY, controlColW, ctrlH);
+                }, controlColX, ctrlY, controlColW, ctrlH).withToggleState(cur);
                 this.addRenderableWidget(btnHolder[0]);
             }
             case ENUM_CYCLE -> {
@@ -350,8 +383,19 @@ public final class UnifiedConfigScreen extends Screen {
             case STRING -> {
                 ConfigEntry<String> entry = (ConfigEntry<String>) rawEntry;
                 String cur = session.getDraft(entry);
-                EditBox box = new EditBox(this.font, controlColX, ctrlY + 1, controlColW, ctrlH - 2,
+                boolean oak = VanillaStyle.isOakTheme();
+                int bx = oak ? controlColX + 4 : controlColX;
+                int by = oak ? ctrlY + 6 : ctrlY + 1;
+                int bw = oak ? Math.max(40, controlColW - 8) : controlColW;
+                int bh = oak ? Math.max(10, ctrlH - 6) : ctrlH - 2;
+                EditBox box = new EditBox(this.font, bx, by, bw, bh,
                         Component.literal(entry.label()));
+                if (oak) {
+                    box.setBordered(false);
+                    box.setTextColor(OakThemeRenderer.PARCHMENT_TEXT);
+                    box.setTextShadow(false);
+                    oakStringFieldRects.add(new int[]{controlColX, ctrlY + 1, controlColW, ctrlH - 2});
+                }
                 box.setMaxLength(entry.maxLength());
                 box.setValue(cur == null ? "" : cur);
                 box.setResponder(text -> {
@@ -359,6 +403,21 @@ public final class UnifiedConfigScreen extends Screen {
                     refreshRowReset(entry);
                 });
                 this.addRenderableWidget(box);
+            }
+            case KEYBIND -> {
+                ConfigEntry<String> entry = (ConfigEntry<String>) rawEntry;
+                String cur = session.getDraft(entry);
+                boolean capturing = capturingKeybindEntry != null && capturingKeybindEntry.id().equals(entry.id());
+                String label = capturing ? formatCapturePrompt() : ModKeybind.formatDisplay(cur);
+                ThemedButton kbBtn = ThemedButton.create(
+                        Component.literal(label),
+                        b -> beginKeybindCapture(entry),
+                        controlColX, ctrlY, controlColW, ctrlH).withAccented(capturing);
+                rowKeybindButtons.put(entry.id(), kbBtn);
+                this.addRenderableWidget(kbBtn);
+                if (capturing) {
+                    this.capturingKeybindButton = kbBtn;
+                }
             }
             case STRING_LIST -> {
                 ConfigEntry<List<String>> entry = (ConfigEntry<List<String>>) rawEntry;
@@ -414,9 +473,54 @@ public final class UnifiedConfigScreen extends Screen {
     }
 
     private Component booleanText(boolean enabled) {
+        if (VanillaStyle.isOakTheme()) {
+            return Component.literal(enabled ? "开启" : "关闭");
+        }
         boolean darkBtnBg = VanillaStyle.currentTheme() != UiTheme.IVORY_LIGHT;
         String color = enabled ? (darkBtnBg ? "§a" : "§2") : (darkBtnBg ? "§c" : "§4");
         return Component.literal(color + (enabled ? "开启" : "关闭"));
+    }
+
+    private void beginKeybindCapture(ConfigEntry<String> entry) {
+        this.capturingKeybindEntry = entry;
+        this.captureHeldKeys.clear();
+        this.capturePeakKeys.clear();
+        if (this.searchField != null) {
+            this.searchField.setFocused(false);
+        }
+        rebuildWidgets();
+    }
+
+    private void clearAndFinishKeybindCapture() {
+        if (capturingKeybindEntry != null) {
+            session.setDraft(capturingKeybindEntry, "");
+        }
+        this.capturingKeybindEntry = null;
+        this.capturingKeybindButton = null;
+        this.captureHeldKeys.clear();
+        this.capturePeakKeys.clear();
+        rebuildWidgets();
+    }
+
+    private void commitKeybindCapture() {
+        if (capturingKeybindEntry == null) {
+            return;
+        }
+        String raw = String.join("+", capturePeakKeys);
+        String normalized = ModKeybind.normalize(raw);
+        session.setDraft(capturingKeybindEntry, normalized);
+        this.capturingKeybindEntry = null;
+        this.capturingKeybindButton = null;
+        this.captureHeldKeys.clear();
+        this.capturePeakKeys.clear();
+        rebuildWidgets();
+    }
+
+    private String formatCapturePrompt() {
+        if (capturePeakKeys.isEmpty()) {
+            return "> 请按按键 (Esc 清空) <";
+        }
+        return "> " + ModKeybind.formatDisplay(String.join("+", capturePeakKeys)) + " <";
     }
 
     private void confirmResetAll() {
@@ -485,7 +589,69 @@ public final class UnifiedConfigScreen extends Screen {
     }
 
     @Override
+    public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
+        if (capturingKeybindEntry != null) {
+            InputConstants.Key key = InputConstants.Type.MOUSE.getOrCreate(event.button());
+            String keyId = KeyBindingNote.normalizeKeyId(key.getName());
+            if (!keyId.isEmpty() && capturePeakKeys.size() < ModKeybind.MAX_COMBO_KEYS) {
+                captureHeldKeys.add(keyId);
+                capturePeakKeys.add(keyId);
+                if (capturingKeybindButton != null) {
+                    capturingKeybindButton.setMessage(Component.literal(formatCapturePrompt()));
+                }
+            }
+            return true;
+        }
+        if (event.button() == InputConstants.MOUSE_BUTTON_RIGHT) {
+            for (Map.Entry<String, ThemedButton> e : rowKeybindButtons.entrySet()) {
+                ThemedButton btn = e.getValue();
+                if (btn != null && btn.isMouseOver(event.x(), event.y())) {
+                    ConfigEntry<String> entry = findStringEntryById(e.getKey());
+                    if (entry != null) {
+                        session.setDraft(entry, "");
+                        refreshRowReset(entry);
+                        rebuildWidgets();
+                        return true;
+                    }
+                }
+            }
+        }
+        return super.mouseClicked(event, doubleClick);
+    }
+
+    @Override
+    public boolean mouseReleased(MouseButtonEvent event) {
+        if (capturingKeybindEntry != null) {
+            InputConstants.Key key = InputConstants.Type.MOUSE.getOrCreate(event.button());
+            String keyId = KeyBindingNote.normalizeKeyId(key.getName());
+            captureHeldKeys.remove(keyId);
+            if (captureHeldKeys.isEmpty() && !capturePeakKeys.isEmpty()) {
+                commitKeybindCapture();
+            }
+            return true;
+        }
+        return super.mouseReleased(event);
+    }
+
+    @Override
     public boolean keyPressed(KeyEvent event) {
+        if (capturingKeybindEntry != null) {
+            if (event.isEscape()) {
+                clearAndFinishKeybindCapture();
+                return true;
+            }
+            InputConstants.Key key = InputConstants.getKey(event);
+            String keyId = KeyBindingNote.normalizeKeyId(key.getName());
+            if (!keyId.isEmpty() && !"key.keyboard.unknown".equals(keyId)
+                    && capturePeakKeys.size() < ModKeybind.MAX_COMBO_KEYS) {
+                captureHeldKeys.add(keyId);
+                capturePeakKeys.add(keyId);
+                if (capturingKeybindButton != null) {
+                    capturingKeybindButton.setMessage(Component.literal(formatCapturePrompt()));
+                }
+            }
+            return true;
+        }
         if (event.isEscape()) {
             onClose();
             return true;
@@ -494,7 +660,32 @@ public final class UnifiedConfigScreen extends Screen {
     }
 
     @Override
+    public boolean keyReleased(KeyEvent event) {
+        if (capturingKeybindEntry != null) {
+            InputConstants.Key key = InputConstants.getKey(event);
+            String keyId = KeyBindingNote.normalizeKeyId(key.getName());
+            captureHeldKeys.remove(keyId);
+            if (captureHeldKeys.isEmpty() && !capturePeakKeys.isEmpty()) {
+                commitKeybindCapture();
+            }
+            return true;
+        }
+        return super.keyReleased(event);
+    }
+
+    @SuppressWarnings("unchecked")
+    private ConfigEntry<String> findStringEntryById(String id) {
+        for (ConfigEntry<?> e : filteredEntries) {
+            if (e.id().equals(id) && e.type() == ConfigEntry.Type.KEYBIND) {
+                return (ConfigEntry<String>) e;
+            }
+        }
+        return null;
+    }
+
+    @Override
     public void extractRenderState(GuiGraphicsExtractor context, int mouseX, int mouseY, float delta) {
+        boolean oak = VanillaStyle.isOakTheme();
         context.fill(0, 0, this.width, this.height, VanillaStyle.overlayColor());
         NineSliceRenderer.drawPanel(context, panelX, panelY, panelW, panelH, 1.0f);
         NineSliceRenderer.drawHeader(context, panelX, panelY, panelW, HEADER_H, 1.0f);
@@ -502,8 +693,13 @@ public final class UnifiedConfigScreen extends Screen {
         VanillaStyle.drawText(context, this.font, "VMTools 全部设置", panelX + PAD + 4,
                 panelY + (HEADER_H - this.font.lineHeight) / 2, VanillaStyle.textColor());
 
-        // 列表容器背景槽
-        NineSliceRenderer.drawSlot(context, listX, listY, listW, listH, 1.0f);
+        if (oak && searchField != null) {
+            OakThemeRenderer.drawParchmentField(context, searchBoxX, searchBoxY, searchBoxW, TOOLBAR_H,
+                    searchField.getWidget().isFocused(), 1.0f);
+        }
+
+        // 列表容器背景槽（橡木风格下为羊皮纸文档区）
+        VanillaStyle.parchmentPanel(context, listX, listY, listW, listH, 1.0f);
 
         ConfigEntry<?> hoveredEntry = null;
         int viewTop = listY + 3;
@@ -512,10 +708,15 @@ public final class UnifiedConfigScreen extends Screen {
 
         context.enableScissor(listX + 2, listY + 2, listX + listW - 2, listY + listH - 2);
         try {
+            if (oak) {
+                for (int[] r : oakStringFieldRects) {
+                    OakThemeRenderer.drawParchmentField(context, r[0], r[1], r[2], r[3], false, 1.0f);
+                }
+            }
             if (filteredEntries.isEmpty()) {
                 String emptyMsg = onlyModified ? "当前条件下没有偏离默认值的配置项" : "没有找到匹配的配置项";
-                VanillaStyle.drawCenteredText(context, this.font, emptyMsg,
-                        listX + listW / 2, listY + listH / 2 - 4, VanillaStyle.mutedTextColor());
+                VanillaStyle.drawSlotCenteredText(context, this.font, emptyMsg,
+                        listX + listW / 2, listY + listH / 2 - 4, VanillaStyle.slotMutedTextColor());
             } else {
                 for (int i = 0; i < filteredEntries.size(); i++) {
                     ConfigEntry<?> entry = filteredEntries.get(i);
@@ -529,10 +730,13 @@ public final class UnifiedConfigScreen extends Screen {
                     boolean modified = session.isModifiedFromDefault(entry);
                     boolean invalid = !session.isValid(entry);
 
-                    int indicator = invalid ? VanillaStyle.dangerColor()
-                            : (modified ? VanillaStyle.accentColor() : 0);
+                    int indicator = invalid ? VanillaStyle.slotDangerColor()
+                            : (modified ? VanillaStyle.slotAccentColor() : 0);
                     VanillaStyle.listRow(context, listX + 3, ry, listW - 12, ROW_H,
                             hovered, false, indicator);
+                    if (oak && i > 0) {
+                        context.fill(listX + 8, ry - 2, listX + listW - 10, ry - 1, OakThemeRenderer.PARCHMENT_DIVIDER);
+                    }
 
                     String title = showCategoryPrefix
                             ? "[" + entry.category().defaultTitle() + "] " + entry.label()
@@ -543,9 +747,9 @@ public final class UnifiedConfigScreen extends Screen {
                     int labelX = listX + 10;
                     int labelMaxW = Math.max(40, labelColW - 6);
                     String shown = trimText(title, labelMaxW);
-                    int titleColor = invalid ? VanillaStyle.dangerColor()
-                            : (modified ? VanillaStyle.accentColor() : VanillaStyle.textColor());
-                    VanillaStyle.drawText(context, this.font, shown, labelX,
+                    int titleColor = invalid ? VanillaStyle.slotDangerColor()
+                            : (modified ? VanillaStyle.slotAccentColor() : VanillaStyle.slotTextColor());
+                    VanillaStyle.drawSlotText(context, this.font, shown, labelX,
                             ry + (ROW_H - this.font.lineHeight) / 2, titleColor);
 
                     if (hovered && mouseX <= controlColX - 4) {
@@ -572,10 +776,17 @@ public final class UnifiedConfigScreen extends Screen {
                     filteredEntries.size(), session.entries().size(), session.modifiedCount());
             statusColor = VanillaStyle.mutedTextColor();
         }
-        VanillaStyle.drawText(context, this.font, statusText, panelX + PAD,
+        int statusX = panelX + PAD + (oak ? 62 : 0);
+        int saveBtnLeft = panelX + panelW - PAD - 88 - 74 - 12;
+        String shownStatus = trimText(statusText, Math.max(40, saveBtnLeft - statusX));
+        VanillaStyle.drawText(context, this.font, shownStatus, statusX,
                 footerTop + (FOOTER_H - this.font.lineHeight) / 2, statusColor);
 
         super.extractRenderState(context, mouseX, mouseY, delta);
+
+        if (oak) {
+            OakThemeRenderer.drawSettingsDecor(context, panelX, panelY, panelH);
+        }
 
         // 悬浮配置名显示详细 Tooltip
         if (hoveredEntry != null) {
@@ -606,6 +817,9 @@ public final class UnifiedConfigScreen extends Screen {
         lines.add(Component.literal(entry.label()).withStyle(ChatFormatting.WHITE, ChatFormatting.BOLD));
         if (!entry.tooltip().isEmpty()) {
             lines.add(Component.literal(entry.tooltip()).withStyle(ChatFormatting.GRAY));
+        }
+        if (entry.type() == ConfigEntry.Type.KEYBIND) {
+            lines.add(Component.literal("左键点击录制（支持 V + M 组合键）· Esc / 右键设为未绑定").withStyle(ChatFormatting.YELLOW));
         }
         if (entry.type() != ConfigEntry.Type.ACTION_LINK) {
             String defStr = formatDefaultValue(entry);

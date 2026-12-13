@@ -3,11 +3,12 @@ package com.venus.tools.common.config;
 import java.util.Locale;
 
 /**
- * 模组全局界面外观主题（包含 6 套精心调校的配色与材质质感）。
+ * 模组全局界面外观主题（包含 7 套精心调校的配色与材质质感）。
  */
 public enum UiTheme {
 
     MC_VANILLA("mc_vanilla", "vmtools.ui.theme.mc_vanilla"),
+    OAK_WOOD("oak_wood", "vmtools.ui.theme.oak_wood"),
     DARK_GREEN("dark_green", "vmtools.ui.theme.dark_green"),
     FROST_BLUE("frost_blue", "vmtools.ui.theme.frost_blue"),
     AMETHYST("amethyst", "vmtools.ui.theme.amethyst"),

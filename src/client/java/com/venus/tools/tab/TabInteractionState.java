@@ -7,7 +7,7 @@ import net.minecraft.client.Minecraft;
 
 /**
  * Tab 列表交互模式状态机（#3）：
- * 按住 Tab 时按鼠标右键解锁光标并进入交互模式，松开 Tab 时自动恢复视角控制。
+ * 按住 Tab 时按鼠标右键展开固定并解锁光标（无需再长按 Tab），再次右键或按 Esc 时关闭恢复视角控制。
  */
 public final class TabInteractionState {
 
@@ -20,22 +20,24 @@ public final class TabInteractionState {
         return interactive;
     }
 
+    public static boolean shouldKeepTabOpen() {
+        return interactive && isEnhancedTabEnabled();
+    }
+
     public static boolean isEnhancedTabEnabled() {
         ToolsClient client = ToolsClient.getInstance();
         ToolsConfig cfg = client == null ? null : client.getConfig();
         return cfg == null || cfg.getCommon().isEnhancedTabEnabled();
     }
 
-    /** 每客户端 tick 检查：松开 Tab / 打开其他界面 / 断开连接时立即恢复鼠标捕获。 */
+    /** 每客户端 tick 检查：打开其他界面 / 断开连接 / 关闭功能时立即恢复鼠标捕获。 */
     public static void tick(Minecraft mc) {
         if (!interactive) {
             return;
         }
         if (mc == null || mc.player == null || mc.level == null
                 || mc.gui.screen() != null
-                || !isEnhancedTabEnabled()
-                || mc.options == null
-                || !mc.options.keyPlayerList.isDown()) {
+                || !isEnhancedTabEnabled()) {
             deactivate(mc);
         }
     }
@@ -75,28 +77,24 @@ public final class TabInteractionState {
         if (mc == null || mc.player == null || mc.gui.screen() != null || !isEnhancedTabEnabled()) {
             return false;
         }
-        if (mc.options == null || !mc.options.keyPlayerList.isDown()) {
-            if (interactive) {
-                deactivate(mc);
-            }
-            return false;
-        }
         if (!interactive) {
-            if (button == InputConstants.MOUSE_BUTTON_RIGHT && action == InputConstants.PRESS) {
+            if (mc.options != null && mc.options.keyPlayerList.isDown()
+                    && button == InputConstants.MOUSE_BUTTON_RIGHT && action == InputConstants.PRESS) {
                 activate(mc);
                 return true;
             }
             return false;
         }
 
-        // 交互模式激活中：拦截全部鼠标点击，防止误触攻击/放置方块
+        // 交互模式已展开固定：再次右键直接关闭，左键交由 Tab 列表控件处理，其余点击一律拦截防误触
         if (action == InputConstants.PRESS) {
+            if (button == InputConstants.MOUSE_BUTTON_RIGHT) {
+                deactivate(mc);
+                return true;
+            }
             double scaledX = mc.mouseHandler.getScaledXPos(mc.getWindow());
             double scaledY = mc.mouseHandler.getScaledYPos(mc.getWindow());
-            boolean handled = EnhancedTabOverlay.handleMouseClick(mc, scaledX, scaledY, button);
-            if (!handled && button == InputConstants.MOUSE_BUTTON_RIGHT) {
-                deactivate(mc);
-            }
+            EnhancedTabOverlay.handleMouseClick(mc, scaledX, scaledY, button);
         }
         return true;
     }
@@ -108,9 +106,6 @@ public final class TabInteractionState {
      */
     public static boolean onMouseScroll(Minecraft mc, double verticalOffset) {
         if (!interactive || mc == null || mc.gui.screen() != null || !isEnhancedTabEnabled()) {
-            return false;
-        }
-        if (mc.options == null || !mc.options.keyPlayerList.isDown()) {
             return false;
         }
         EnhancedTabOverlay.handleScroll(verticalOffset);

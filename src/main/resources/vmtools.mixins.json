@@ -3,6 +3,8 @@
   "package": "com.venus.tools.mixin",
   "compatibilityLevel": "JAVA_25",
   "client": [
+    "HudTabListMixin",
+    "KeyboardHandlerMixin",
     "LocalPlayerMixin",
     "MouseHandlerMixin",
     "PlayerTabOverlayMixin"

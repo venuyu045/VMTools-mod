@@ -3,6 +3,7 @@ package com.venus.tools.waypoint.gui;
 import com.venus.tools.ToolsClient;
 import com.venus.tools.common.config.ToolsConfig;
 import com.venus.tools.common.gui.ConfirmScreen;
+import com.venus.tools.common.gui.OakThemeRenderer;
 import com.venus.tools.common.gui.UIState;
 import com.venus.tools.common.gui.VanillaStyle;
 import com.venus.tools.common.gui.component.ThemedButton;
@@ -184,10 +185,10 @@ public class WaypointScreen extends Screen {
         int bx = this.width - 8 - (bwAddWp + bGap + bwAddGrp + bGap + bwImport + bGap + bwExport);
 
         this.addRenderableWidget(ThemedButton.create(Component.literal("+ 路径点"), b -> openAddWaypointDialog(null),
-                bx, bottomBtnY, bwAddWp, 18));
+                bx, bottomBtnY, bwAddWp, 18).withAccented(true));
         bx += bwAddWp + bGap;
         this.addRenderableWidget(ThemedButton.create(Component.literal("+ 分组"), b -> openAddGroupDialog(),
-                bx, bottomBtnY, bwAddGrp, 18));
+                bx, bottomBtnY, bwAddGrp, 18).withAccented(true));
         bx += bwAddGrp + bGap;
         this.addRenderableWidget(ThemedButton.create(Component.literal("导入"), b -> handleImport(),
                 bx, bottomBtnY, bwImport, 18));
@@ -425,12 +426,18 @@ public class WaypointScreen extends Screen {
         // 4) 底栏操作提示（左端，根据可用宽度裁剪以免压到右侧管理按钮）
         int totalWaypoints = manager.getTotalWaypointCount();
         String hint = manager.getGroups().size() + "组/" + totalWaypoints + "点 | 左键展开或传送 | 拖动标题移动";
-        int hintMaxW = Math.max(40, this.width - 216);
+        int decorOffset = VanillaStyle.isOakTheme() ? 66 : 0;
+        int hintX = 15 + decorOffset;
+        int hintMaxW = Math.max(40, this.width - 216 - decorOffset);
         VanillaStyle.drawText(context, this.font, trimToWidth(hint, hintMaxW),
-                15, bottomBarY + 8, VanillaStyle.mutedTextColor());
+                hintX, bottomBarY + 8, VanillaStyle.mutedTextColor());
 
         // 5) 原版/深绿控件（按钮与搜索框）
         super.extractRenderState(context, mouseX, mouseY, delta);
+
+        if (VanillaStyle.isOakTheme()) {
+            OakThemeRenderer.drawWaypointDecor(context, 10, bottomBarY);
+        }
 
         // 6) 右键菜单与全局 Toast
         if (showContextMenu) {
@@ -495,8 +502,8 @@ public class WaypointScreen extends Screen {
 
         if (items.isEmpty()) {
             String emptyMsg = searching ? "无匹配" : "空分组";
-            VanillaStyle.drawCenteredText(context, this.font, emptyMsg,
-                    win.x + win.width / 2, bodyY + 4, VanillaStyle.mutedTextColor());
+            VanillaStyle.drawSlotCenteredText(context, this.font, emptyMsg,
+                    win.x + win.width / 2, bodyY + 4, VanillaStyle.slotMutedTextColor());
             return;
         }
 
@@ -522,8 +529,10 @@ public class WaypointScreen extends Screen {
             VanillaStyle.listRow(context, win.x + 1, rowY, rowTextAreaW - 1, WIN_ROW_H,
                     rowHovered, autoEnabled, wpColor);
             if (!rowHovered && i > 0) {
-                context.fill(win.x + 5, rowY, win.x + rowTextAreaW - 4, rowY + 1,
-                        VanillaStyle.withAlpha(VanillaStyle.palette().separatorDark(), 0.55f));
+                int divColor = VanillaStyle.isOakTheme()
+                        ? OakThemeRenderer.PARCHMENT_DIVIDER
+                        : VanillaStyle.withAlpha(VanillaStyle.palette().separatorDark(), 0.55f);
+                context.fill(win.x + 5, rowY, win.x + rowTextAreaW - 4, rowY + 1, divColor);
             }
 
             // 颜色小晶石徽标
@@ -535,17 +544,17 @@ public class WaypointScreen extends Screen {
                 String tag = wp.getAutoConfirm() ? "*" : "-";
                 suffixW = this.font.width(tag) + 3;
                 int tagColor = wp.getAutoConfirm()
-                        ? VanillaStyle.successColor()
-                        : VanillaStyle.dangerColor();
-                VanillaStyle.drawText(context, this.font, tag,
+                        ? VanillaStyle.slotAccentColor()
+                        : VanillaStyle.slotDangerColor();
+                VanillaStyle.drawSlotText(context, this.font, tag,
                         win.x + rowTextAreaW - suffixW, rowY + 3, tagColor);
             }
 
             // 名称（确保在任意主题的高亮/常规底上都有高对比）
             int labelX = win.x + 12;
             int labelMaxW = Math.max(12, rowTextAreaW - 14 - suffixW);
-            int rowTextColor = VanillaStyle.textColor();
-            VanillaStyle.drawText(context, this.font, trimToWidth(wp.getName(), labelMaxW),
+            int rowTextColor = VanillaStyle.slotTextColor();
+            VanillaStyle.drawSlotText(context, this.font, trimToWidth(wp.getName(), labelMaxW),
                     labelX, rowY + 3, rowTextColor);
 
             if (rowHovered && !itemDragging) {

@@ -1,5 +1,6 @@
 package com.venus.tools.common.gui.component;
 
+import com.venus.tools.common.gui.OakThemeRenderer;
 import com.venus.tools.common.gui.ThemePalette;
 import com.venus.tools.common.gui.VanillaStyle;
 import net.minecraft.client.Minecraft;
@@ -23,6 +24,9 @@ public class ThemedButton extends Button.Plain {
     private int swatchPrimary;
     private int swatchSecondary;
     private boolean accented = false;
+    private boolean danger = false;
+    private boolean tabStyle = false;
+    private Boolean toggleState = null;
 
     public ThemedButton(int x, int y, int width, int height, Component message, OnPress onPress) {
         super(x, y, width, height, message, onPress, DEFAULT_NARRATION);
@@ -46,6 +50,24 @@ public class ThemedButton extends Button.Plain {
         return this;
     }
 
+    /** 标记为危险/解绑按钮（橡木风下渲染为深红按钮）。 */
+    public ThemedButton withDanger(boolean danger) {
+        this.danger = danger;
+        return this;
+    }
+
+    /** 标记为顶部/侧栏分类页签按钮（橡木风下选中态为羊皮纸高光 + 绿宝石角标）。 */
+    public ThemedButton withTabStyle(boolean tabStyle) {
+        this.tabStyle = tabStyle;
+        return this;
+    }
+
+    /** 标记为布尔开关按钮（橡木风下渲染为绿宝石/红石宝石条）。 */
+    public ThemedButton withToggleState(Boolean toggleState) {
+        this.toggleState = toggleState;
+        return this;
+    }
+
     @Override
     protected void extractContents(GuiGraphicsExtractor context, int mouseX, int mouseY, float delta) {
         ThemePalette p = VanillaStyle.palette();
@@ -60,6 +82,39 @@ public class ThemedButton extends Button.Plain {
         int bw = getWidth();
         int bh = getHeight();
         boolean hovered = this.active && isMouseOver(mouseX, mouseY);
+
+        if (VanillaStyle.isOakTheme()) {
+            if (tabStyle) {
+                OakThemeRenderer.drawOakTab(context, bx, by, bw, bh, accented, hovered, this.alpha);
+            } else {
+                OakThemeRenderer.drawOakButton(context, bx, by, bw, bh, hovered, accented, danger, this.active, toggleState, this.alpha);
+            }
+            int swatchOffset = drawOptionalSwatch(context, bx, by, bh);
+            Font font = Minecraft.getInstance().font;
+            int labelAvail = Math.max(8, bw - 10 - swatchOffset);
+            String label = trimLabel(font, getMessage().getString(), labelAvail);
+            int textAreaX = bx + swatchOffset;
+            int textAreaW = bw - swatchOffset;
+            int tx = textAreaX + (textAreaW - font.width(label)) / 2;
+            int ty = by + (bh - font.lineHeight) / 2;
+            int oakTextColor;
+            boolean shadow;
+            if (!this.active) {
+                oakTextColor = VanillaStyle.withAlpha(p.btnDisabledText(), this.alpha);
+                shadow = true;
+            } else if (tabStyle && accented) {
+                oakTextColor = VanillaStyle.withAlpha(OakThemeRenderer.PARCHMENT_TEXT, this.alpha);
+                shadow = false;
+            } else if (toggleState != null || accented || danger) {
+                oakTextColor = VanillaStyle.withAlpha(0xFFFFFFFF, this.alpha);
+                shadow = true;
+            } else {
+                oakTextColor = VanillaStyle.withAlpha(p.textPrimary(), this.alpha);
+                shadow = true;
+            }
+            context.text(font, label, tx, ty, oakTextColor, shadow);
+            return;
+        }
 
         int bgTop;
         int bgBot;

@@ -210,6 +210,31 @@ public record ThemePalette(
             0xFFF1F5F9, 0xFF2563EB
     );
 
+    /** 7. 橡木风格（温暖橡木木纹 + 金色角铁 + 羊皮纸内容页 + 红石绿宝石控件）。 */
+    public static final ThemePalette OAK_WOOD = new ThemePalette(
+            UiTheme.OAK_WOOD,
+            false,
+            true,
+            0x78090604,
+            0xFF663F1F, 0xFF4E2F15,
+            0xFF1E1006, 0xFF8F5D33,
+            0xFFA87544,
+            0xFF734724, 0xFF553418,
+            0xFF85552B, 0xFF68401E,
+            0xFF4B2E17, 0xFF3A2210, 0xFF7A502B,
+            0xFF402612, 0xFF2B180A, 0xFF946327,
+            0xFFFBE9BE, 0xFFD6B98C, 0xFFFFFFFF,
+            0xFF3CA84B, 0x383CA84B, 0x24F3C447,
+            0xFF2FA14A, 0x322FA14A,
+            0xFFD93829, 0x30D93829,
+            0xFF754A25, 0xFF593619, 0xFF2A1609,
+            0xFF8D5A2E, 0xFF6D4320, 0xFFE6B84C,
+            0xFF472E1A, 0xFF2A1A0E, 0xFFA68D6A,
+            0xFF2E1A0C, 0xFFD99A26,
+            0xFF381F0C, 0xFF8C5D33,
+            0xFF663F1F, 0xFFF3C447
+    );
+
     /** 根据枚举获取完整设计令牌。 */
     public static ThemePalette of(UiTheme theme) {
         if (theme == null) {
@@ -217,6 +242,7 @@ public record ThemePalette(
         }
         return switch (theme) {
             case MC_VANILLA -> MC_VANILLA;
+            case OAK_WOOD -> OAK_WOOD;
             case DARK_GREEN -> DARK_GREEN;
             case FROST_BLUE -> FROST_BLUE;
             case AMETHYST -> AMETHYST;

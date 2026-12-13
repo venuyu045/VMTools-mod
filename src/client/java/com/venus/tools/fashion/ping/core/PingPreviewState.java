@@ -137,19 +137,13 @@ public final class PingPreviewState {
         PingSettings settings = PingService.getInstance().settings();
         boolean enabled = settings != null && settings.isEnabled();
         if (mc.gui.screen() != null || mc.player == null || mc.level == null || !enabled) {
-            consumePendingKey(ToolsKeyMappings.pingKey());
+            ToolsKeyMappings.consumePingClick();
             reset();
             return;
         }
 
-        KeyMapping pingKey = ToolsKeyMappings.pingKey();
-        if (pingKey == null) {
-            reset();
-            return;
-        }
-
-        boolean keyDown = pingKey.isDown();
-        boolean clicked = consumePendingKey(pingKey);
+        boolean keyDown = ToolsKeyMappings.isPingDown();
+        boolean clicked = ToolsKeyMappings.consumePingClick();
         boolean cancelRequested = (MACHINE.phase() == Phase.PREVIEWING || MACHINE.phase() == Phase.PENDING_PRESS)
                 && isCancelKeyDown(mc);
         if (cancelRequested) {
@@ -209,8 +203,7 @@ public final class PingPreviewState {
         if (current != Phase.PREVIEWING && current != Phase.PENDING_PRESS) {
             return false;
         }
-        KeyMapping pingKey = ToolsKeyMappings.pingKey();
-        boolean keyDown = pingKey != null && pingKey.isDown();
+        boolean keyDown = ToolsKeyMappings.isPingDown();
         MACHINE.forceCancel(keyDown);
         previewTarget = null;
         return true;

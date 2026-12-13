@@ -9,7 +9,6 @@ import com.venus.tools.common.gui.VanillaStyle;
 import com.venus.tools.common.gui.component.ThemedButton;
 import com.venus.tools.common.gui.component.ToastWidget;
 import com.venus.tools.common.keybind.ToolsKeyMappings;
-import net.minecraft.client.KeyMapping;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.input.KeyEvent;
@@ -81,14 +80,7 @@ public final class EmoteWheelScreen extends Screen {
         if (releaseTracked) {
             return;
         }
-        KeyMapping key = ToolsKeyMappings.emoteWheelKey();
-        if (key == null) {
-            return;
-        }
-        InputConstants.Key bound = InputConstants.getKey(key.saveString());
-        boolean held = bound.getType() == InputConstants.Type.KEYBOARD
-                ? InputConstants.isKeyDown(bound.getValue())
-                : key.isDown();
+        boolean held = ToolsKeyMappings.isEmoteWheelDown();
         if (!held) {
             releaseTracked = true;
             long heldMs = System.currentTimeMillis() - openedAtMs;
@@ -248,8 +240,7 @@ public final class EmoteWheelScreen extends Screen {
 
     @Override
     public boolean keyReleased(KeyEvent event) {
-        KeyMapping key = ToolsKeyMappings.emoteWheelKey();
-        if (key != null && key.matches(event)) {
+        if (!releaseTracked && !ToolsKeyMappings.isEmoteWheelDown()) {
             releaseTracked = true;
             long heldMs = System.currentTimeMillis() - openedAtMs;
             if (heldMs >= HOLD_SEND_THRESHOLD_MS && hoveredSlot >= 0) {

@@ -58,6 +58,10 @@ public final class VanillaStyle {
         return !palette().vanillaWidgets();
     }
 
+    public static boolean isOakTheme() {
+        return currentTheme() == UiTheme.OAK_WOOD;
+    }
+
     /** 兼容旧调用点：非原版风格均走现代圆角主题。 */
     public static boolean isDarkGreen() {
         return isCustomTheme();
@@ -117,6 +121,46 @@ public final class VanillaStyle {
 
     public static boolean useTextShadow() {
         return palette().textShadow();
+    }
+
+    public static int slotTextColor() {
+        return isOakTheme() ? OakThemeRenderer.PARCHMENT_TEXT : textColor();
+    }
+
+    public static int slotMutedTextColor() {
+        return isOakTheme() ? OakThemeRenderer.PARCHMENT_MUTED : mutedTextColor();
+    }
+
+    public static int slotAccentColor() {
+        return isOakTheme() ? OakThemeRenderer.PARCHMENT_ACCENT : accentColor();
+    }
+
+    public static int slotDangerColor() {
+        return isOakTheme() ? OakThemeRenderer.PARCHMENT_DANGER : dangerColor();
+    }
+
+    public static void drawSlotText(GuiGraphicsExtractor context, Font font, String text, int x, int y, int color) {
+        if (text == null || text.isEmpty()) {
+            return;
+        }
+        boolean shadow = !isOakTheme() && useTextShadow();
+        context.text(font, text, x, y, color, shadow);
+    }
+
+    public static void drawSlotCenteredText(GuiGraphicsExtractor context, Font font, String text, int centerX, int y, int color) {
+        if (text == null || text.isEmpty()) {
+            return;
+        }
+        boolean shadow = !isOakTheme() && useTextShadow();
+        context.text(font, text, centerX - font.width(text) / 2, y, color, shadow);
+    }
+
+    public static void parchmentPanel(GuiGraphicsExtractor context, int x, int y, int w, int h, float alpha) {
+        if (isOakTheme()) {
+            OakThemeRenderer.drawParchmentPanel(context, x, y, w, h, alpha);
+            return;
+        }
+        NineSliceRenderer.drawSlot(context, x, y, w, h, alpha);
     }
 
     // ==================== 文本工具 ====================
@@ -366,6 +410,10 @@ public final class VanillaStyle {
         if (w <= 4 || h <= 4) {
             return;
         }
+        if (isOakTheme()) {
+            OakThemeRenderer.drawOakPanel(context, x, y, w, h, alpha);
+            return;
+        }
         ThemePalette p = palette();
         dropShadow(context, x, y, w, h, alpha);
 
@@ -404,6 +452,10 @@ public final class VanillaStyle {
         if (w <= 8 || h <= 6) {
             return;
         }
+        if (isOakTheme()) {
+            OakThemeRenderer.drawOakHeader(context, x, y, w, h, alpha, showAccentBar);
+            return;
+        }
         ThemePalette p = palette();
         if (!p.vanillaWidgets()) {
             roundedGradient(context, x + 1, y + 1, w - 2, h - 1, RADIUS_PANEL - 1,
@@ -432,6 +484,11 @@ public final class VanillaStyle {
         if (w <= 4 || h <= 4) {
             return;
         }
+        if (isOakTheme()) {
+            context.fill(x, y, x + w, y + h, withAlpha(0xB836200E, alpha));
+            context.outline(x, y, w, h, withAlpha(0xFF7A502B, alpha));
+            return;
+        }
         ThemePalette p = palette();
         if (!p.vanillaWidgets()) {
             roundedGradient(context, x, y, w, h, RADIUS_CARD,
@@ -451,6 +508,10 @@ public final class VanillaStyle {
 
     public static void slot(GuiGraphicsExtractor context, int x, int y, int w, int h, float alpha) {
         if (w <= 2 || h <= 2) {
+            return;
+        }
+        if (isOakTheme()) {
+            OakThemeRenderer.drawWoodSlot(context, x, y, w, h, alpha);
             return;
         }
         ThemePalette p = palette();
@@ -476,6 +537,10 @@ public final class VanillaStyle {
     public static void tabItem(GuiGraphicsExtractor context, int x, int y, int w, int h,
                                boolean active, boolean hovered, float alpha) {
         if (w <= 4 || h <= 4) {
+            return;
+        }
+        if (isOakTheme()) {
+            OakThemeRenderer.drawOakTab(context, x, y, w, h, active, hovered, alpha);
             return;
         }
         ThemePalette p = palette();
@@ -505,6 +570,24 @@ public final class VanillaStyle {
             return;
         }
         ThemePalette p = palette();
+        if (isOakTheme()) {
+            int px = x + 2;
+            int pw = w - 4;
+            int py = y + 1;
+            int ph = Math.max(2, h - 2);
+            if (highlighted) {
+                context.fill(px, py, px + pw, py + ph, 0x262FA14A);
+                if (indicatorColor != 0) {
+                    context.fill(px + 1, py + 2, px + 3, py + ph - 2, indicatorColor);
+                }
+            } else if (hovered) {
+                context.fill(px, py, px + pw, py + ph, 0x2BD99A26);
+                if (indicatorColor != 0) {
+                    context.fill(px + 1, py + 2, px + 3, py + ph - 2, indicatorColor);
+                }
+            }
+            return;
+        }
         int px = p.vanillaWidgets() ? x : x + 2;
         int pw = p.vanillaWidgets() ? w : w - 4;
         int py = p.vanillaWidgets() ? y : y + 1;
@@ -583,6 +666,10 @@ public final class VanillaStyle {
         if (w <= 2 || h <= 2) {
             return;
         }
+        if (isOakTheme()) {
+            OakThemeRenderer.drawOakWindowHeader(context, x, y, w, h, hovered, expanded);
+            return;
+        }
         ThemePalette p = palette();
         if (!p.vanillaWidgets()) {
             if (!expanded) {
@@ -611,6 +698,11 @@ public final class VanillaStyle {
 
     public static void windowBody(GuiGraphicsExtractor context, int x, int y, int w, int h) {
         if (w <= 2 || h <= 2) {
+            return;
+        }
+        if (isOakTheme()) {
+            context.fill(x + 2, y + 2, x + w + 2, y + h + 2, 0x32000000);
+            OakThemeRenderer.drawParchmentPanel(context, x, y, w, h, 1.0f);
             return;
         }
         ThemePalette p = palette();
@@ -645,6 +737,10 @@ public final class VanillaStyle {
     /** 3D 展示台凹槽（圆角微渐变暗底舞台，让 3D 时装模型清晰跃现）。 */
     public static void displayWell(GuiGraphicsExtractor context, int x, int y, int w, int h, float alpha) {
         if (w <= 4 || h <= 4) {
+            return;
+        }
+        if (isOakTheme()) {
+            OakThemeRenderer.drawOakDisplayWell(context, x, y, w, h, alpha);
             return;
         }
         ThemePalette p = palette();

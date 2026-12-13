@@ -1,5 +1,6 @@
 package com.venus.tools.fashion.ping.core;
 
+import com.venus.tools.tab.TabInteractionState;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.User;
 import net.minecraft.client.multiplayer.ClientLevel;
@@ -101,10 +102,10 @@ public final class ClientContext {
         minecraft.execute(task);
     }
 
-    /** 当前是否按住了玩家列表键（Tab）—— 按住时强制显示标点者名字。 */
+    /** 当前是否按住了玩家列表键（Tab）或已右键展开固定 —— 打开时强制显示标点者名字。 */
     public static boolean isPlayerListKeyDown() {
         try {
-            return mc().options.keyPlayerList.isDown();
+            return mc().options.keyPlayerList.isDown() || TabInteractionState.isInteractive();
         } catch (Throwable t) {
             return false;
         }

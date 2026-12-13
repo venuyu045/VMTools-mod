@@ -16,6 +16,7 @@ class UiThemeTest {
         assertEquals(UiTheme.MC_VANILLA, UiTheme.byId(null));
         assertEquals(UiTheme.MC_VANILLA, UiTheme.byId(""));
         assertEquals(UiTheme.MC_VANILLA, UiTheme.byId("unknown_theme"));
+        assertEquals(UiTheme.OAK_WOOD, UiTheme.byId("oak_wood"));
         assertEquals(UiTheme.DARK_GREEN, UiTheme.byId("  DARK_GREEN "));
         assertEquals(UiTheme.FROST_BLUE, UiTheme.byId("frost_blue"));
         assertEquals(UiTheme.AMETHYST, UiTheme.byId("amethyst"));

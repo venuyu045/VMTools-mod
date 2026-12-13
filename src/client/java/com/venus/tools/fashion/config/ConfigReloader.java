@@ -2,6 +2,7 @@ package com.venus.tools.fashion.config;
 
 import com.venus.tools.ToolsClient;
 import com.venus.tools.common.config.ToolsConfig;
+import com.venus.tools.common.keybind.ToolsKeyMappings;
 import com.venus.tools.emote.EmoteService;
 import com.venus.tools.fashion.cosmetic.PackLoader;
 import com.venus.tools.fashion.loadout.LoadoutService;
@@ -42,6 +43,7 @@ public final class ConfigReloader {
         }
         ToolsConfig fresh = ToolsConfig.load();
         client.replaceConfig(fresh);
+        ToolsKeyMappings.syncFromConfig(fresh);
 
         SyncService.getInstance().initialize(fresh);
         AssetSyncService.getInstance().initialize(fresh);
