@@ -16,6 +16,49 @@ public class TeleportService {
     /** 命令最大长度，与 EditWaypointScreen 的输入框上限保持一致 */
     public static final int MAX_COMMAND_LENGTH = 50;
 
+    /** 快捷末影箱命令防连发冷却（毫秒）。 */
+    private static final long ENDERCHEST_COOLDOWN_MS = 300L;
+    private static long lastEnderchestTriggerMs = 0L;
+
+    /**
+     * 发送快捷打开末影箱命令（路径点顶栏按钮与独立快捷键共用）。
+     *
+     * <p>内置 300ms 防抖冷却，避免长按/键轴抖动连续发送命令刷屏。
+     *
+     * @return 若已提交命令返回 {@code true}；未进世界、命令非法或处于冷却中返回 {@code false}
+     */
+    public static boolean sendEnderchestCommand() {
+        if (client == null || client.player == null || client.getConnection() == null) {
+            ToolsClient.LOGGER.warn("无法打开末影箱：玩家未进入游戏世界");
+            return false;
+        }
+        long now = System.currentTimeMillis();
+        if (now - lastEnderchestTriggerMs < ENDERCHEST_COOLDOWN_MS) {
+            return false;
+        }
+        ToolsClient instance = ToolsClient.getInstance();
+        String configured = (instance != null && instance.getConfig() != null)
+                ? instance.getConfig().getWaypoint().getEnderchestCommand()
+                : "enderchest";
+        String normalized = normalizeCommand(configured);
+        if (normalized == null) {
+            normalized = "enderchest";
+        }
+        lastEnderchestTriggerMs = now;
+        final String finalCommand = normalized;
+        client.execute(() -> {
+            try {
+                if (client.player != null && client.getConnection() != null) {
+                    client.getConnection().sendCommand(finalCommand);
+                    ToolsClient.LOGGER.info("已发送末影箱命令: /{}", finalCommand);
+                }
+            } catch (Exception e) {
+                ToolsClient.LOGGER.error("发送末影箱命令失败", e);
+            }
+        });
+        return true;
+    }
+
     /**
      * 发送传送命令
      *

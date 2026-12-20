@@ -109,6 +109,10 @@ public class ToolsClient implements ClientModInitializer {
     private String migrationSummary;
     /** 迁移摘要是否已提示过。 */
     private boolean migrationNoticeSent;
+    /** 首次进世界后延迟弹出新手教程的倒计时 tick（-1 = 未激活）。 */
+    private int tutorialDelayTicks = -1;
+    /** 当前会话是否已触发过一次新手教程（避免关闭后重复弹窗）。 */
+    private boolean tutorialShownThisSession;
 
     public static ToolsClient getInstance() {
         return instance;
@@ -199,11 +203,13 @@ public class ToolsClient implements ClientModInitializer {
         // ---- 步骤 12：生命周期事件 ----
         registerLifecycleEvents();
 
-        LOGGER.info("[{}] 初始化完成：快捷键 设置 {} / 路径点 {} / 衣柜 {} / 标点 {} / 表情 {}",
+        LOGGER.info("[{}] 初始化完成：快捷键 设置 {} / 路径点 {} / 末影箱 {} / 衣柜 {} / 生电 {} / 标点 {} / 表情 {}",
                 MOD_NAME,
                 ToolsKeyMappings.settingsKeyName(),
                 ToolsKeyMappings.waypointKeyName(),
+                ToolsKeyMappings.enderchestKeyName(),
                 ToolsKeyMappings.wardrobeKeyName(),
+                ToolsKeyMappings.technicalKeyName(),
                 ToolsKeyMappings.pingKeyName(),
                 ToolsKeyMappings.emoteWheelKeyName());
     }
@@ -293,12 +299,26 @@ public class ToolsClient implements ClientModInitializer {
                 minecraft.gui.setScreen(new com.venus.tools.waypoint.gui.WaypointScreen());
             }
         });
+        ToolsKeyMappings.setEnderchestAction(() -> {
+            Minecraft minecraft = Minecraft.getInstance();
+            if (minecraft != null && minecraft.gui.screen() == null) {
+                if (minecraft.player == null || minecraft.getConnection() == null) {
+                    com.venus.tools.common.gui.component.ToastWidget.showError("未进入游戏世界");
+                    return;
+                }
+                LOGGER.info("触发末影箱快捷键（{}）", ToolsKeyMappings.enderchestKeyName());
+                if (!com.venus.tools.waypoint.TeleportService.sendEnderchestCommand()) {
+                    minecraft.player.sendOverlayMessage(Component.literal("[VMTools] 末影箱命令冷却中"));
+                }
+            }
+        });
         ToolsKeyMappings.setWardrobeAction(() -> {
             Minecraft minecraft = Minecraft.getInstance();
             if (minecraft != null && minecraft.gui.screen() == null) {
                 WardrobeScreen.open();
             }
         });
+        ToolsKeyMappings.setTechnicalAction(com.venus.tools.technical.TechnicalAssistService::openScreen);
         ToolsKeyMappings.setPingAction(() -> {
             Minecraft minecraft = Minecraft.getInstance();
             if (minecraft != null && minecraft.gui.screen() == null && minecraft.player != null
@@ -318,10 +338,14 @@ public class ToolsClient implements ClientModInitializer {
             runQuietly("进服标点", () -> PingService.getInstance().onJoin());
             runQuietly("进服玩家状态", () -> PresenceService.getInstance().onJoin());
             runQuietly("进服表情", () -> EmoteService.getInstance().onJoin());
+            if (!tutorialShownThisSession && config != null && config.getCommon().shouldShowTutorial()) {
+                tutorialDelayTicks = 20;
+            }
         });
 
         // 退服：清缓存 + 重置逃逸与 Tab 交互状态
         ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> {
+            tutorialDelayTicks = -1;
             runQuietly("退服同步", () -> SyncService.getInstance().onDisconnect());
             runQuietly("退服资产下发", () -> AssetSyncService.getInstance().onDisconnect());
             runQuietly("退服标点", () -> PingService.getInstance().onDisconnect());
@@ -363,6 +387,18 @@ public class ToolsClient implements ClientModInitializer {
                     runQuietly("迁移结果提示", () -> ChatUtil.showLocalMessage(
                             Component.literal("[VMTools] " + migrationSummary
                                     + "（旧文件已保留在 config/ 下）")));
+                }
+                if (tutorialDelayTicks >= 0 && !tutorialShownThisSession
+                        && client.level != null && client.gui.screen() == null && !client.isPaused()) {
+                    if (tutorialDelayTicks > 0) {
+                        tutorialDelayTicks--;
+                    } else {
+                        tutorialDelayTicks = -1;
+                        tutorialShownThisSession = true;
+                        if (config != null && config.getCommon().shouldShowTutorial()) {
+                            runQuietly("弹出新手分步教程", com.venus.tools.common.gui.TutorialScreen::openFirstTime);
+                        }
+                    }
                 }
             }
         });

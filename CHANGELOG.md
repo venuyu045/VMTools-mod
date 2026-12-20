@@ -3,6 +3,107 @@
 本文件格式遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本号遵循[语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [5.13.1] — 2026-12-19
+
+### 修复
+
+- **修复添加/编辑自定义命令弹窗在橡木主题下输入框占位提示重影（发黑散光）的问题**：
+  - MC 26.3 的 `EditBox` 绘制 `hint` 时固定启用 `dropShadow = true`，在浅色羊皮纸背景上会产生明显黑色阴影重影；
+  - 改为在橡木主题下由弹窗无阴影绘制 `PARCHMENT_MUTED` 占位文字（并与左侧「备注：」「命令：」标签垂直对齐），非橡木主题同步指定 `MUTED_COLOR`。
+
+## [5.13.0] — 2026-12-19
+
+### 新增
+
+- **生电辅助新增「自定义快捷命令」**：
+  - 新增 `CustomCommandBind` 数据模型与管理界面 `CustomCommandsScreen`（含新增/编辑弹窗）；
+  - 自动识别发送方式：以 `/` 开头走 `sendCommand` 执行指令，其余内容（如 MCDR `!!here` / `!!qb` 或普通聊天消息）走 `sendChat` 发送到服务器聊天框；
+  - 每条命令可独立录制单键、鼠标键或组合键，即时落盘并热同步至 `ToolsKeyMappings` 与键位记忆本（支持直接解绑与 300ms 冷却防抖）。
+- **透视渲染新增「仅线框」模式及切换按钮**：
+  - `TechnicalSettings` 新增 `HighlightRenderMode`（`填充+线框` / `仅线框`）；
+  - 在 `TechnicalAssistScreen` 首张卡片底部新增模式切换按钮（统一设置页同步支持循环切换）；`仅线框` 模式下只绘制锐利的立方体边框。
+
+### 优化与加固
+
+- **统一设置页按键录制与未保存状态提示加固**：
+  - 录制完成按键绑定后立即弹出 Toast 提醒点击「保存并生效」启用；
+  - 底部状态栏实时提示 `● 有未保存修改，请点击「保存并生效」保存`，未保存关闭时给出警告；
+  - 为末影箱快捷键动作补充触发日志与冷却提示，方便排查按键命中情况。
+
+## [5.12.2] — 2026-12-19
+
+### 修复
+
+- **修复掉落物 / 船 / 矿车透视方块完全透明不可见的严重 Bug**：
+  - `TechnicalSettings#resolve*Rgb()` 返回无 Alpha 的 `0x00RRGGBB`，此前直接传入 `WorldProjector.withAlpha(...)` 导致 `0 * alpha = 0`（填充与边框 Alpha 全为 `0x00`）；
+  - 现改为在 `DroppedItemHighlightRenderer.toArgb(rgb, alpha)` 中显式补全 `0xFF000000` 再应用透明度，并补充回归单元测试防止再次出现。
+
+## [5.12.1] — 2026-12-19
+
+### 新增与优化
+
+- **生电辅助透视渲染扩展支持船与矿车**：
+  - `DroppedItemHighlightRenderer` 现同时支持渲染距离内的**船 / 运输船 / 竹筏**（`AbstractBoat`）与**全部类型矿车**（`AbstractMinecart`：普通、箱子、漏斗、熔炉、TNT、刷怪笼、命令方块）；
+  - 载具直接贴合自身实时包围盒并外扩 `0.02` 格避免闪烁，且与掉落物分开限流，防止高密度农场掉落物挤掉载具渲染；
+  - `TechnicalSettings` 新增 `highlightDroppedItems`、`highlightBoats`、`highlightMinecarts`（默认均开启，保留原总开关统一控制）与独立颜色 `boatColorHex`（默认 `#38BDF8`）、`minecartColorHex`（默认 `#4ADE80`）；
+  - `TechnicalAssistScreen` 首张卡片新增 `[✓ 掉落物]` `[✓ 船/竹筏]` `[✓ 矿车]` 快捷子开关（适配全部 7 套主题状态色），统一设置页同步补充对应选项。
+
+## [5.12.0] — 2026-12-19
+
+### 新增
+
+- **新增「生电辅助」一级功能模块**（与路径点、时装衣柜同级）：
+  - 新增 `TechnicalSettings`（持久化于 `config/toolsmod/config.json` 的 `technical` 区块）、`TechnicalAssistService` 与独立快捷工作台 `TechnicalAssistScreen`（自动适配全套主题）；
+  - 在统一设置页新增「生电辅助」分类标签页与顶部「生电」快捷入口，并在按键绑定中新增「打开生电辅助」快捷键（默认未绑定）；
+  - **掉落物可透视方块渲染**（`DroppedItemHighlightRenderer`）：复用 MC 26.3 无深度测试透视管线，合并批量提交顶点以降低高密度农场场景开销；支持自定义颜色、填充透明度、方块边长（默认 `0.38` 格）、渲染距离上限与最大渲染数量保护（优先渲染最近掉落物），独立于标点系统开关；
+  - **禁止被实体推动**（`EntityPushMixin`）：在 `Entity.push(Entity)` 内精准拦截施加给本地玩家的挤压推力分量，保留主动推挤村民/动物/矿车的能力与正常爆炸/受击击退；
+  - **禁止被水流 / 岩浆流推动**（`PlayerFluidPushMixin`）：注入 `Player.isPushedByFluid()` 并仅对本地玩家返回 `false`，保留游泳、浮力、氧气、摔落免伤与气泡柱水电梯机制。
+- **路径点布局多级撤回**：
+  - 新增 `WaypointLayoutHistory`（会话级最多 10 步快照，自动去重，关闭重开路径点界面仍保留）；
+  - 在路径点顶栏「重排」旁新增「撤回」按钮，覆盖重排与每次手动拖拽完成前的布局恢复，且仅还原当前仍存在的分组，并适配窄屏顶栏按钮宽度。
+- **一键打开末影箱快捷键**：
+  - 新增 `keybind.enderchest` 快捷键（默认未绑定）与 `waypoint.enderchest_command` 命令配置项（默认 `enderchest`），按钮与快捷键共用带 300ms 冷却防抖的 `TeleportService.sendEnderchestCommand()`，并接入键位记忆本。
+
+### 优化与修复
+
+- **移除路径点顶栏「发光」按钮（`/glow`）**，释放顶栏搜索框空间，并同步更新新手教程文案。
+- **修复新建分组与老分组重叠的 Bug**：`placeWaterfall` 此前忽略已有窗口列表并从左上角重置列底坐标；现改为 `WaypointLayoutHistory.findNonOverlappingPosition` 扫描零重叠空位（支持任意自由拖放的老窗口），视口塞满时自动阶梯错开并夹紧在可视范围内。
+- **修复统一设置页新增分类后的窄屏标签折行覆盖隐患**：动态计算 `cols` 与 `tabRowCount = (totalTabs + cols - 1) / cols`，避免第 9 个标签页覆盖搜索工具栏。
+
+## [5.11.0] — 2026-12-19
+
+### 新增与优化
+
+- **五大橡木界面专属 Minecraft 生物阵容（全模组零重复）**：
+  - 新增 6 张独立透明像素生物精灵：`oak_villager.png`（村民工匠）、`oak_chicken.png`（小白鸡）、`oak_enderman.png`（抱书末影人）、`oak_cat.png`（橘白小猫）、`oak_creeper.png`（苦力怕）、`oak_axolotl.png`（粉色美西螈）；
+  - 按界面主题分配专属生物：
+    - **统一设置**（村庄/工匠）：村民工匠 + 小白鸡 + 铁傀儡（举虞美人）；
+    - **键位记忆本**（书卷/夜间）：橘白小猫 + 末影人（抱书）；
+    - **路径点工作台**（野外探索）：苦力怕 + 睡着的狐狸 + 粉色美西螈；
+    - **3D 时装衣柜**（梦幻闪光）：悦灵 Allay（悬浮动画 + 闪烁星光）；
+    - **新手分步教程**（欢迎伙伴）：僵尸趴框 + 绯红鹦鹉。
+
+## [5.10.1] — 2026-12-19
+
+### 修复
+
+- **修复新手教程（`TutorialScreen`）在橡木风格下羊皮纸文字重影（散光感）问题**：
+  - 将羊皮纸正文、小贴士、路径点示意行与键帽示意图文字从带投影的 `VanillaStyle.drawText` / `drawCenteredText` 改为无投影的 `VanillaStyle.drawSlotText` / `drawSlotCenteredText`；
+  - 略微加宽/增高气泡卡片（`320×184`），确保欢迎页底部绿色小贴士完整显示，并微调左上角僵尸精灵位置避免遮挡「欢迎」徽标。
+
+## [5.10.0] — 2026-12-19
+
+### 新增与优化
+
+- **首次进入世界 Spotlight 高亮分步新手教程**：
+  - 新增 `TutorialSteps` 与 `TutorialScreen`，玩家首次进入单人存档或多人服务器（约 1 秒后）自动弹出 8 步分步气泡图文引导，包含全屏压暗聚光灯挖孔、脉冲高亮框、功能示意图、指向型气泡卡片与动态读取当前键位的快捷键胶囊；
+  - 欢迎页内置「一键体验橡木插图主题」按钮，支持 `上一步 / 下一步 / 跳过教程 / 开始使用` 及方向键 / `Enter` / `Esc` 快捷操作；
+  - 在 `CommonSettings` 新增 `tutorialCompleted` 与 `tutorialVersion` 持久化字段，并在「统一设置 → 通用与外观」新增「重播新手教程…」入口。
+- **橡木风格（`OAK_WOOD`）贴图与角色插图全面重制**：
+  - 新增 `assets/vmtools/textures/gui/oak/` 全套像素风贴图资源：手绘橡木木板（标准 / 深胡桃 / 中暖色）、羊皮纸底纹，以及透明背景独立角色精灵——**僵尸**、**睡着的狐狸**、**悦灵（Allay，带悬浮动画与星光闪烁）**、**铁傀儡（举虞美人）**与全新加入的**绯红鹦鹉**；
+  - 重构 `OakThemeRenderer` 支持真实纹理平铺、增强立体金色角铁与铆钉、3D 展示台木质底座与动态星芒，贴图缺失或关闭自定义皮肤时自动无感回退矢量绘制；
+  - 全面接入统一设置（`UnifiedConfigScreen`）、键位记忆本（`KeymapMemoryScreen`）、路径点工作台（`WaypointScreen`）、3D 时装衣柜（`WardrobeScreen`）及新手教程界面。
+
 ## [5.9.1] — 2026-12-13
 
 ### 优化

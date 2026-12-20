@@ -140,8 +140,23 @@ public final class UnifiedConfigScreen extends Screen {
                     }
 
                     @Override
+                    public void openTechnical() {
+                        openSubScreen(new com.venus.tools.technical.gui.TechnicalAssistScreen(UnifiedConfigScreen.this));
+                    }
+
+                    @Override
+                    public void openCustomCommands() {
+                        openSubScreen(new com.venus.tools.technical.gui.CustomCommandsScreen(UnifiedConfigScreen.this));
+                    }
+
+                    @Override
                     public void openEscapeLogs() {
                         openSubScreen(new AutoEscapeScreen(UnifiedConfigScreen.this));
+                    }
+
+                    @Override
+                    public void replayTutorial() {
+                        openSubScreen(new TutorialScreen(UnifiedConfigScreen.this, false));
                     }
                 }
         );
@@ -169,18 +184,24 @@ public final class UnifiedConfigScreen extends Screen {
         this.panelX = Math.max(4, (this.width - panelW) / 2);
         this.panelY = Math.max(4, (this.height - panelH) / 2);
 
-        // 1) 顶部快捷功能入口按钮（路径点 / 时装衣柜 / 键位记忆本）
+        // 1) 顶部快捷功能入口按钮（路径点 / 衣柜 / 生电 / 键位记忆本）
         int headerBtnY = panelY + 4;
         int quickGap = 4;
-        int keymapBtnW = 66;
-        int wardrobeBtnW = 54;
-        int waypointBtnW = 48;
+        int keymapBtnW = 64;
+        int techBtnW = 42;
+        int wardrobeBtnW = 42;
+        int waypointBtnW = 46;
         int rightEdge = panelX + panelW - PAD;
-        if (panelW >= 350) {
+        if (panelW >= 360) {
             this.addRenderableWidget(ThemedButton.create(Component.literal("键位记忆本"),
                     b -> openSubScreen(new KeymapMemoryScreen(this)),
                     rightEdge - keymapBtnW, headerBtnY, keymapBtnW, 18));
             rightEdge -= keymapBtnW + quickGap;
+
+            this.addRenderableWidget(ThemedButton.create(Component.literal("生电"),
+                    b -> openSubScreen(new com.venus.tools.technical.gui.TechnicalAssistScreen(this)),
+                    rightEdge - techBtnW, headerBtnY, techBtnW, 18));
+            rightEdge -= techBtnW + quickGap;
 
             this.addRenderableWidget(ThemedButton.create(Component.literal("衣柜"),
                     b -> openSubScreen(WardrobeScreen.createScreen(this)),
@@ -192,21 +213,21 @@ public final class UnifiedConfigScreen extends Screen {
                     rightEdge - waypointBtnW, headerBtnY, waypointBtnW, 18));
         }
 
-        // 2) 横向标签页栏（首项为「全部」，其余为各功能单独分类；宽屏单行 7 个，窄屏自动折成 2 行 4 列）
+        // 2) 横向标签页栏（首项为「全部」，其余为各功能单独分类；按总数量动态计算折行行数，避免新增分类覆盖工具栏）
         this.tabRowY = panelY + HEADER_H + 5;
         ConfigEntry.TabCategory[] cats = ConfigEntry.TabCategory.values();
         int totalTabs = cats.length + 1;
         int innerW = panelW - PAD * 2;
-        boolean twoRows = innerW < 490;
-        this.tabRowCount = twoRows ? 2 : 1;
-        int cols = twoRows ? 4 : totalTabs;
+        boolean singleRow = innerW >= totalTabs * 66;
+        int cols = singleRow ? totalTabs : Math.min(totalTabs, innerW >= 360 ? 5 : 3);
+        this.tabRowCount = (totalTabs + cols - 1) / cols;
         int tabGap = 4;
         int tabW = Math.max(40, (innerW - tabGap * (cols - 1)) / cols);
         for (int i = 0; i < totalTabs; i++) {
             ConfigEntry.TabCategory tab = (i == 0) ? null : cats[i - 1];
             String title = (tab == null) ? "全部" : tab.defaultTitle();
-            int row = twoRows ? (i / 4) : 0;
-            int col = twoRows ? (i % 4) : i;
+            int row = i / cols;
+            int col = i % cols;
             int tx = panelX + PAD + col * (tabW + tabGap);
             int ty = tabRowY + row * (TAB_H + 3);
             boolean selected = tab == activeTab && searchQuery.isBlank();
@@ -226,7 +247,7 @@ public final class UnifiedConfigScreen extends Screen {
         }
 
         // 3) 搜索与过滤工具栏
-        this.toolbarY = tabRowY + tabRowCount * TAB_H + (tabRowCount > 1 ? 7 : 5);
+        this.toolbarY = tabRowY + tabRowCount * TAB_H + Math.max(0, tabRowCount - 1) * 3 + 5;
         int resetAllW = 78;
         int onlyModW = 86;
         int searchW = Math.max(80, innerW - resetAllW - onlyModW - 8);
@@ -514,6 +535,7 @@ public final class UnifiedConfigScreen extends Screen {
         this.captureHeldKeys.clear();
         this.capturePeakKeys.clear();
         rebuildWidgets();
+        ToastWidget.showInfo("已录制「" + ModKeybind.formatDisplay(normalized) + "」，请点击「保存并生效」启用");
     }
 
     private String formatCapturePrompt() {
@@ -771,6 +793,9 @@ public final class UnifiedConfigScreen extends Screen {
         if (session.hasInvalidEntries()) {
             statusText = "存在无效配置输入，请修正红色标记行后保存";
             statusColor = VanillaStyle.dangerColor();
+        } else if (hasUnsavedChanges()) {
+            statusText = "● 有未保存修改，请点击「保存并生效」保存";
+            statusColor = VanillaStyle.accentColor();
         } else {
             statusText = String.format("当前显示 %d 项 · 共 %d 项 · 已修改 %d 项",
                     filteredEntries.size(), session.entries().size(), session.modifiedCount());
@@ -785,7 +810,7 @@ public final class UnifiedConfigScreen extends Screen {
         super.extractRenderState(context, mouseX, mouseY, delta);
 
         if (oak) {
-            OakThemeRenderer.drawSettingsDecor(context, panelX, panelY, panelH);
+            OakThemeRenderer.drawSettingsDecor(context, panelX, panelY, panelW, panelH);
         }
 
         // 悬浮配置名显示详细 Tooltip
@@ -847,8 +872,25 @@ public final class UnifiedConfigScreen extends Screen {
         return this.font.plainSubstrByWidth(text, maxW - ellW) + ell;
     }
 
+    @SuppressWarnings("unchecked")
+    private <T> boolean hasUnsavedChanges() {
+        for (ConfigEntry<?> raw : session.entries()) {
+            if (raw.type() == ConfigEntry.Type.ACTION_LINK) {
+                continue;
+            }
+            ConfigEntry<T> entry = (ConfigEntry<T>) raw;
+            if (!java.util.Objects.equals(session.getDraft(entry), entry.read())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     @Override
     public void onClose() {
+        if (hasUnsavedChanges()) {
+            ToastWidget.showWarning("已关闭设置（未点「保存并生效」的修改未保存）");
+        }
         if (this.minecraft != null) {
             this.minecraft.gui.setScreen(parent);
         }

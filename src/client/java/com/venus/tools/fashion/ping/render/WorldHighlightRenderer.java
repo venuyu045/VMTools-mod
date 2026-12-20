@@ -112,6 +112,9 @@ public final class WorldHighlightRenderer {
         }
 
         PingHighlightTracker.refreshFrame(mc);
+        // 生电辅助：掉落物可透视方块批量渲染（独立于标点系统开关）
+        com.venus.tools.technical.DroppedItemHighlightRenderer.submit(collector, levelRenderState, mc);
+
         PingSettings config = PingService.getInstance().settings();
         if (config == null || !config.isEnabled() || !config.isHighlightTargets()) {
             return;
@@ -263,12 +266,12 @@ public final class WorldHighlightRenderer {
         }
     }
 
-    private static RenderType resolveSeeThroughQuads() {
+    public static RenderType resolveSeeThroughQuads() {
         ensureSeeThroughRenderTypes();
         return seeThroughQuadsType != null ? seeThroughQuadsType : RenderTypes.debugQuads();
     }
 
-    private static RenderType resolveSeeThroughLines() {
+    public static RenderType resolveSeeThroughLines() {
         ensureSeeThroughRenderTypes();
         return seeThroughLinesType != null ? seeThroughLinesType : RenderTypes.linesTranslucent();
     }
@@ -471,7 +474,7 @@ public final class WorldHighlightRenderer {
         return v;
     }
 
-    private static void emitBoxQuads(PoseStack.Pose pose, VertexConsumer consumer,
+    public static void emitBoxQuads(PoseStack.Pose pose, VertexConsumer consumer,
                                      float minX, float minY, float minZ,
                                      float maxX, float maxY, float maxZ, int argb) {
         // -Y (bottom)
@@ -506,7 +509,7 @@ public final class WorldHighlightRenderer {
         consumer.addVertex(pose, maxX, minY, maxZ).setColor(argb);
     }
 
-    private static void emitBoxEdges(PoseStack.Pose pose, VertexConsumer consumer,
+    public static void emitBoxEdges(PoseStack.Pose pose, VertexConsumer consumer,
                                      float minX, float minY, float minZ,
                                      float maxX, float maxY, float maxZ,
                                      int argb, float lineWidth) {
@@ -545,7 +548,7 @@ public final class WorldHighlightRenderer {
         consumer.addVertex(pose, x2, y2, z2).setColor(argb).setNormal(pose, nx, ny, nz).setLineWidth(lineWidth);
     }
 
-    private static float resolveLineWidth(Minecraft mc) {
+    public static float resolveLineWidth(Minecraft mc) {
         try {
             float w = mc.gameRenderer.gameRenderState().windowRenderState.appropriateLineWidth;
             return Math.max(2.0f, w);

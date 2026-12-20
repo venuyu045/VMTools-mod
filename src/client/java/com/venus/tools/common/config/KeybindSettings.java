@@ -13,6 +13,8 @@ public final class KeybindSettings {
     public static final String DEFAULT_PING = "key.mouse.middle";
     public static final String DEFAULT_EMOTE_WHEEL = "key.keyboard.g";
     public static final String DEFAULT_OPEN_KEYMAP_MEMORY = "";
+    public static final String DEFAULT_ENDERCHEST = "";
+    public static final String DEFAULT_OPEN_TECHNICAL = "";
 
     private String openSettings = DEFAULT_OPEN_SETTINGS;
     private String openWaypoints = DEFAULT_OPEN_WAYPOINTS;
@@ -20,6 +22,8 @@ public final class KeybindSettings {
     private String ping = DEFAULT_PING;
     private String emoteWheel = DEFAULT_EMOTE_WHEEL;
     private String openKeymapMemory = DEFAULT_OPEN_KEYMAP_MEMORY;
+    private String enderchest = DEFAULT_ENDERCHEST;
+    private String openTechnical = DEFAULT_OPEN_TECHNICAL;
 
     public void sanitize() {
         openSettings = sanitizeOrDefault(openSettings, DEFAULT_OPEN_SETTINGS);
@@ -28,6 +32,8 @@ public final class KeybindSettings {
         ping = sanitizeOrDefault(ping, DEFAULT_PING);
         emoteWheel = sanitizeOrDefault(emoteWheel, DEFAULT_EMOTE_WHEEL);
         openKeymapMemory = sanitizeOrDefault(openKeymapMemory, DEFAULT_OPEN_KEYMAP_MEMORY);
+        enderchest = sanitizeOrDefault(enderchest, DEFAULT_ENDERCHEST);
+        openTechnical = sanitizeOrDefault(openTechnical, DEFAULT_OPEN_TECHNICAL);
     }
 
     private static String sanitizeOrDefault(String raw, String fallback) {
@@ -87,5 +93,21 @@ public final class KeybindSettings {
 
     public void setOpenKeymapMemory(String openKeymapMemory) {
         this.openKeymapMemory = ModKeybind.normalize(openKeymapMemory);
+    }
+
+    public String getEnderchest() {
+        return enderchest == null ? "" : enderchest;
+    }
+
+    public void setEnderchest(String enderchest) {
+        this.enderchest = ModKeybind.normalize(enderchest);
+    }
+
+    public String getOpenTechnical() {
+        return openTechnical == null ? "" : openTechnical;
+    }
+
+    public void setOpenTechnical(String openTechnical) {
+        this.openTechnical = ModKeybind.normalize(openTechnical);
     }
 }

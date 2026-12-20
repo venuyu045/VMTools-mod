@@ -680,7 +680,7 @@ public final class WardrobeScreen extends Screen {
         super.extractRenderState(context, mouseX, mouseY, delta);
 
         if (com.venus.tools.common.gui.VanillaStyle.isOakTheme()) {
-            OakThemeRenderer.drawWardrobeDecor(context, panelX, panelY, panelHeight);
+            OakThemeRenderer.drawWardrobeDecor(context, panelX, panelY, panelWidth, panelHeight);
         }
 
         // 全局 Toast：换装 / 脱下的反馈（ToastWidget 内部按 toastEnabled 决定是否显示）

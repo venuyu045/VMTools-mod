@@ -11,6 +11,7 @@ import com.venus.tools.common.gui.component.ToastWidget;
 import com.venus.tools.common.config.ConfigEntry;
 import com.venus.tools.common.gui.UnifiedConfigScreen;
 import com.venus.tools.escape.gui.AutoEscapeScreen;
+import com.venus.tools.waypoint.TeleportService;
 import com.venus.tools.waypoint.Waypoint;
 import com.venus.tools.waypoint.WaypointGroup;
 import com.venus.tools.waypoint.WaypointIO;
@@ -89,8 +90,10 @@ public class WaypointScreen extends Screen {
     private String searchKeyword = "";
 
     private Button enderchestBtn;
-    private Button glowBtn;
     private Button backBtn;
+    private Button undoLayoutBtn;
+    private final WaypointLayoutHistory layoutHistory = WaypointLayoutHistory.session();
+    private WaypointLayoutHistory.LayoutSnapshot dragStartSnapshot = null;
 
     private int workTop;
     private int workBottom;
@@ -143,10 +146,12 @@ public class WaypointScreen extends Screen {
         this.workTop = topPad + topBarHeight + 4;
         this.workBottom = this.height - 30;
 
-        // 1) 构建顶栏悬浮操作条
+        // 1) 构建顶栏悬浮操作条（删除发光按钮，重排旁新增多级撤回按钮）
         int row1Y = topPad + 3;
-        int presetTotalW = 46 + 3 + 36 + 3 + 36; // 124
-        int navTotalW = 38 + 3 + 38 + 3 + 38 + 3 + 38; // 161
+        int presetTotalW = 46 + 3 + 36; // 85（末影箱 + Back）
+        int navBtnW = singleRow ? 38 : (this.width < 340 ? 30 : 34);
+        int navGap = singleRow ? 3 : 2;
+        int navTotalW = navBtnW * 5 + navGap * 4; // 撤回 + 重排 + 逃逸 + 设置 + 关闭
 
         if (singleRow) {
             int searchW = Math.max(84, Math.min(188, this.width - presetTotalW - navTotalW - 60));
@@ -161,7 +166,7 @@ public class WaypointScreen extends Screen {
             int x = barX;
             x = addPresetButtons(x, row1Y, btnH) + 8;
             x = addSearchWidgets(x, row1Y + 1, searchW, 16) + 8;
-            addTopNavButtons(x, row1Y, btnH);
+            addTopNavButtons(x, row1Y, btnH, navBtnW, navGap);
         } else {
             int barW = Math.max(240, this.width - 16);
             int barX = Math.max(4, (this.width - barW) / 2);
@@ -171,7 +176,7 @@ public class WaypointScreen extends Screen {
             this.topBarBgH = 44;
 
             addPresetButtons(barX + 4, row1Y, btnH);
-            addTopNavButtons(barX + barW - 4 - navTotalW, row1Y, btnH);
+            addTopNavButtons(barX + barW - 4 - navTotalW, row1Y, btnH, navBtnW, navGap);
             addSearchWidgets(barX + 4, row1Y + 21, Math.max(60, barW - 28), 16);
         }
 
@@ -196,22 +201,18 @@ public class WaypointScreen extends Screen {
         this.addRenderableWidget(ThemedButton.create(Component.literal("导出"), b -> handleExport(),
                 bx, bottomBtnY, bwExport, 18));
 
-        // 3) 构建自由浮窗列表（读取持久坐标，未保存组才按瀑布流摆开）
+        // 3) 构建自由浮窗列表（读取持久坐标，未保存组才按防重叠空位摆放）
         syncGroupWindows();
         updatePresetButtonStates();
+        updateUndoButtonState();
     }
 
     private int addPresetButtons(int startX, int y, int h) {
         int x = startX;
-        this.enderchestBtn = ThemedButton.create(Component.literal("末影箱"), b -> sendPresetCommand("/enderchest"),
+        this.enderchestBtn = ThemedButton.create(Component.literal("末影箱"), b -> openEnderchest(),
                 x, y, 46, h);
         this.addRenderableWidget(this.enderchestBtn);
         x += 46 + 3;
-
-        this.glowBtn = ThemedButton.create(Component.literal("发光"), b -> sendPresetCommand("/glow"),
-                x, y, 36, h);
-        this.addRenderableWidget(this.glowBtn);
-        x += 36 + 3;
 
         this.backBtn = ThemedButton.create(Component.literal("Back"), b -> sendPresetCommand("/back"),
                 x, y, 36, h);
@@ -239,24 +240,29 @@ public class WaypointScreen extends Screen {
         return x + searchW + 2 + 18;
     }
 
-    private void addTopNavButtons(int startX, int y, int h) {
+    private void addTopNavButtons(int startX, int y, int h, int btnW, int gap) {
         int x = startX;
+        this.undoLayoutBtn = ThemedButton.create(Component.literal("撤回"), b -> undoLastLayout(),
+                x, y, btnW, h);
+        this.addRenderableWidget(this.undoLayoutBtn);
+        x += btnW + gap;
+
         this.addRenderableWidget(ThemedButton.create(Component.literal("重排"), b -> {
             relayoutAllWindows();
-            ToastWidget.showInfo("已整齐重排分组浮窗");
-        }, x, y, 38, h));
-        x += 38 + 3;
+            ToastWidget.showInfo("已整齐重排分组浮窗（可点击撤回恢复）");
+        }, x, y, btnW, h));
+        x += btnW + gap;
 
         this.addRenderableWidget(ThemedButton.create(Component.literal("逃逸"), b -> openEscapeScreen(),
-                x, y, 38, h));
-        x += 38 + 3;
+                x, y, btnW, h));
+        x += btnW + gap;
 
         this.addRenderableWidget(ThemedButton.create(Component.literal("设置"), b -> openSettings(),
-                x, y, 38, h));
-        x += 38 + 3;
+                x, y, btnW, h));
+        x += btnW + gap;
 
         this.addRenderableWidget(ThemedButton.create(Component.literal("关闭"), b -> onClose(),
-                x, y, 38, h));
+                x, y, btnW, h));
     }
 
     private void syncGroupWindows() {
@@ -287,7 +293,7 @@ public class WaypointScreen extends Screen {
         }
 
         if (!unpositioned.isEmpty()) {
-            placeWaterfall(unpositioned, ordered);
+            placeNewWindowsWithoutOverlap(unpositioned, ordered);
         }
 
         windows.clear();
@@ -295,6 +301,7 @@ public class WaypointScreen extends Screen {
         for (GroupWindow win : windows) {
             clampWindow(win);
         }
+        saveUIStateIfNeeded();
     }
 
     private GroupWindow buildWindowForGroup(WaypointGroup group, GroupWindow existing, List<GroupWindow> unpositioned) {
@@ -313,8 +320,38 @@ public class WaypointScreen extends Screen {
         return fresh;
     }
 
-    /** 对首次出现或主动点击「重排」的窗口按横向均衡多列瀑布流排布（最左/最矮列优先）。 */
-    private void placeWaterfall(List<GroupWindow> targets, List<GroupWindow> allWindows) {
+    /** 为新建（未持久化坐标）的分组浮窗逐个寻找与已有浮窗不重叠的空位。 */
+    private void placeNewWindowsWithoutOverlap(List<GroupWindow> targets, List<GroupWindow> allWindows) {
+        List<WaypointLayoutHistory.Bounds> occupied = new ArrayList<>();
+        for (GroupWindow win : allWindows) {
+            if (!targets.contains(win)) {
+                occupied.add(toBounds(win));
+            }
+        }
+        int minX = 4;
+        int minY = workTop + 2;
+        for (GroupWindow win : targets) {
+            int winH = win.totalHeight(searchKeyword);
+            int maxX = Math.max(minX, this.width - win.width - 4);
+            int maxY = Math.max(minY, workBottom - WIN_HEADER_H - 2);
+            int[] pos = WaypointLayoutHistory.findNonOverlappingPosition(
+                    occupied, win.width, winH, 12,
+                    minX, minY, maxX, maxY, workBottom,
+                    WIN_GAP_X, WIN_GAP_Y);
+            win.x = pos[0];
+            win.y = pos[1];
+            clampWindow(win);
+            occupied.add(toBounds(win));
+            markWindowDirty(win);
+        }
+    }
+
+    private WaypointLayoutHistory.Bounds toBounds(GroupWindow win) {
+        return new WaypointLayoutHistory.Bounds(win.x, win.y, win.width, win.totalHeight(searchKeyword));
+    }
+
+    /** 对主动点击「重排」的窗口按横向均衡多列瀑布流排布（最左/最矮列优先）。 */
+    private void placeWaterfall(List<GroupWindow> targets) {
         int startX = 12;
         int stepX = DEFAULT_WIN_WIDTH + WIN_GAP_X;
         int cols = Math.max(1, (this.width - startX - 8 + WIN_GAP_X) / stepX);
@@ -339,9 +376,83 @@ public class WaypointScreen extends Screen {
     }
 
     public void relayoutAllWindows() {
+        layoutHistory.push(captureLayoutSnapshot());
         List<GroupWindow> copy = new ArrayList<>(windows);
-        placeWaterfall(copy, copy);
+        placeWaterfall(copy);
         saveUIStateIfNeeded();
+        updateUndoButtonState();
+    }
+
+    /** 从多级撤回栈弹出上一步布局快照，仅恢复当前仍存在的分组。 */
+    private void undoLastLayout() {
+        WaypointLayoutHistory.LayoutSnapshot snapshot = layoutHistory.undo();
+        if (snapshot == null) {
+            updateUndoButtonState();
+            ToastWidget.showInfo("没有可撤回的布局记录");
+            return;
+        }
+
+        Map<String, GroupWindow> byKey = new LinkedHashMap<>();
+        for (GroupWindow win : windows) {
+            byKey.put(WINDOW_KEY_PREFIX + win.group.getId(), win);
+        }
+
+        // 先按快照的 Z-order 排布仍存在的分组，再把快照之后新建的分组保留在末尾
+        List<GroupWindow> reordered = new ArrayList<>(windows.size());
+        for (String key : snapshot.renderOrder()) {
+            GroupWindow win = byKey.remove(key);
+            if (win != null) {
+                applyRectIfPresent(win, snapshot.states().get(key));
+                reordered.add(win);
+            }
+        }
+        for (Map.Entry<String, GroupWindow> remain : byKey.entrySet()) {
+            GroupWindow win = remain.getValue();
+            applyRectIfPresent(win, snapshot.states().get(remain.getKey()));
+            reordered.add(win);
+        }
+
+        windows.clear();
+        windows.addAll(reordered);
+        uiStateDirty = true;
+        saveUIStateIfNeeded();
+        updateUndoButtonState();
+        ToastWidget.showSuccess("已撤回布局（剩余 " + layoutHistory.size() + " 步）");
+    }
+
+    private void applyRectIfPresent(GroupWindow win, WaypointLayoutHistory.WindowRect rect) {
+        if (rect == null) {
+            return;
+        }
+        win.x = rect.x();
+        win.y = rect.y();
+        if (rect.width() >= 96) {
+            win.width = rect.width();
+        }
+        if (rect.maxHeight() >= 60) {
+            win.maxHeight = rect.maxHeight();
+        }
+        win.group.setExpanded(rect.expanded());
+        clampWindow(win);
+        markWindowDirty(win);
+    }
+
+    private WaypointLayoutHistory.LayoutSnapshot captureLayoutSnapshot() {
+        Map<String, WaypointLayoutHistory.WindowRect> states = new LinkedHashMap<>(windows.size());
+        List<String> order = new ArrayList<>(windows.size());
+        for (GroupWindow win : windows) {
+            String key = WINDOW_KEY_PREFIX + win.group.getId();
+            order.add(key);
+            states.put(key, new WaypointLayoutHistory.WindowRect(
+                    win.x, win.y, win.group.isExpanded(), win.width, win.maxHeight));
+        }
+        return new WaypointLayoutHistory.LayoutSnapshot(states, order);
+    }
+
+    private void updateUndoButtonState() {
+        if (undoLayoutBtn != null) {
+            undoLayoutBtn.active = layoutHistory.canUndo();
+        }
     }
 
     private void clampWindow(GroupWindow win) {
@@ -398,7 +509,6 @@ public class WaypointScreen extends Screen {
     private void updatePresetButtonStates() {
         boolean inWorld = this.minecraft != null && this.minecraft.player != null;
         if (enderchestBtn != null) enderchestBtn.active = inWorld;
-        if (glowBtn != null) glowBtn.active = inWorld;
         if (backBtn != null) backBtn.active = inWorld;
     }
 
@@ -407,6 +517,7 @@ public class WaypointScreen extends Screen {
     @Override
     public void extractRenderState(GuiGraphicsExtractor context, int mouseX, int mouseY, float delta) {
         updatePresetButtonStates();
+        updateUndoButtonState();
 
         // 1) 全屏轻遮罩（深绿风格下几乎透明以透出游戏世界；MC 风格保持容器暗幕）
         context.fill(0, 0, this.width, this.height, VanillaStyle.overlayColor());
@@ -423,10 +534,23 @@ public class WaypointScreen extends Screen {
             drawGroupWindow(context, win, mouseX, mouseY);
         }
 
+        // 3.5) 橡木主题（野外探索）：首个浮窗顶缘苦力怕探头 + 第二浮窗顶缘睡着狐狸（避开顶栏工具坞）
+        if (VanillaStyle.isOakTheme() && !windows.isEmpty()) {
+            GroupWindow first = windows.get(0);
+            int minY = topBarBgY + topBarBgH + 14;
+            if (first.y >= minY) {
+                OakThemeRenderer.drawCreeper(context, Math.max(0, first.x - 4), first.y - 29, 32, 33, 1.0f);
+            }
+            GroupWindow foxWin = windows.size() >= 2 ? windows.get(1) : first;
+            if (foxWin.y >= minY && foxWin.width >= 60) {
+                OakThemeRenderer.drawFox(context, foxWin.x + foxWin.width - 42, foxWin.y - 22, 40, 26, 1.0f);
+            }
+        }
+
         // 4) 底栏操作提示（左端，根据可用宽度裁剪以免压到右侧管理按钮）
         int totalWaypoints = manager.getTotalWaypointCount();
         String hint = manager.getGroups().size() + "组/" + totalWaypoints + "点 | 左键展开或传送 | 拖动标题移动";
-        int decorOffset = VanillaStyle.isOakTheme() ? 66 : 0;
+        int decorOffset = VanillaStyle.isOakTheme() ? 116 : 0;
         int hintX = 15 + decorOffset;
         int hintMaxW = Math.max(40, this.width - 216 - decorOffset);
         VanillaStyle.drawText(context, this.font, trimToWidth(hint, hintMaxW),
@@ -436,10 +560,16 @@ public class WaypointScreen extends Screen {
         super.extractRenderState(context, mouseX, mouseY, delta);
 
         if (VanillaStyle.isOakTheme()) {
-            OakThemeRenderer.drawWaypointDecor(context, 10, bottomBarY);
+            OakThemeRenderer.drawWaypointDecor(context, this.width, topBarBgX, topBarBgY, topBarBgW, bottomBarY);
         }
 
-        // 6) 右键菜单与全局 Toast
+        // 6) 右键菜单、撤回按钮提示与全局 Toast
+        if (undoLayoutBtn != null && undoLayoutBtn.isMouseOver(mouseX, mouseY)) {
+            String tip = layoutHistory.canUndo()
+                    ? "撤回上一次布局变更（剩余 " + layoutHistory.size() + " 步，含重排与手动拖动）"
+                    : "暂无可撤回的布局记录";
+            context.setTooltipForNextFrame(Component.literal(tip), mouseX, mouseY);
+        }
         if (showContextMenu) {
             drawContextMenu(context, mouseX, mouseY);
         }
@@ -653,6 +783,7 @@ public class WaypointScreen extends Screen {
                 headerWinStartX = hitWin.x;
                 headerWinStartY = hitWin.y;
                 headerDragging = false;
+                dragStartSnapshot = captureLayoutSnapshot();
                 return true;
             }
             if (btn == RIGHT_BUTTON) {
@@ -743,8 +874,10 @@ public class WaypointScreen extends Screen {
             if (pressedHeaderWindow != null) {
                 GroupWindow win = pressedHeaderWindow;
                 boolean wasDragging = headerDragging;
+                WaypointLayoutHistory.LayoutSnapshot beforeDrag = dragStartSnapshot;
                 pressedHeaderWindow = null;
                 headerDragging = false;
+                dragStartSnapshot = null;
                 if (!wasDragging) {
                     // 纯点击标题：只原地展开/折叠，坐标绝不移动
                     win.group.toggleExpanded();
@@ -752,6 +885,10 @@ public class WaypointScreen extends Screen {
                     manager.save();
                     markWindowDirty(win);
                 } else {
+                    if (beforeDrag != null && (win.x != headerWinStartX || win.y != headerWinStartY)) {
+                        layoutHistory.push(beforeDrag);
+                        updateUndoButtonState();
+                    }
                     markWindowDirty(win);
                 }
                 saveUIStateIfNeeded();
@@ -979,6 +1116,19 @@ public class WaypointScreen extends Screen {
 
     public void refreshWaypoints() {
         syncGroupWindows();
+    }
+
+    private void openEnderchest() {
+        if (this.minecraft == null || this.minecraft.player == null || this.minecraft.getConnection() == null) {
+            ToastWidget.showError("未进入游戏世界");
+            return;
+        }
+        if (TeleportService.sendEnderchestCommand()) {
+            String cmd = ToolsClient.getInstance().getConfig().getWaypoint().getEnderchestCommand();
+            String shown = cmd.startsWith("/") ? cmd : "/" + cmd;
+            ToastWidget.showSuccess("已执行: " + shown);
+            this.onClose();
+        }
     }
 
     private void sendPresetCommand(String cmd) {

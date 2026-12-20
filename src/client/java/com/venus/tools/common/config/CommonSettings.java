@@ -52,8 +52,17 @@ public final class CommonSettings {
     /** 头顶表情最远可见距离（格，8~128）。 */
     private int emoteMaxDistance = 48;
 
+    /** 当前教程内容版本号（大版本新增核心功能引导时递增此值）。 */
+    public static final int CURRENT_TUTORIAL_VERSION = 1;
+
     /** 表情径向轮盘半径（像素，52~110）。 */
     private int emoteWheelRadius = 72;
+
+    /** 是否已完成或跳过首次进世界的新手分步教程。 */
+    private boolean tutorialCompleted = false;
+
+    /** 已完成的新手教程版本号。 */
+    private int tutorialVersion = 0;
 
     /** 把越界值拉回合法区间。 */
     void sanitize() {
@@ -69,6 +78,7 @@ public final class CommonSettings {
         emoteDurationMs = Math.max(1500, Math.min(8000, emoteDurationMs));
         emoteMaxDistance = Math.max(8, Math.min(128, emoteMaxDistance));
         emoteWheelRadius = Math.max(52, Math.min(110, emoteWheelRadius));
+        tutorialVersion = Math.max(0, tutorialVersion);
     }
 
     public float getUiScale() {
@@ -181,5 +191,32 @@ public final class CommonSettings {
 
     public void setEmoteWheelRadius(int emoteWheelRadius) {
         this.emoteWheelRadius = Math.max(52, Math.min(110, emoteWheelRadius));
+    }
+
+    public boolean isTutorialCompleted() {
+        return tutorialCompleted;
+    }
+
+    public void setTutorialCompleted(boolean tutorialCompleted) {
+        this.tutorialCompleted = tutorialCompleted;
+    }
+
+    public int getTutorialVersion() {
+        return tutorialVersion;
+    }
+
+    public void setTutorialVersion(int tutorialVersion) {
+        this.tutorialVersion = Math.max(0, tutorialVersion);
+    }
+
+    /** 是否需要在首次进入世界时自动弹出分步教程。 */
+    public boolean shouldShowTutorial() {
+        return !tutorialCompleted || tutorialVersion < CURRENT_TUTORIAL_VERSION;
+    }
+
+    /** 标记当前版本的新手教程已完成（或已跳过）。 */
+    public void markTutorialCompleted() {
+        this.tutorialCompleted = true;
+        this.tutorialVersion = CURRENT_TUTORIAL_VERSION;
     }
 }

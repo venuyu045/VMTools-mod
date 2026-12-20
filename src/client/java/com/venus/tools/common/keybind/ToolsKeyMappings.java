@@ -4,6 +4,8 @@ import com.mojang.blaze3d.platform.InputConstants;
 import com.venus.tools.ToolsClient;
 import com.venus.tools.common.config.KeybindSettings;
 import com.venus.tools.common.config.ToolsConfig;
+import com.venus.tools.technical.CustomCommandBind;
+import com.venus.tools.technical.TechnicalAssistService;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.minecraft.client.Minecraft;
 
@@ -48,15 +50,33 @@ public final class ToolsKeyMappings {
     private static final BindingSlot PING_SLOT = new BindingSlot("ping", "快捷标点 / 长按预览", true);
     private static final BindingSlot EMOTE_SLOT = new BindingSlot("emote_wheel", "打开表情托盘", false);
     private static final BindingSlot KEYMAP_SLOT = new BindingSlot("open_keymap_memory", "打开键位记忆本", false);
+    private static final BindingSlot ENDERCHEST_SLOT = new BindingSlot("enderchest", "一键打开末影箱", false);
+    private static final BindingSlot TECHNICAL_SLOT = new BindingSlot("open_technical", "打开生电辅助", false);
+
+    private static final String CUSTOM_SLOT_PREFIX = "custom_cmd:";
 
     private static final List<BindingSlot> ALL_SLOTS = List.of(
             SETTINGS_SLOT,
             KEYMAP_SLOT,
             WAYPOINT_SLOT,
+            ENDERCHEST_SLOT,
             WARDROBE_SLOT,
+            TECHNICAL_SLOT,
             EMOTE_SLOT,
             PING_SLOT
     );
+
+    private static volatile List<CustomBindingSlot> customSlots = List.of();
+
+    private static final class CustomBindingSlot {
+        final BindingSlot slot;
+        final CustomCommandBind command;
+
+        CustomBindingSlot(BindingSlot slot, CustomCommandBind command) {
+            this.slot = slot;
+            this.command = command;
+        }
+    }
 
     private static final Set<String> HELD_KEYBOARD_IDS = new HashSet<>();
     private static final Set<String> HELD_MOUSE_IDS = new HashSet<>();
@@ -69,6 +89,8 @@ public final class ToolsKeyMappings {
     private static Runnable wardrobeAction;
     private static Runnable pingAction;
     private static Runnable emoteWheelAction;
+    private static Runnable enderchestAction;
+    private static Runnable technicalAction;
     private static Consumer<Minecraft> pingTickHandler;
 
     private ToolsKeyMappings() {
@@ -96,6 +118,27 @@ public final class ToolsKeyMappings {
         PING_SLOT.update(kb.getPing());
         EMOTE_SLOT.update(kb.getEmoteWheel());
         KEYMAP_SLOT.update(kb.getOpenKeymapMemory());
+        ENDERCHEST_SLOT.update(kb.getEnderchest());
+        TECHNICAL_SLOT.update(kb.getOpenTechnical());
+
+        List<CustomBindingSlot> rebuilt = new ArrayList<>();
+        if (config != null && config.getTechnical() != null) {
+            for (CustomCommandBind cmd : config.getTechnical().getCustomCommands()) {
+                if (cmd == null || !cmd.isEnabled() || cmd.getKeybind().isEmpty()
+                        || !CustomCommandBind.isValidCommandText(cmd.getCommand())) {
+                    continue;
+                }
+                BindingSlot slot = new BindingSlot(
+                        CUSTOM_SLOT_PREFIX + cmd.getId(),
+                        "快捷命令: " + cmd.displayName(),
+                        false);
+                slot.update(cmd.getKeybind());
+                if (!slot.keys.isEmpty()) {
+                    rebuilt.add(new CustomBindingSlot(slot, cmd));
+                }
+            }
+        }
+        customSlots = List.copyOf(rebuilt);
         pingPressedBySelf = false;
     }
 
@@ -155,6 +198,26 @@ public final class ToolsKeyMappings {
         int maxMatchedKeys = 0;
         List<BindingSlot> matched = null;
         for (BindingSlot slot : ALL_SLOTS) {
+            List<String> keys = slot.keys;
+            if (keys.isEmpty() || keys.size() < maxMatchedKeys) {
+                continue;
+            }
+            if (ModKeybind.matchesPress(keys, pressedKeyId, ToolsKeyMappings::isKeyPhysicallyDown)) {
+                if (keys.size() > maxMatchedKeys) {
+                    maxMatchedKeys = keys.size();
+                    matched = new ArrayList<>(2);
+                    matched.add(slot);
+                } else {
+                    if (matched == null) {
+                        matched = new ArrayList<>(2);
+                    }
+                    matched.add(slot);
+                }
+            }
+        }
+        List<CustomBindingSlot> locals = customSlots;
+        for (CustomBindingSlot entry : locals) {
+            BindingSlot slot = entry.slot;
             List<String> keys = slot.keys;
             if (keys.isEmpty() || keys.size() < maxMatchedKeys) {
                 continue;
@@ -242,13 +305,27 @@ public final class ToolsKeyMappings {
             runSafely("路径点", waypointAction);
             return;
         }
+        if (consumeSlot(ENDERCHEST_SLOT) && enderchestAction != null) {
+            runSafely("末影箱", enderchestAction);
+            return;
+        }
         if (consumeSlot(WARDROBE_SLOT) && wardrobeAction != null) {
             runSafely("衣柜", wardrobeAction);
+            return;
+        }
+        if (consumeSlot(TECHNICAL_SLOT) && technicalAction != null) {
+            runSafely("生电辅助", technicalAction);
             return;
         }
         if (consumeSlot(EMOTE_SLOT) && emoteWheelAction != null) {
             runSafely("表情托盘", emoteWheelAction);
             return;
+        }
+        for (CustomBindingSlot entry : customSlots) {
+            if (consumeSlot(entry.slot)) {
+                runSafely(entry.slot.actionName, () -> TechnicalAssistService.executeCustomCommand(entry.command));
+                return;
+            }
         }
 
         if (pingTickHandler != null) {
@@ -266,8 +343,13 @@ public final class ToolsKeyMappings {
         SETTINGS_SLOT.pendingClick = false;
         KEYMAP_SLOT.pendingClick = false;
         WAYPOINT_SLOT.pendingClick = false;
+        ENDERCHEST_SLOT.pendingClick = false;
         WARDROBE_SLOT.pendingClick = false;
+        TECHNICAL_SLOT.pendingClick = false;
         EMOTE_SLOT.pendingClick = false;
+        for (CustomBindingSlot entry : customSlots) {
+            entry.slot.pendingClick = false;
+        }
     }
 
     private static boolean consumeSlot(BindingSlot slot) {
@@ -316,6 +398,14 @@ public final class ToolsKeyMappings {
         emoteWheelAction = action;
     }
 
+    public static void setEnderchestAction(Runnable action) {
+        enderchestAction = action;
+    }
+
+    public static void setTechnicalAction(Runnable action) {
+        technicalAction = action;
+    }
+
     // ==================== 状态查询与键位记忆本桥接 ====================
 
     /** 标点键是否正被按住（供 {@code PingPreviewState} 与 {@code MinecraftPickBlockMixin} 使用）。 */
@@ -354,10 +444,26 @@ public final class ToolsKeyMappings {
         return ModKeybind.formatDisplay(EMOTE_SLOT.raw);
     }
 
+    public static String enderchestKeyName() {
+        return ModKeybind.formatDisplay(ENDERCHEST_SLOT.raw);
+    }
+
+    public static String technicalKeyName() {
+        return ModKeybind.formatDisplay(TECHNICAL_SLOT.raw);
+    }
+
     /** 供键位记忆本展示模组内置绑定分布。 */
     public static List<BindingDescriptor> describeBindings() {
-        List<BindingDescriptor> out = new ArrayList<>(ALL_SLOTS.size());
+        List<CustomBindingSlot> locals = customSlots;
+        List<BindingDescriptor> out = new ArrayList<>(ALL_SLOTS.size() + locals.size());
         for (BindingSlot slot : ALL_SLOTS) {
+            if (!slot.keys.isEmpty()) {
+                out.add(new BindingDescriptor(slot.id, slot.actionName, slot.keys,
+                        ModKeybind.formatDisplay(slot.raw)));
+            }
+        }
+        for (CustomBindingSlot entry : locals) {
+            BindingSlot slot = entry.slot;
             if (!slot.keys.isEmpty()) {
                 out.add(new BindingDescriptor(slot.id, slot.actionName, slot.keys,
                         ModKeybind.formatDisplay(slot.raw)));
@@ -381,7 +487,20 @@ public final class ToolsKeyMappings {
             case "ping" -> { kb.setPing(""); yield true; }
             case "emote_wheel" -> { kb.setEmoteWheel(""); yield true; }
             case "open_keymap_memory" -> { kb.setOpenKeymapMemory(""); yield true; }
-            default -> false;
+            case "enderchest" -> { kb.setEnderchest(""); yield true; }
+            case "open_technical" -> { kb.setOpenTechnical(""); yield true; }
+            default -> {
+                if (id.startsWith(CUSTOM_SLOT_PREFIX)) {
+                    String cid = id.substring(CUSTOM_SLOT_PREFIX.length());
+                    for (CustomCommandBind cmd : cfg.getTechnical().getCustomCommands()) {
+                        if (cmd != null && cid.equals(cmd.getId())) {
+                            cmd.setKeybind("");
+                            yield true;
+                        }
+                    }
+                }
+                yield false;
+            }
         };
         if (changed) {
             cfg.save();

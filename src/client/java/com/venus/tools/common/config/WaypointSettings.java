@@ -30,12 +30,17 @@ public final class WaypointSettings {
     /** Tab 列表快捷传送命令模板（支持 {@code {player}} 占位符）。 */
     private String quickTeleportCommand = "/tpa {player}";
 
+    /** 快捷打开末影箱的命令（不含斜杠也可以，发送时自动规范化）。 */
+    private String enderchestCommand = "enderchest";
+
     /** 把越界值拉回合法区间。 */
     void sanitize() {
         confirmCommand = confirmCommand == null ? "" : confirmCommand.trim();
         confirmDelay = Math.max(100, Math.min(2000, confirmDelay));
         quickTeleportCommand = quickTeleportCommand == null || quickTeleportCommand.isBlank()
                 ? "/tpa {player}" : quickTeleportCommand.trim();
+        enderchestCommand = enderchestCommand == null || enderchestCommand.isBlank()
+                ? "enderchest" : enderchestCommand.trim();
     }
 
     public boolean isAutoConfirmTeleport() {
@@ -78,5 +83,15 @@ public final class WaypointSettings {
     public void setQuickTeleportCommand(String quickTeleportCommand) {
         this.quickTeleportCommand = quickTeleportCommand == null || quickTeleportCommand.isBlank()
                 ? "/tpa {player}" : quickTeleportCommand.trim();
+    }
+
+    public String getEnderchestCommand() {
+        return enderchestCommand == null || enderchestCommand.isBlank()
+                ? "enderchest" : enderchestCommand.trim();
+    }
+
+    public void setEnderchestCommand(String enderchestCommand) {
+        this.enderchestCommand = enderchestCommand == null || enderchestCommand.isBlank()
+                ? "enderchest" : enderchestCommand.trim();
     }
 }

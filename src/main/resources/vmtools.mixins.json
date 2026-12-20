@@ -3,10 +3,12 @@
   "package": "com.venus.tools.mixin",
   "compatibilityLevel": "JAVA_25",
   "client": [
+    "EntityPushMixin",
     "HudTabListMixin",
     "KeyboardHandlerMixin",
     "LocalPlayerMixin",
     "MouseHandlerMixin",
+    "PlayerFluidPushMixin",
     "PlayerTabOverlayMixin"
   ],
   "injectors": {

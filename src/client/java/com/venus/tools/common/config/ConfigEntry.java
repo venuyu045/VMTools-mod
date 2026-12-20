@@ -39,6 +39,7 @@ public final class ConfigEntry<T> {
         WAYPOINT("waypoint", "路径点与传送", "vmtools.config.tab.waypoint"),
         PING("ping", "标点与高亮", "vmtools.config.tab.ping"),
         FASHION("fashion", "时装与同步", "vmtools.config.tab.fashion"),
+        TECHNICAL("technical", "生电辅助", "vmtools.config.tab.technical"),
         ESCAPE("escape", "自动逃逸", "vmtools.config.tab.escape"),
         TAB_EMOTE("tab_emote", "Tab 与表情", "vmtools.config.tab.tab_emote");
 

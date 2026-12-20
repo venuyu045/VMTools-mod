@@ -25,7 +25,10 @@ public final class ToolsConfigModel {
         default void openKeymapMemory() {}
         default void openWaypoints() {}
         default void openWardrobe() {}
+        default void openTechnical() {}
+        default void openCustomCommands() {}
         default void openEscapeLogs() {}
+        default void replayTutorial() {}
     }
 
     public static List<ConfigEntry<?>> buildEntries(
@@ -44,6 +47,7 @@ public final class ToolsConfigModel {
         WaypointSettings waypoint = cfg.getWaypoint();
         PingSettings ping = cfg.getPing();
         FashionSettings fashion = cfg.getFashion();
+        TechnicalSettings technical = cfg.getTechnical();
 
         List<ConfigEntry<?>> list = new ArrayList<>();
 
@@ -92,6 +96,13 @@ public final class ToolsConfigModel {
                 "打开键位记忆本…",
                 nav::openKeymapMemory));
 
+        list.add(ConfigEntry.actionLink(
+                "common.replay_tutorial", ConfigEntry.TabCategory.GENERAL,
+                "新手分步教程",
+                "重新打开首次进入世界时的 Spotlight 高亮气泡分步功能引导。",
+                "重播新手教程…",
+                nav::replayTutorial));
+
         // ==================== 1.5. 按键绑定（模组内统一管理，不再注册到 MC 控制设置） ====================
         list.add(ConfigEntry.keybindEntry(
                 "keybind.open_settings", ConfigEntry.TabCategory.KEYBINDS,
@@ -135,6 +146,20 @@ public final class ToolsConfigModel {
                 KeybindSettings.DEFAULT_OPEN_KEYMAP_MEMORY,
                 keybinds::getOpenKeymapMemory, keybinds::setOpenKeymapMemory));
 
+        list.add(ConfigEntry.keybindEntry(
+                "keybind.enderchest", ConfigEntry.TabCategory.KEYBINDS,
+                "一键打开末影箱",
+                "直接执行路径点顶栏的末影箱命令（默认 未绑定，可在「路径点与传送」修改命令）。",
+                KeybindSettings.DEFAULT_ENDERCHEST,
+                keybinds::getEnderchest, keybinds::setEnderchest));
+
+        list.add(ConfigEntry.keybindEntry(
+                "keybind.open_technical", ConfigEntry.TabCategory.KEYBINDS,
+                "打开生电辅助",
+                "打开生电辅助快捷开关面板的快捷键（默认 未绑定；支持单键或组合键）。",
+                KeybindSettings.DEFAULT_OPEN_TECHNICAL,
+                keybinds::getOpenTechnical, keybinds::setOpenTechnical));
+
         // ==================== 2. 路径点与传送 ====================
         list.add(ConfigEntry.boolEntry(
                 "waypoint.auto_confirm", ConfigEntry.TabCategory.WAYPOINT,
@@ -172,6 +197,14 @@ public final class ToolsConfigModel {
                 "/tpa {player}", 64,
                 s -> s != null && !s.isBlank() && !hasControlChars(s),
                 waypoint::getQuickTeleportCommand, waypoint::setQuickTeleportCommand));
+
+        list.add(ConfigEntry.stringEntry(
+                "waypoint.enderchest_command", ConfigEntry.TabCategory.WAYPOINT,
+                "末影箱快捷命令",
+                "路径点顶栏「末影箱」按钮及末影箱快捷键共用的命令（如 enderchest、ec，无需斜杠）。",
+                "enderchest", 50,
+                s -> s != null && !s.isBlank() && !hasControlChars(s),
+                waypoint::getEnderchestCommand, waypoint::setEnderchestCommand));
 
         list.add(ConfigEntry.actionLink(
                 "waypoint.open_screen", ConfigEntry.TabCategory.WAYPOINT,
@@ -590,6 +623,125 @@ public final class ToolsConfigModel {
                 "调整径向表情轮盘的屏幕半径大小（52 ~ 110 像素）。",
                 72, 52, 110, 2, " px",
                 common::getEmoteWheelRadius, common::setEmoteWheelRadius));
+
+        // ==================== 7. 生电辅助 ====================
+        list.add(ConfigEntry.boolEntry(
+                "technical.dropped_item_highlight", ConfigEntry.TabCategory.TECHNICAL,
+                "物品/船/矿车透视渲染",
+                "总开关：在渲染距离内为掉落物、船（含运输船/竹筏）与全部类型矿车绘制穿墙半透明方块与细轮廓框。",
+                false,
+                technical::isDroppedItemHighlightEnabled, technical::setDroppedItemHighlightEnabled));
+
+        list.add(ConfigEntry.boolEntry(
+                "technical.highlight_dropped_items", ConfigEntry.TabCategory.TECHNICAL,
+                "透视显示掉落物",
+                "总开关开启时，是否透视渲染掉落物（使用自定义边长立方体）。",
+                true,
+                technical::isHighlightDroppedItems, technical::setHighlightDroppedItems));
+
+        list.add(ConfigEntry.boolEntry(
+                "technical.highlight_boats", ConfigEntry.TabCategory.TECHNICAL,
+                "透视显示船 / 竹筏",
+                "总开关开启时，是否透视渲染普通船、运输船与竹筏（贴合实时碰撞箱）。",
+                true,
+                technical::isHighlightBoats, technical::setHighlightBoats));
+
+        list.add(ConfigEntry.boolEntry(
+                "technical.highlight_minecarts", ConfigEntry.TabCategory.TECHNICAL,
+                "透视显示矿车",
+                "总开关开启时，是否透视渲染普通、箱子、漏斗、熔炉、TNT 等全部类型矿车（贴合实时碰撞箱）。",
+                true,
+                technical::isHighlightMinecarts, technical::setHighlightMinecarts));
+
+        list.add(ConfigEntry.enumCycle(
+                "technical.highlight_render_mode", ConfigEntry.TabCategory.TECHNICAL,
+                "透视渲染样式",
+                "切换掉落物 / 船 / 矿车的渲染外观：「填充+线框」或「仅线框」（只有正方体的框）。",
+                TechnicalSettings.HighlightRenderMode.FILLED_AND_OUTLINE,
+                technical::getHighlightRenderMode, technical::setHighlightRenderMode,
+                TechnicalSettings.HighlightRenderMode::next,
+                TechnicalSettings.HighlightRenderMode::displayName));
+
+        list.add(ConfigEntry.stringEntry(
+                "technical.dropped_item_color", ConfigEntry.TabCategory.TECHNICAL,
+                "掉落物透视方块颜色",
+                "十六进制 RGB 颜色（例如 #FFAA00、#55FF55）。",
+                TechnicalSettings.DEFAULT_DROPPED_ITEM_COLOR, 7,
+                TechnicalSettings::isValidHexColor,
+                technical::getDroppedItemColorHex, technical::setDroppedItemColorHex));
+
+        list.add(ConfigEntry.stringEntry(
+                "technical.boat_color", ConfigEntry.TabCategory.TECHNICAL,
+                "船 / 竹筏透视颜色",
+                "十六进制 RGB 颜色（默认天青蓝 #38BDF8）。",
+                TechnicalSettings.DEFAULT_BOAT_COLOR, 7,
+                TechnicalSettings::isValidHexColor,
+                technical::getBoatColorHex, technical::setBoatColorHex));
+
+        list.add(ConfigEntry.stringEntry(
+                "technical.minecart_color", ConfigEntry.TabCategory.TECHNICAL,
+                "矿车透视颜色",
+                "十六进制 RGB 颜色（默认翠绿 #4ADE80）。",
+                TechnicalSettings.DEFAULT_MINECART_COLOR, 7,
+                TechnicalSettings::isValidHexColor,
+                technical::getMinecartColorHex, technical::setMinecartColorHex));
+
+        list.add(ConfigEntry.intSlider(
+                "technical.dropped_item_alpha", ConfigEntry.TabCategory.TECHNICAL,
+                "掉落物方块填充不透明度",
+                "调节掉落物透视方块内部填充的可见透明度（5% ~ 90%）。",
+                Math.round(TechnicalSettings.DEFAULT_DROPPED_ITEM_ALPHA * 100f), 5, 90, 5, "%",
+                () -> Math.round(technical.getDroppedItemFillAlpha() * 100f),
+                v -> technical.setDroppedItemFillAlpha(v / 100f)));
+
+        list.add(ConfigEntry.floatSlider(
+                "technical.dropped_item_box_size", ConfigEntry.TabCategory.TECHNICAL,
+                "掉落物方块边长",
+                "透视渲染方块的边长（原版碰撞箱约 0.25 格；默认 0.38 格远距离更易看清）。",
+                TechnicalSettings.DEFAULT_DROPPED_ITEM_BOX_SIZE, 0.20f, 0.80f, 0.02f, 2, " 格",
+                technical::getDroppedItemBoxSize, technical::setDroppedItemBoxSize));
+
+        list.add(ConfigEntry.intSlider(
+                "technical.dropped_item_max_distance", ConfigEntry.TabCategory.TECHNICAL,
+                "掉落物透视距离上限",
+                "最大渲染距离（实际同时受游戏视频设置渲染距离限制）。",
+                TechnicalSettings.DEFAULT_DROPPED_ITEM_MAX_DISTANCE, 16, 512, 16, " 格",
+                technical::getDroppedItemMaxDistance, technical::setDroppedItemMaxDistance));
+
+        list.add(ConfigEntry.intSlider(
+                "technical.dropped_item_max_count", ConfigEntry.TabCategory.TECHNICAL,
+                "掉落物最大渲染数量",
+                "保护刷铁机/猪人塔等高密度场景帧率，超上限时优先渲染离玩家最近的掉落物。",
+                TechnicalSettings.DEFAULT_DROPPED_ITEM_MAX_COUNT, 64, 2048, 64, " 个",
+                technical::getDroppedItemMaxCount, technical::setDroppedItemMaxCount));
+
+        list.add(ConfigEntry.boolEntry(
+                "technical.no_entity_push", ConfigEntry.TabCategory.TECHNICAL,
+                "禁止被实体推动",
+                "屏蔽动物、僵尸、玩家等实体对你施加的挤压推力（保留你推挤其他实体与正常击退；严格反作弊服可能出现回拉）。",
+                false,
+                technical::isNoEntityPush, technical::setNoEntityPush));
+
+        list.add(ConfigEntry.boolEntry(
+                "technical.no_fluid_push", ConfigEntry.TabCategory.TECHNICAL,
+                "禁止被水流/岩浆流推动",
+                "禁止本地玩家受水流与岩浆流推动（保留游泳、浮力、氧气、摔落免伤与气泡柱水电梯；严格反作弊服可能出现回拉）。",
+                false,
+                technical::isNoFluidPush, technical::setNoFluidPush));
+
+        list.add(ConfigEntry.actionLink(
+                "technical.open_panel", ConfigEntry.TabCategory.TECHNICAL,
+                "生电辅助快捷面板",
+                "打开独立快捷开关面板，方便挂机调试机器时一键切换三项生电功能。",
+                "打开生电辅助…",
+                nav::openTechnical));
+
+        list.add(ConfigEntry.actionLink(
+                "technical.custom_commands", ConfigEntry.TabCategory.TECHNICAL,
+                "自定义快捷命令",
+                "管理自定义发送到服务器聊天框或斜杠指令的快捷命令及对应键盘快捷键。",
+                "管理自定义命令…",
+                nav::openCustomCommands));
 
         return list;
     }

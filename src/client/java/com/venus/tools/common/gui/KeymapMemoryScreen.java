@@ -604,7 +604,7 @@ public final class KeymapMemoryScreen extends Screen {
         super.extractRenderState(context, mouseX, mouseY, delta);
 
         if (VanillaStyle.isOakTheme()) {
-            OakThemeRenderer.drawKeymapDecor(context, panelX, panelY, panelH);
+            OakThemeRenderer.drawKeymapDecor(context, panelX, panelY, panelW, panelH);
         }
 
         if (hoveredKey != null) {
