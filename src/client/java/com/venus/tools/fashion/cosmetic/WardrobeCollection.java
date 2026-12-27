@@ -491,6 +491,9 @@ public final class WardrobeCollection {
             Path temp = null;
             try {
                 Path parent = path.getParent();
+                if (parent == null) {
+                    parent = path.toAbsolutePath().getParent();
+                }
                 if (parent != null) {
                     Files.createDirectories(parent);
                 }

@@ -156,13 +156,18 @@ public final class ToolsConfig {
      *
      * <p>（这是从原 VMPing 抄过来的健壮性改进 —— 原 VMFashion 的保存是非原子写。）
      */
-    public void save() {
+    public synchronized void save() {
         Path file = ToolsPaths.configFile();
-        Path tmp = file.resolveSibling(file.getFileName() + ".tmp");
+        Path tmp = null;
         try {
-            Files.createDirectories(file.getParent());
+            Path parent = file.getParent();
+            if (parent == null) {
+                parent = file.toAbsolutePath().getParent();
+            }
+            Files.createDirectories(parent);
+            tmp = Files.createTempFile(parent, "config-", ".tmp");
             // 落盘时把结构版本写成当前值，避免下次启动重复走迁移分支
-            fashion.markCurrentVersion();
+            getFashion().markCurrentVersion();
             Files.writeString(tmp, GSON.toJson(this));
             try {
                 Files.move(tmp, file, StandardCopyOption.REPLACE_EXISTING,
@@ -171,12 +176,16 @@ public final class ToolsConfig {
                 // 某些文件系统不支持原子移动，退化为普通替换
                 Files.move(tmp, file, StandardCopyOption.REPLACE_EXISTING);
             }
+            tmp = null;
         } catch (IOException e) {
             ToolsClient.LOGGER.error("保存配置文件失败", e);
-            try {
-                Files.deleteIfExists(tmp);
-            } catch (IOException ignored) {
-                // 清理临时文件失败不影响主流程
+        } finally {
+            if (tmp != null) {
+                try {
+                    Files.deleteIfExists(tmp);
+                } catch (IOException ignored) {
+                    // 清理临时文件失败不影响主流程
+                }
             }
         }
     }

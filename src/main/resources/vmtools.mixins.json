@@ -3,7 +3,12 @@
   "package": "com.venus.tools.mixin",
   "compatibilityLevel": "JAVA_25",
   "client": [
+    "AirPlaceMixin",
+    "ClientPacketListenerTeleportMixin",
+    "ContainerInteractMixin",
+    "ContainerScreenCloseMixin",
     "EntityPushMixin",
+    "EntitySoulSandMixin",
     "HudTabListMixin",
     "KeyboardHandlerMixin",
     "LocalPlayerMixin",

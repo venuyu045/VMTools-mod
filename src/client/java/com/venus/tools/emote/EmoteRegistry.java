@@ -220,6 +220,10 @@ public final class EmoteRegistry {
                     ToolsClient.LOGGER.warn("扫描自定义表情目录失败: {}", e.toString());
                 }
                 pngs.sort(Comparator.comparing(p -> p.getFileName().toString().toLowerCase(Locale.ROOT)));
+                java.util.Set<String> usedIds = new java.util.HashSet<>();
+                for (EmoteDef b : BUILTINS) {
+                    usedIds.add(b.id());
+                }
                 for (Path file : pngs) {
                     String rawName = file.getFileName().toString();
                     String baseName = rawName.substring(0, rawName.length() - 4);
@@ -231,6 +235,12 @@ public final class EmoteRegistry {
                     if (isBuiltinId(id)) {
                         id = "custom_" + id;
                     }
+                    String uniqueId = id;
+                    int suffix = 2;
+                    while (!usedIds.add(uniqueId)) {
+                        uniqueId = id + "_" + suffix++;
+                    }
+                    id = uniqueId;
                     int frames = detectVerticalFrames(file);
                     merged.add(new EmoteDef(id, baseName, baseName.substring(0, Math.min(3, baseName.length())),
                             0xFF60A5FA, file, frames, DEFAULT_FRAME_DURATION_MS));
@@ -284,16 +294,26 @@ public final class EmoteRegistry {
                 if (built == null) {
                     return;
                 }
-                if (epoch != reloadEpoch.get()) {
+                StagedAtlas prev;
+                boolean stale;
+                synchronized (this) {
+                    stale = epoch != reloadEpoch.get();
+                    if (stale) {
+                        prev = null;
+                    } else {
+                        prev = this.stagedAtlas;
+                        this.stagedAtlas = built;
+                        built = null;
+                    }
+                }
+                if (stale) {
                     built.image().close();
+                    built = null;
                     return;
                 }
-                StagedAtlas prev = this.stagedAtlas;
-                this.stagedAtlas = built;
-                if (prev != null && prev.image() != null && prev.image() != built.image()) {
+                if (prev != null && prev.image() != null) {
                     prev.image().close();
                 }
-                built = null;
                 Minecraft mc = Minecraft.getInstance();
                 if (mc != null) {
                     mc.execute(() -> uploadStagedAtlasIfReady(epoch));
@@ -320,7 +340,9 @@ public final class EmoteRegistry {
             return null;
         }
         String key = emoteId.trim().toLowerCase(Locale.ROOT);
-        uploadStagedAtlasIfReady(reloadEpoch.get());
+        if (this.stagedAtlas != null) {
+            uploadStagedAtlasIfReady(reloadEpoch.get());
+        }
         ResolvedTexture cached = textureCache.get(key);
         if (cached != null) {
             return cached;
@@ -337,6 +359,7 @@ public final class EmoteRegistry {
         }
         ResolvedTexture resolved = loadOrGenerateTexture(def);
         if (resolved != null) {
+            textureCache.put(def.id().toLowerCase(Locale.ROOT), resolved);
             textureCache.put(key, resolved);
         }
         return resolved;
@@ -421,9 +444,10 @@ public final class EmoteRegistry {
                     continue;
                 }
                 try {
-                    int frames = Math.max(1, def.frameCount());
                     int srcW = Math.max(1, src.getWidth());
                     int srcH = Math.max(1, src.getHeight());
+                    int frames = (def.frameCount() > 1 && srcH > srcW && srcH % srcW == 0)
+                            ? Math.min(def.frameCount(), srcH / srcW) : 1;
                     int srcFrameH = Math.max(1, srcH / frames);
                     int[] fx = new int[frames];
                     int[] fy = new int[frames];

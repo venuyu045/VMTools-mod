@@ -52,6 +52,8 @@ public final class KeymapNoteEditScreen extends Screen {
     private EditBox tagBox;
     private EditBox descBox;
 
+    private int panelW = PANEL_W;
+    private int panelH = PANEL_H;
     private int panelX;
     private int panelY;
     private int colorRowY;
@@ -81,11 +83,16 @@ public final class KeymapNoteEditScreen extends Screen {
 
     @Override
     protected void init() {
+        int focusedField = (titleBox != null && titleBox.isFocused()) ? 1
+                : (tagBox != null && tagBox.isFocused()) ? 2
+                : (descBox != null && descBox.isFocused()) ? 3 : 0;
         this.clearWidgets();
-        this.panelX = Math.max(4, (this.width - PANEL_W) / 2);
-        this.panelY = Math.max(4, (this.height - PANEL_H) / 2);
+        this.panelW = Math.min(PANEL_W, Math.max(180, this.width - 12));
+        this.panelH = Math.min(PANEL_H, Math.max(160, this.height - 12));
+        this.panelX = Math.max(2, (this.width - panelW) / 2);
+        this.panelY = Math.max(2, (this.height - panelH) / 2);
 
-        int innerW = PANEL_W - PAD * 2;
+        int innerW = panelW - PAD * 2;
         int y = panelY + HEADER_H + 24;
 
         // 1) 修饰键多选切换按钮
@@ -116,12 +123,12 @@ public final class KeymapNoteEditScreen extends Screen {
         // 2) 标题输入
         int labelColW = 54;
         int fieldX = panelX + PAD + labelColW;
-        int fieldW = innerW - labelColW;
+        int fieldW = Math.max(60, innerW - labelColW);
 
         this.titleBox = new EditBox(this.font, fieldX, y, fieldW, 18, Component.literal("标题"));
         this.titleBox.setMaxLength(48);
         this.titleBox.setHint(Component.literal("如：灵魂出窍 / 一键整理")
-                .withStyle(s -> s.withColor(VanillaStyle.MUTED_COLOR)));
+                .withStyle(s -> s.withColor(0xFF9E9E9E)));
         this.titleBox.setValue(draftTitle);
         this.titleBox.setResponder(v -> draftTitle = v == null ? "" : v);
         this.addRenderableWidget(this.titleBox);
@@ -131,7 +138,7 @@ public final class KeymapNoteEditScreen extends Screen {
         this.tagBox = new EditBox(this.font, fieldX, y, fieldW, 18, Component.literal("标签"));
         this.tagBox.setMaxLength(24);
         this.tagBox.setHint(Component.literal("如：Tweakeroo / 建筑 / 常用")
-                .withStyle(s -> s.withColor(VanillaStyle.MUTED_COLOR)));
+                .withStyle(s -> s.withColor(0xFF9E9E9E)));
         this.tagBox.setValue(draftTag);
         this.tagBox.setResponder(v -> draftTag = v == null ? "" : v);
         this.addRenderableWidget(this.tagBox);
@@ -141,7 +148,7 @@ public final class KeymapNoteEditScreen extends Screen {
         this.descBox = new EditBox(this.font, fieldX, y, fieldW, 18, Component.literal("描述"));
         this.descBox.setMaxLength(160);
         this.descBox.setHint(Component.literal("详细用途说明（可选）")
-                .withStyle(s -> s.withColor(VanillaStyle.MUTED_COLOR)));
+                .withStyle(s -> s.withColor(0xFF9E9E9E)));
         this.descBox.setValue(draftDesc);
         this.descBox.setResponder(v -> draftDesc = v == null ? "" : v);
         this.addRenderableWidget(this.descBox);
@@ -151,13 +158,24 @@ public final class KeymapNoteEditScreen extends Screen {
         this.colorRowY = y;
         this.colorStartX = fieldX;
 
+        if (focusedField == 1) {
+            this.setFocused(titleBox);
+            titleBox.setFocused(true);
+        } else if (focusedField == 2) {
+            this.setFocused(tagBox);
+            tagBox.setFocused(true);
+        } else if (focusedField == 3) {
+            this.setFocused(descBox);
+            descBox.setFocused(true);
+        }
+
         // 6) 底部按钮
-        int btnY = panelY + PANEL_H - 28;
-        int btnW = 90;
+        int btnY = panelY + panelH - 28;
+        int btnW = Math.min(90, (panelW - 28) / 2);
         this.addRenderableWidget(ThemedButton.create(Component.literal("保存备忘"), b -> save(),
-                panelX + PANEL_W / 2 - btnW - 6, btnY, btnW, 20).withAccented(true));
+                panelX + panelW / 2 - btnW - 6, btnY, btnW, 20).withAccented(true));
         this.addRenderableWidget(ThemedButton.create(Component.literal("取消"), b -> onClose(),
-                panelX + PANEL_W / 2 + 6, btnY, btnW, 20));
+                panelX + panelW / 2 + 6, btnY, btnW, 20));
     }
 
     private void save() {
@@ -206,16 +224,21 @@ public final class KeymapNoteEditScreen extends Screen {
             onClose();
             return true;
         }
+        if (event.key() == com.mojang.blaze3d.platform.InputConstants.KEY_RETURN
+                || event.key() == com.mojang.blaze3d.platform.InputConstants.KEY_NUMPADENTER) {
+            save();
+            return true;
+        }
         return super.keyPressed(event);
     }
 
     @Override
     public void extractRenderState(GuiGraphicsExtractor context, int mouseX, int mouseY, float delta) {
         context.fill(0, 0, this.width, this.height, VanillaStyle.overlayColor());
-        NineSliceRenderer.drawPanel(context, panelX, panelY, PANEL_W, PANEL_H, 1.0f);
-        NineSliceRenderer.drawHeader(context, panelX, panelY, PANEL_W, HEADER_H, 1.0f);
+        NineSliceRenderer.drawPanel(context, panelX, panelY, panelW, panelH, 1.0f);
+        NineSliceRenderer.drawHeader(context, panelX, panelY, panelW, HEADER_H, 1.0f);
 
-        VanillaStyle.drawCenteredText(context, this.font, this.title, panelX + PANEL_W / 2,
+        VanillaStyle.drawCenteredText(context, this.font, this.title, panelX + panelW / 2,
                 panelY + (HEADER_H - this.font.lineHeight) / 2, VanillaStyle.textColor());
 
         String combo = new KeyBindingNote(keyId, KeyBindingNote.buildModifiers(modCtrl, modAlt, modShift),

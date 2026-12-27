@@ -51,6 +51,7 @@ public final class PingApi {
             // 不跟随重定向：Bearer token 不能被 302 带到别的 host
             .followRedirects(HttpClient.Redirect.NEVER)
             .build();
+    private volatile boolean closed = false;
 
     private final String baseUrl;
     private volatile String token;
@@ -92,6 +93,7 @@ public final class PingApi {
      * 在渲染/命令线程上调用可能卡住主线程。
      */
     public void close() {
+        closed = true;
         try {
             http.shutdownNow();
         } catch (Throwable t) {
@@ -258,7 +260,7 @@ public final class PingApi {
                     }
                     int status = attemptResult.status;
                     String code = attemptResult.code;
-                    if (retryable && attempt < retryPolicy.maxAttempts()
+                    if (retryable && !closed && attempt < retryPolicy.maxAttempts()
                             && RetryPolicy.isRetryable(status, code)) {
                         if (RetryPolicy.countsTowardBreaker(status, code)) {
                             retryPolicy.recordFailure(System.currentTimeMillis());

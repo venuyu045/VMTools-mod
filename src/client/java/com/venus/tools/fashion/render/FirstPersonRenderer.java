@@ -107,23 +107,21 @@ public final class FirstPersonRenderer {
             return false;
         }
         ModelPart part = arm == HumanoidArm.RIGHT ? model.rightArm : model.leftArm;
-        // 把手臂摆成"第一人称静止姿态"：renderHand 稍后还会做一次同样的操作（幂等），
-        // 但 applyAttachment 要读 pivot / 旋转，而 resetPose() 发生在 renderPlayerArm 之后，
-        // 所以必须在这里先做（否则会用到第三人称动画留下的旋转）。
-        part.resetPose();
-        part.zRot = arm == HumanoidArm.RIGHT ? ARM_Z_ROT : -ARM_Z_ROT;
-
         String bone = arm == HumanoidArm.RIGHT ? "right_arm" : "left_arm";
         Map<String, WornCosmetic> loadout = RenderCache.loadout(uuid);
         if (!loadout.isEmpty()) {
             LoadoutService loadouts = LoadoutService.getInstance();
             float globalScale = CosmeticRenderDispatcher.globalScale();
-            java.util.Set<String> seenIds = new java.util.HashSet<>(loadout.size());
+            boolean poseReset = false;
+            java.util.Set<String> seenIds = null;
             for (WornCosmetic worn : loadout.values()) {
                 // 防御式：穿戴表来自磁盘 / 后端，理论上不该有 null 值，但一条脏数据
                 // 不能把渲染线程搞崩（这里每帧每只手都会跑）
                 if (worn == null || worn.cosmeticId() == null) {
                     continue;
+                }
+                if (seenIds == null) {
+                    seenIds = new java.util.HashSet<>(loadout.size());
                 }
                 if (!seenIds.add(worn.cosmeticId())) {
                     continue;
@@ -135,6 +133,12 @@ public final class FirstPersonRenderer {
                 CosmeticAssets.Entry entry = CosmeticAssets.get(definition);
                 if (entry == null) {
                     continue;
+                }
+                if (!poseReset) {
+                    // 仅在确认存在匹配当前手臂的时装时才摆正手臂姿态，避免未穿戴时污染共享 PlayerModel
+                    part.resetPose();
+                    part.zRot = arm == HumanoidArm.RIGHT ? ARM_Z_ROT : -ARM_Z_ROT;
+                    poseReset = true;
                 }
                 CosmeticRenderDispatcher.submitOne(poseStack, collector, packedLight,
                         OverlayTexture.NO_OVERLAY, uuid,

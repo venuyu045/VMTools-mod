@@ -19,11 +19,14 @@ public final class CommonSettings {
     /** 界面打开动画时长（毫秒，0 ~ 1000）。 */
     private int animationDuration = 200;
 
+    /** 是否在进服时自动检查模组新版本并提示网站更新链接。 */
+    private boolean checkUpdates = true;
+
     /** 是否显示 Toast 通知。 */
     private boolean toastEnabled = true;
 
-    /** 界面外观主题（{@code mc_vanilla} / {@code dark_green} 等）。 */
-    private String uiTheme = UiTheme.MC_VANILLA.id();
+    /** 界面外观主题（{@code oak_wood} / {@code deepslate}）。 */
+    private String uiTheme = UiTheme.OAK_WOOD.id();
 
     /** 是否启用 9-Slice 自定义皮肤贴图（Phase 4 换装预留；贴图不存在时自动回退矢量绘制）。 */
     private boolean customSkinEnabled = true;
@@ -53,7 +56,7 @@ public final class CommonSettings {
     private int emoteMaxDistance = 48;
 
     /** 当前教程内容版本号（大版本新增核心功能引导时递增此值）。 */
-    public static final int CURRENT_TUTORIAL_VERSION = 1;
+    public static final int CURRENT_TUTORIAL_VERSION = 2;
 
     /** 表情径向轮盘半径（像素，52~110）。 */
     private int emoteWheelRadius = 72;
@@ -86,6 +89,9 @@ public final class CommonSettings {
     }
 
     public void setUiScale(float uiScale) {
+        if (!Float.isFinite(uiScale)) {
+            return;
+        }
         this.uiScale = Math.max(0.5f, Math.min(2.0f, uiScale));
     }
 
@@ -95,6 +101,14 @@ public final class CommonSettings {
 
     public void setAnimationDuration(int animationDuration) {
         this.animationDuration = Math.max(0, Math.min(1000, animationDuration));
+    }
+
+    public boolean isCheckUpdates() {
+        return checkUpdates;
+    }
+
+    public void setCheckUpdates(boolean checkUpdates) {
+        this.checkUpdates = checkUpdates;
     }
 
     public boolean isToastEnabled() {
@@ -110,7 +124,7 @@ public final class CommonSettings {
     }
 
     public void setUiTheme(UiTheme theme) {
-        this.uiTheme = (theme == null ? UiTheme.MC_VANILLA : theme).id();
+        this.uiTheme = (theme == null ? UiTheme.OAK_WOOD : theme).id();
     }
 
     public boolean isCustomSkinEnabled() {

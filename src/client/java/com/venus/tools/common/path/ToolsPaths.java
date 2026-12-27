@@ -92,6 +92,11 @@ public final class ToolsPaths {
         return root().resolve("tool_windows.json");
     }
 
+    /** 容器调试标记进度与选区数据 {@code config/toolsmod/container_debug.json}。 */
+    public static Path containerDebug() {
+        return root().resolve("container_debug.json");
+    }
+
     // ==================== UI 状态 ====================
 
     /** UI 状态 {@code config/toolsmod/ui_state.json}。 */

@@ -113,6 +113,18 @@ public final class FashionCommand {
                     .then(ClientCommands.literal("settings").executes(ctx -> openUnifiedSettings(null)))
                     .then(ClientCommands.literal("config").executes(ctx -> openUnifiedSettings(null)))
                     .then(ClientCommands.literal("keymap").executes(ctx -> openKeymap()))
+                    .then(ClientCommands.literal("find")
+                            .executes(ctx -> openBlockSearch(null))
+                            .then(ClientCommands.literal("clear")
+                                    .executes(ctx -> clearBlockSearch()))
+                            .then(ClientCommands.argument("query", StringArgumentType.greedyString())
+                                    .executes(ctx -> openBlockSearch(StringArgumentType.getString(ctx, "query")))))
+                    .then(ClientCommands.literal("wh")
+                            .executes(ctx -> openWarehouseSearch(null))
+                            .then(ClientCommands.literal("clear")
+                                    .executes(ctx -> clearWarehouseHighlights()))
+                            .then(ClientCommands.argument("query", StringArgumentType.greedyString())
+                                    .executes(ctx -> openWarehouseSearch(StringArgumentType.getString(ctx, "query")))))
                     .then(ClientCommands.literal("emote")
                             .executes(ctx -> openEmoteWheel(ctx.getSource()))
                             .then(ClientCommands.literal("reload")
@@ -271,6 +283,44 @@ public final class FashionCommand {
             var parent = current instanceof ChatScreen ? null : current;
             mc.gui.setScreen(new KeymapMemoryScreen(parent));
         });
+        return 1;
+    }
+
+    private static int openBlockSearch(String initialQuery) {
+        Minecraft mc = Minecraft.getInstance();
+        if (mc == null) {
+            return 0;
+        }
+        mc.execute(() -> {
+            var current = mc.gui.screen();
+            var parent = current instanceof ChatScreen ? null : current;
+            mc.gui.setScreen(new com.venus.tools.blocksearch.gui.BlockSearchScreen(parent, initialQuery));
+        });
+        return 1;
+    }
+
+    private static int clearBlockSearch() {
+        com.venus.tools.blocksearch.BlockSearchService.clearAll();
+        ChatUtil.showLocalMessage(Component.literal("[VMTools] 已清空全部方块透视高亮"));
+        return 1;
+    }
+
+    private static int openWarehouseSearch(String initialQuery) {
+        Minecraft mc = Minecraft.getInstance();
+        if (mc == null) {
+            return 0;
+        }
+        mc.execute(() -> {
+            var current = mc.gui.screen();
+            var parent = current instanceof ChatScreen ? null : current;
+            mc.gui.setScreen(new com.venus.tools.warehouse.gui.WarehouseSearchScreen(parent, initialQuery));
+        });
+        return 1;
+    }
+
+    private static int clearWarehouseHighlights() {
+        com.venus.tools.warehouse.WarehouseHighlightStore.getInstance().clear();
+        ChatUtil.showLocalMessage(Component.literal("[VMTools] 已清空全部仓库箱子高亮"));
         return 1;
     }
 
@@ -539,7 +589,7 @@ public final class FashionCommand {
     }
 
     private static int unequip(String category) {
-        String removed = LocalLoadout.getInstance().unwear(category.toLowerCase());
+        String removed = LocalLoadout.getInstance().unwear(category.toLowerCase(java.util.Locale.ROOT));
         if (removed == null) {
             ChatUtil.showLocalMessage(Component.translatable("vmfashion.command.unequip_none", category));
             return 0;

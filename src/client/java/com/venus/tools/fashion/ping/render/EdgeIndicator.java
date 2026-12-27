@@ -95,11 +95,18 @@ public final class EdgeIndicator {
                             int color, String distance, int textColor, int slot,
                             EntityIconResolver.ResolvedIcon icon, float alpha) {
         float angle = EdgeIndicatorMath.angleOf(directionX, directionY);
+        int side = EdgeIndicatorMath.sideOf(angle);
         float[] edge = EdgeIndicatorMath.rectIntersection(angle, safeLeft, safeTop, safeRight, safeBottom);
 
         float offset = EdgeIndicatorMath.slotOffset(slot, STACK_SPACING);
-        float x = edge[0] + EdgeIndicatorMath.tangentX(angle) * offset;
-        float y = edge[1] + EdgeIndicatorMath.tangentY(angle) * offset;
+        // 沿屏幕真实边框轴堆叠（上下边水平错开、左右边垂直错开），避免 45° 角落被推入屏幕内或夹回原位
+        float x = edge[0];
+        float y = edge[1];
+        if (side == EdgeIndicatorMath.SIDE_TOP || side == EdgeIndicatorMath.SIDE_BOTTOM) {
+            x += offset;
+        } else {
+            y += offset;
+        }
         x -= (float) Math.cos(angle) * INWARD_OFFSET * 0.5f;
         y -= (float) Math.sin(angle) * INWARD_OFFSET * 0.5f;
         x = clampRange(x, safeLeft, safeRight);
@@ -132,7 +139,7 @@ public final class EdgeIndicator {
     }
 
     private static float clampRange(float value, float min, float max) {
-        if (min >= max) {
+        if (min >= max || !Float.isFinite(value)) {
             return (min + max) * 0.5f;
         }
         return Math.max(min, Math.min(max, value));

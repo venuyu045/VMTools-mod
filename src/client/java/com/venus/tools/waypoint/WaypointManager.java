@@ -87,10 +87,9 @@ public class WaypointManager {
             return;
         }
 
-        // 都失败，创建默认分组
+        // 都失败，创建默认分组（createDefaultGroups 内部已调用 save()）
         ToolsClient.LOGGER.info("未找到数据文件，创建默认分组");
         createDefaultGroups();
-        save();
     }
 
     /**
@@ -108,7 +107,7 @@ public class WaypointManager {
             try {
                 DataWrapper wrapper = GSON.fromJson(json, DataWrapper.class);
                 if (wrapper != null && wrapper.groups != null) {
-                    this.groups = wrapper.groups;
+                    this.groups = sanitizeGroups(wrapper.groups);
                     return true;
                 }
             } catch (Exception e) {
@@ -122,7 +121,7 @@ public class WaypointManager {
                 // 空列表也是合法数据（用户可能删光了所有分组），
                 // 不能因为 isEmpty() 就判定为读取失败，否则会被当成损坏而回退备份/重建默认分组
                 if (loaded != null) {
-                    this.groups = loaded;
+                    this.groups = sanitizeGroups(loaded);
                     return true;
                 }
             } catch (Exception e) {
@@ -165,14 +164,27 @@ public class WaypointManager {
      */
     private void writeDataFile() {
         try {
-            Files.createDirectories(CONFIG_DIR());
+            Path dir = CONFIG_DIR();
+            Files.createDirectories(dir);
 
             DataWrapper wrapper = new DataWrapper();
             wrapper.dataVersion = CURRENT_DATA_VERSION;
             wrapper.groups = this.groups;
             wrapper.lastSaved = LocalDateTime.now().format(DT_FORMATTER);
 
-            Files.writeString(DATA_PATH(), GSON.toJson(wrapper));
+            Path tmp = Files.createTempFile(dir, "waypoints_", ".tmp");
+            try {
+                Files.writeString(tmp, GSON.toJson(wrapper));
+                try {
+                    Files.move(tmp, DATA_PATH(),
+                            java.nio.file.StandardCopyOption.REPLACE_EXISTING,
+                            java.nio.file.StandardCopyOption.ATOMIC_MOVE);
+                } catch (java.nio.file.AtomicMoveNotSupportedException ignored) {
+                    Files.move(tmp, DATA_PATH(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+                }
+            } finally {
+                Files.deleteIfExists(tmp);
+            }
             ToolsClient.LOGGER.info("已保存 {} 个分组", groups.size());
         } catch (IOException e) {
             ToolsClient.LOGGER.error("保存路径点数据失败", e);
@@ -217,11 +229,31 @@ public class WaypointManager {
         save();
     }
 
+    private static List<WaypointGroup> sanitizeGroups(List<WaypointGroup> rawGroups) {
+        List<WaypointGroup> cleaned = new ArrayList<>();
+        if (rawGroups == null) {
+            return cleaned;
+        }
+        for (WaypointGroup g : rawGroups) {
+            if (g == null) {
+                continue;
+            }
+            if (g.getWaypoints() != null) {
+                g.getWaypoints().removeIf(java.util.Objects::isNull);
+            }
+            if (g.getColor() == null) {
+                g.setColor(WaypointColor.WHITE);
+            }
+            cleaned.add(g);
+        }
+        return cleaned;
+    }
+
     /**
      * 删除分组
      */
     public boolean removeGroup(String groupId) {
-        boolean removed = groups.removeIf(g -> g.getId().equals(groupId));
+        boolean removed = groups.removeIf(g -> g != null && java.util.Objects.equals(g.getId(), groupId));
         if (removed) {
             save();
         }
@@ -233,7 +265,7 @@ public class WaypointManager {
      */
     public WaypointGroup findGroup(String groupId) {
         return groups.stream()
-                .filter(g -> g.getId().equals(groupId))
+                .filter(g -> g != null && java.util.Objects.equals(g.getId(), groupId))
                 .findFirst()
                 .orElse(null);
     }
@@ -250,7 +282,7 @@ public class WaypointManager {
      */
     public List<WaypointGroup> getNonEmptyGroups() {
         return groups.stream()
-                .filter(g -> g.getWaypointCount() > 0)
+                .filter(g -> g != null && g.getWaypointCount() > 0)
                 .collect(Collectors.toList());
     }
 
@@ -289,6 +321,9 @@ public class WaypointManager {
      */
     public Waypoint findWaypoint(String waypointId) {
         for (WaypointGroup group : groups) {
+            if (group == null) {
+                continue;
+            }
             Waypoint wp = group.findWaypoint(waypointId);
             if (wp != null) {
                 return wp;
@@ -302,7 +337,7 @@ public class WaypointManager {
      */
     public WaypointGroup findWaypointGroup(String waypointId) {
         for (WaypointGroup group : groups) {
-            if (group.findWaypoint(waypointId) != null) {
+            if (group != null && group.findWaypoint(waypointId) != null) {
                 return group;
             }
         }
@@ -313,6 +348,9 @@ public class WaypointManager {
      * 执行传送命令
      */
     public boolean executeTeleport(Waypoint waypoint) {
+        if (waypoint == null) {
+            return false;
+        }
         boolean success = TeleportService.sendCommand(waypoint.getCommand());
         if (success) {
             // 记录使用
@@ -332,9 +370,16 @@ public class WaypointManager {
         }
         String lowerKeyword = keyword.toLowerCase();
         for (WaypointGroup group : groups) {
+            if (group == null) {
+                continue;
+            }
             for (Waypoint wp : group.getWaypoints()) {
-                if (wp.getName().toLowerCase().contains(lowerKeyword) ||
-                    wp.getCommand().toLowerCase().contains(lowerKeyword)) {
+                if (wp == null) {
+                    continue;
+                }
+                String n = wp.getName() == null ? "" : wp.getName().toLowerCase();
+                String c = wp.getCommand() == null ? "" : wp.getCommand().toLowerCase();
+                if (n.contains(lowerKeyword) || c.contains(lowerKeyword)) {
                     results.add(wp);
                 }
             }
@@ -346,21 +391,33 @@ public class WaypointManager {
      * 导入路径点（合并模式）
      */
     public int importWaypoints(List<WaypointGroup> importedGroups) {
+        if (importedGroups == null || importedGroups.isEmpty()) {
+            return 0;
+        }
         int count = 0;
         for (WaypointGroup importedGroup : importedGroups) {
+            if (importedGroup == null || importedGroup.getName() == null) {
+                continue;
+            }
             // 查找同名分组，或创建新分组
             WaypointGroup existingGroup = groups.stream()
-                    .filter(g -> g.getName().equals(importedGroup.getName()))
+                    .filter(g -> g != null && importedGroup.getName().equals(g.getName()))
                     .findFirst()
                     .orElse(null);
 
             if (existingGroup == null) {
                 existingGroup = new WaypointGroup(importedGroup.getName());
-                existingGroup.setColor(importedGroup.getColor());
+                existingGroup.setColor(importedGroup.getColor() != null ? importedGroup.getColor() : WaypointColor.WHITE);
                 groups.add(existingGroup);
             }
 
+            if (importedGroup.getWaypoints() == null) {
+                continue;
+            }
             for (Waypoint wp : importedGroup.getWaypoints()) {
+                if (wp == null) {
+                    continue;
+                }
                 wp.setGroupId(existingGroup.getId());
                 existingGroup.addWaypoint(wp);
                 count++;
@@ -375,6 +432,7 @@ public class WaypointManager {
      */
     public int getTotalWaypointCount() {
         return groups.stream()
+                .filter(java.util.Objects::nonNull)
                 .mapToInt(WaypointGroup::getWaypointCount)
                 .sum();
     }

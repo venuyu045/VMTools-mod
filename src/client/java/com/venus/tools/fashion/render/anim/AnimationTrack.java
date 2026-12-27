@@ -83,7 +83,8 @@ public final class AnimationTrack {
         }
         int count = times.length;
         double lastTime = times[count - 1];
-        boolean padAtLength = lastTime < length - 1.0e-4;
+        double effectiveLength = Math.max(length, lastTime);
+        boolean padAtLength = lastTime < effectiveLength - 1.0e-4;
         int extra = padAtLength ? 2 : 1;
 
         double[] newTimes = new double[count + extra];
@@ -103,7 +104,7 @@ public final class AnimationTrack {
         float endZ = z[count - 1];
         int cursor = count;
         if (padAtLength) {
-            newTimes[cursor] = length;
+            newTimes[cursor] = effectiveLength;
             newX[cursor] = endX;
             newY[cursor] = endY;
             newZ[cursor] = endZ;
@@ -117,7 +118,7 @@ public final class AnimationTrack {
         float targetY = isRotation ? endY - (float) wrapRadians(endY - y[0]) : y[0];
         float targetZ = isRotation ? endZ - (float) wrapRadians(endZ - z[0]) : z[0];
 
-        newTimes[cursor] = length + bridgeDuration;
+        newTimes[cursor] = effectiveLength + bridgeDuration;
         newX[cursor] = targetX;
         newY[cursor] = targetY;
         newZ[cursor] = targetZ;
@@ -200,7 +201,7 @@ public final class AnimationTrack {
      * @param length 动画时长（秒），{@code <= 0} 时返回 0
      */
     public static double wrap(double time, double length, boolean loop) {
-        if (!(length > 0.0) || Double.isNaN(time)) {
+        if (!(length > 0.0) || !Double.isFinite(time)) {
             return 0.0;
         }
         if (loop) {

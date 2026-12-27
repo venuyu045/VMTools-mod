@@ -139,24 +139,31 @@ public final class CosmeticAssets {
         GeoModelRenderer.invalidate();
         EmissiveMask.invalidate();
         CosmeticThumbnailRenderer.invalidate();
+        RenderCache.invalidate();
         // 只释放本模组注册的动态贴图；原版/其它模组的贴图不在这个集合里
-        if (!REGISTERED_TEXTURES.isEmpty()) {
-            java.util.Set<Identifier> released = new java.util.HashSet<>();
-            try {
-                TextureManager textureManager = Minecraft.getInstance().getTextureManager();
-                if (textureManager != null) {
-                    for (Identifier id : REGISTERED_TEXTURES) {
-                        textureManager.release(id);
-                        released.add(id);
+        synchronized (TEXTURE_LOCK) {
+            if (!REGISTERED_TEXTURES.isEmpty()) {
+                java.util.Set<Identifier> released = new java.util.HashSet<>();
+                try {
+                    TextureManager textureManager = Minecraft.getInstance().getTextureManager();
+                    if (textureManager != null) {
+                        for (Identifier id : REGISTERED_TEXTURES) {
+                            try {
+                                textureManager.release(id);
+                                released.add(id);
+                            } catch (Throwable t) {
+                                ToolsClient.LOGGER.warn("释放时装贴图失败 {}: {}", id, t.toString());
+                            }
+                        }
                     }
+                } catch (Throwable t) {
+                    ToolsClient.LOGGER.warn("获取 TextureManager 失败，跳过释放贴图: {}", t.toString());
+                } finally {
+                    // 只移除**真正释放过**的 ID：没释放的留在集合里，下次 registerTexture 会先 release
+                    // 再重新注册。旧写法无条件 clear()，于是"没释放成功"的贴图既不在集合里（以后再也不会
+                    // 被释放）、又仍然挂在 TextureManager 上，等于永久泄漏一张贴图。
+                    REGISTERED_TEXTURES.removeAll(released);
                 }
-            } catch (Throwable t) {
-                ToolsClient.LOGGER.warn("释放时装贴图失败: {}", t.toString());
-            } finally {
-                // 只移除**真正释放过**的 ID：没释放的留在集合里，下次 registerTexture 会先 release
-                // 再重新注册。旧写法无条件 clear()，于是"没释放成功"的贴图既不在集合里（以后再也不会
-                // 被释放）、又仍然挂在 TextureManager 上，等于永久泄漏一张贴图。
-                REGISTERED_TEXTURES.removeAll(released);
             }
         }
     }
@@ -179,6 +186,62 @@ public final class CosmeticAssets {
      * 20000 个 quad 已经是正常时装的上百倍，超过就按坏模型处理（跳过 + 记日志 + 5 分钟冷却）。
      */
     static final int MAX_QUADS = 20_000;
+    static final long MAX_TEXTURE_PIXELS = 2048L * 2048L;
+
+    /**
+     * 在调用 {@link NativeImage#read(InputStream)}（stb_image 解压分配堆外内存）之前，
+     * 轻量读取 PNG IHDR 块校验像素尺寸上限，防止小型高压缩率 PNG 炸弹直接导致原生内存 OOM。
+     */
+    static int[] readPngDimensions(Path file) {
+        byte[] header = new byte[24];
+        try (InputStream in = Files.newInputStream(file)) {
+            int offset = 0;
+            while (offset < header.length) {
+                int n = in.read(header, offset, header.length - offset);
+                if (n < 0) {
+                    return null;
+                }
+                offset += n;
+            }
+        } catch (Exception e) {
+            return null;
+        }
+        // PNG signature: 89 50 4E 47 0D 0A 1A 0A, followed by IHDR length(4) + "IHDR"(4) + width(4) + height(4)
+        if ((header[0] & 0xFF) != 0x89 || header[1] != 'P' || header[2] != 'N' || header[3] != 'G'
+                || (header[4] & 0xFF) != 0x0D || (header[5] & 0xFF) != 0x0A
+                || (header[6] & 0xFF) != 0x1A || (header[7] & 0xFF) != 0x0A
+                || header[12] != 'I' || header[13] != 'H' || header[14] != 'D' || header[15] != 'R') {
+            return null;
+        }
+        int width = ((header[16] & 0xFF) << 24) | ((header[17] & 0xFF) << 16)
+                | ((header[18] & 0xFF) << 8) | (header[19] & 0xFF);
+        int height = ((header[20] & 0xFF) << 24) | ((header[21] & 0xFF) << 16)
+                | ((header[22] & 0xFF) << 8) | (header[23] & 0xFF);
+        if (width <= 0 || height <= 0) {
+            return null;
+        }
+        return new int[]{width, height};
+    }
+
+    static NativeImage readValidatedPng(Path file, long maxPixels) throws Exception {
+        int[] dims = readPngDimensions(file);
+        if (dims != null && (long) dims[0] * dims[1] > maxPixels) {
+            throw new IllegalArgumentException(
+                    "PNG 尺寸超限: " + dims[0] + "x" + dims[1] + " (上限 " + maxPixels + " 像素)");
+        }
+        try (InputStream stream = Files.newInputStream(file)) {
+            NativeImage image = NativeImage.read(stream);
+            if (image.getWidth() <= 0 || image.getHeight() <= 0
+                    || (long) image.getWidth() * image.getHeight() > maxPixels) {
+                int w = image.getWidth();
+                int h = image.getHeight();
+                image.close();
+                throw new IllegalArgumentException(
+                        "贴图尺寸超限: " + w + "x" + h + " (上限 " + maxPixels + " 像素)");
+            }
+            return image;
+        }
+    }
 
     private static Entry load(CosmeticDefinition definition) throws Exception {
         BakedGeoModel model = bakeModel(definition);
@@ -187,10 +250,34 @@ public final class CosmeticAssets {
             throw new IllegalStateException("模型四边形数超限: " + quads + " > " + MAX_QUADS);
         }
         Identifier texture = registerTexture(definition, definition.textureFile(), "texture");
-        Identifier emissive = definition.emissiveFile() == null
-                ? null
-                : registerTexture(definition, definition.emissiveFile(), "emissive");
+        Identifier emissive = null;
+        if (definition.emissiveFile() != null) {
+            try {
+                emissive = registerTexture(definition, definition.emissiveFile(), "emissive");
+            } catch (Exception e) {
+                // 回滚已注册的主贴图，避免孤儿纹理永久驻留显存
+                releaseTexture(texture);
+                throw e;
+            }
+        }
         return new Entry(model, texture, emissive, loadAnimations(definition));
+    }
+
+    private static void releaseTexture(Identifier id) {
+        if (id == null) {
+            return;
+        }
+        synchronized (TEXTURE_LOCK) {
+            try {
+                TextureManager textureManager = Minecraft.getInstance().getTextureManager();
+                if (textureManager != null) {
+                    textureManager.release(id);
+                }
+                REGISTERED_TEXTURES.remove(id);
+            } catch (Throwable t) {
+                ToolsClient.LOGGER.warn("回滚释放时装贴图失败 {}: {}", id, t.toString());
+            }
+        }
     }
 
     /**
@@ -255,10 +342,7 @@ public final class CosmeticAssets {
             if (REGISTERED_TEXTURES.contains(id)) {
                 return id;
             }
-            NativeImage image;
-            try (InputStream stream = Files.newInputStream(file)) {
-                image = NativeImage.read(stream);
-            }
+            NativeImage image = readValidatedPng(file, MAX_TEXTURE_PIXELS);
             boolean registered = false;
             try {
                 TextureManager textureManager = Minecraft.getInstance().getTextureManager();

@@ -13,12 +13,12 @@ public class TeleportService {
 
     private static final Minecraft client = Minecraft.getInstance();
 
-    /** 命令最大长度，与 EditWaypointScreen 的输入框上限保持一致 */
-    public static final int MAX_COMMAND_LENGTH = 50;
+    /** 命令最大长度，与统一设置页的命令输入上限保持一致 */
+    public static final int MAX_COMMAND_LENGTH = 64;
 
     /** 快捷末影箱命令防连发冷却（毫秒）。 */
     private static final long ENDERCHEST_COOLDOWN_MS = 300L;
-    private static long lastEnderchestTriggerMs = 0L;
+    private static volatile long lastEnderchestTriggerMs = 0L;
 
     /**
      * 发送快捷打开末影箱命令（路径点顶栏按钮与独立快捷键共用）。
@@ -66,7 +66,7 @@ public class TeleportService {
      * @return 是否成功发送
      */
     public static boolean sendCommand(String command) {
-        if (client.player == null || client.getConnection() == null) {
+        if (client == null || client.player == null || client.getConnection() == null) {
             ToolsClient.LOGGER.warn("无法传送：玩家未连接到服务器");
             return false;
         }
@@ -78,14 +78,19 @@ public class TeleportService {
             return false;
         }
 
-        // 仅对 /res tp 和 /home 命令启用冻结（绕过移动检测）
+        // 对延迟传送类命令启用移动冻结（绕过移动检测），时长取设置页配置并支持传送回包提前解除
         if (shouldFreeze(normalizedCommand)) {
-            FreezeManager.getInstance().activate(3000);
+            FreezeManager freeze = FreezeManager.getInstance();
+            freeze.activate(freeze.resolveConfiguredDurationMs());
         }
 
         // 发送命令到服务器
         final String finalCommand = normalizedCommand;
         client.execute(() -> {
+            if (client.player == null || client.getConnection() == null) {
+                ToolsClient.LOGGER.warn("取消发送传送命令：已断开连接");
+                return;
+            }
             try {
                 // 使用 connection.sendCommand 发送命令（不显示在聊天栏）
                 client.getConnection().sendCommand(finalCommand);
@@ -97,9 +102,11 @@ public class TeleportService {
                 );
             } catch (Exception e) {
                 ToolsClient.LOGGER.error("发送命令失败", e);
-                client.player.sendOverlayMessage(
-                        Component.literal("[VMTools] 传送失败: " + e.getMessage())
-                );
+                if (client.player != null) {
+                    client.player.sendOverlayMessage(
+                            Component.literal("[VMTools] 传送失败: " + e.getMessage())
+                    );
+                }
             }
         });
 
@@ -110,24 +117,37 @@ public class TeleportService {
 
     /**
      * 判断是否应该对该命令启用移动冻结
-     * 条件：功能开启 && 命令属于 res tp 或 home
+     * 条件：功能开启 && 命令属于立即开始倒计时的传送命令
      */
     private static boolean shouldFreeze(String normalizedCommand) {
-        ToolsConfig config = ToolsClient.getInstance().getConfig();
-        if (!config.isFreezeEnabled()) {
+        ToolsClient instance = ToolsClient.getInstance();
+        ToolsConfig config = instance == null ? null : instance.getConfig();
+        if (config == null || !config.isFreezeEnabled()) {
             return false;
         }
+        return shouldFreezeCommand(normalizedCommand);
+    }
 
-        String lower = normalizedCommand.toLowerCase();
-        return lower.startsWith("res tp ") || lower.equals("res tp")
-                || lower.startsWith("home ") || lower.equals("home");
+    /** 纯函数判定命令是否属于立即开始倒计时的传送命令（便于单测）。 */
+    public static boolean shouldFreezeCommand(String normalizedCommand) {
+        if (normalizedCommand == null || normalizedCommand.isBlank()) {
+            return false;
+        }
+        String lower = normalizedCommand.trim().toLowerCase();
+        return lower.equals("res tp") || lower.startsWith("res tp ")
+                || lower.equals("res tpconfirm") || lower.startsWith("res tpconfirm ")
+                || lower.equals("residence tp") || lower.startsWith("residence tp ")
+                || lower.equals("home") || lower.startsWith("home ")
+                || lower.equals("back") || lower.startsWith("back ")
+                || lower.equals("warp") || lower.startsWith("warp ")
+                || lower.equals("spawn") || lower.startsWith("spawn ");
     }
 
     /**
      * 规范化命令格式
      * 去掉开头的 /，确保命令有效
      */
-    private static String normalizeCommand(String command) {
+    public static String normalizeCommand(String command) {
         if (command == null || command.trim().isEmpty()) {
             return null;
         }
@@ -136,7 +156,7 @@ public class TeleportService {
 
         // 去掉开头的 /
         if (command.startsWith("/")) {
-            command = command.substring(1);
+            command = command.substring(1).trim();
         }
 
         // 检查命令是否为空

@@ -59,8 +59,7 @@ public final class ConfigReloader {
         // 若玩家已在游戏世界/多人服内，立刻恢复网络会话，避免改完配置仍停留在未连接状态
         net.minecraft.client.Minecraft mc = net.minecraft.client.Minecraft.getInstance();
         if (mc != null && mc.getConnection() != null) {
-            SyncService.getInstance().onJoin();
-            AssetSyncService.getInstance().onJoin();
+            SyncService.getInstance().onJoin(); // 内部已转发 AssetSyncService.onJoin()
             PingService.getInstance().onJoin();
             PresenceService.getInstance().onJoin();
             EmoteService.getInstance().onJoin();

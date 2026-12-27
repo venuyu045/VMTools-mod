@@ -125,6 +125,7 @@ public final class PingPreviewState {
 
     private static final StateMachine MACHINE = new StateMachine(LONG_PRESS_THRESHOLD_MS);
     private static volatile PingRaycast.Target previewTarget;
+    private static volatile long lastRefreshCameraGen = -1L;
 
     private PingPreviewState() {
     }
@@ -136,9 +137,16 @@ public final class PingPreviewState {
         }
         PingSettings settings = PingService.getInstance().settings();
         boolean enabled = settings != null && settings.isEnabled();
-        if (mc.gui.screen() != null || mc.player == null || mc.level == null || !enabled) {
+        if (mc.gui == null || mc.gui.screen() != null || mc.player == null || mc.level == null || !enabled) {
             ToolsKeyMappings.consumePingClick();
-            reset();
+            boolean held = ToolsKeyMappings.isPingDown();
+            if (held && mc.gui != null && mc.gui.screen() != null) {
+                // 打开界面时若按键仍按住，进入 CANCELLED 而非 IDLE，防止关闭界面瞬间误触发标点
+                MACHINE.forceCancel(true);
+            } else {
+                MACHINE.reset();
+            }
+            previewTarget = null;
             return;
         }
 
@@ -181,12 +189,23 @@ public final class PingPreviewState {
         }
     }
 
-    /** 渲染线程每帧刷新一次预览准星，保证高刷屏下 3D 高亮丝滑跟随。 */
+    /** 窗口失焦（如 Alt+Tab）时取消待发/预览状态，避免按住标点键切回时误触发新标点。 */
+    public static void cancelOnFocusLoss() {
+        MACHINE.forceCancel(ToolsKeyMappings.isPingDown());
+        previewTarget = null;
+        lastRefreshCameraGen = -1;
+    }
+
+    /** 渲染线程每帧刷新一次预览准星，保证高刷屏下 3D 高亮丝滑跟随且每帧只射线检测一次。 */
     public static void refreshInRenderFrame(Minecraft mc) {
-        if (mc == null || mc.level == null || mc.player == null || mc.gui.screen() != null) {
+        if (mc == null || mc.level == null || mc.player == null || mc.gui == null || mc.gui.screen() != null) {
             return;
         }
         if (MACHINE.phase() != Phase.PREVIEWING) {
+            return;
+        }
+        long gen = com.venus.tools.fashion.ping.render.CameraCapture.generation();
+        if (gen == lastRefreshCameraGen) {
             return;
         }
         PingSettings settings = PingService.getInstance().settings();
@@ -194,6 +213,7 @@ public final class PingPreviewState {
             reset();
             return;
         }
+        lastRefreshCameraGen = gen;
         refreshTarget(mc, settings);
     }
 
@@ -229,6 +249,7 @@ public final class PingPreviewState {
     public static void reset() {
         MACHINE.reset();
         previewTarget = null;
+        lastRefreshCameraGen = -1;
     }
 
     private static void refreshTarget(Minecraft mc, PingSettings settings) {
@@ -237,13 +258,23 @@ public final class PingPreviewState {
 
     private static boolean isCancelKeyDown(Minecraft mc) {
         try {
-            if (mc.options != null && mc.options.keyUse != null && mc.options.keyUse.isDown()) {
+            if (mc.options != null && mc.options.keyUse != null && mc.options.keyUse.isDown()
+                    && !isPingBoundToUseKey(mc)) {
                 return true;
             }
             return InputConstants.isKeyDown(InputConstants.KEY_ESCAPE);
         } catch (Throwable t) {
             return false;
         }
+    }
+
+    public static boolean isPingBoundToUseKey(Minecraft mc) {
+        if (mc.options == null || mc.options.keyUse == null) {
+            return false;
+        }
+        String useKey = com.venus.tools.common.keybind.KeyBindingNote.normalizeKeyId(
+                mc.options.keyUse.saveString());
+        return ToolsKeyMappings.getPingKeyIds().contains(useKey);
     }
 
     private static boolean consumePendingKey(KeyMapping mapping) {

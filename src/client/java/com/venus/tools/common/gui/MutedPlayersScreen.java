@@ -40,6 +40,8 @@ public final class MutedPlayersScreen extends Screen {
     private final PingSettings workingSettings = new PingSettings();
     private final Consumer<List<String>> onConfirm;
 
+    private int panelW = PANEL_W;
+    private int panelH = PANEL_H;
     private int panelX;
     private int panelY;
     private int listX;
@@ -72,22 +74,24 @@ public final class MutedPlayersScreen extends Screen {
     @Override
     protected void init() {
         this.clearWidgets();
-        this.panelX = Math.max(4, (this.width - PANEL_W) / 2);
-        this.panelY = Math.max(4, (this.height - PANEL_H) / 2);
+        this.panelW = Math.min(PANEL_W, Math.max(160, this.width - 12));
+        this.panelH = Math.min(PANEL_H, Math.max(120, this.height - 12));
+        this.panelX = Math.max(2, (this.width - panelW) / 2);
+        this.panelY = Math.max(2, (this.height - panelH) / 2);
 
         this.listX = panelX + PADDING;
         this.listY = panelY + HEADER_H + 34;
-        this.listW = PANEL_W - PADDING * 2;
-        this.listH = PANEL_H - HEADER_H - 76;
+        this.listW = panelW - PADDING * 2;
+        this.listH = Math.max(24, panelH - HEADER_H - 72);
 
         // 顶部手工输入行
         int addBtnW = 68;
-        int boxW = listW - addBtnW - 4;
+        int boxW = Math.max(60, listW - addBtnW - 4);
         String prevInput = addBox != null ? addBox.getValue() : "";
         this.addBox = new EditBox(this.font, listX, panelY + HEADER_H + 8, boxW, 20, Component.literal("输入玩家名"));
         this.addBox.setMaxLength(128);
         this.addBox.setHint(Component.literal("输入玩家名或 UUID=展示名…")
-                .withStyle(s -> s.withColor(VanillaStyle.MUTED_COLOR)));
+                .withStyle(s -> s.withColor(0xFF9E9E9E)));
         this.addBox.setValue(prevInput);
         this.addRenderableWidget(this.addBox);
 
@@ -108,7 +112,7 @@ public final class MutedPlayersScreen extends Screen {
             RowItem item = rows.get(i);
             if (item instanceof OnlinePlayerRow online) {
                 boolean muted = workingSettings.isPlayerMuted(online.uuid(), online.name());
-                Component btnLabel = Component.literal(muted ? "§a解封" : "§c屏蔽");
+                Component btnLabel = Component.literal(muted ? "解封" : "屏蔽");
                 this.addRenderableWidget(ThemedButton.create(btnLabel, b -> {
                     if (workingSettings.isPlayerMuted(online.uuid(), online.name())) {
                         if (online.uuid() != null) {
@@ -119,27 +123,27 @@ public final class MutedPlayersScreen extends Screen {
                         workingSettings.mutePlayer(online.uuid(), online.name());
                     }
                     rebuildWidgets();
-                }, listX + listW - 54, ry + 1, 48, 18).withAccented(muted));
+                }, listX + listW - 58, ry + 1, 48, 18).withAccented(muted));
             } else if (item instanceof MutedEntryRow mutedRow) {
                 this.addRenderableWidget(ThemedButton.create(Component.literal("移除"), b -> {
                     workingSettings.unmutePlayer(mutedRow.key());
                     rebuildWidgets();
-                }, listX + listW - 54, ry + 1, 48, 18));
+                }, listX + listW - 58, ry + 1, 48, 18));
             }
         }
 
         // 底部保存 / 取消
-        int btnY = panelY + PANEL_H - 28;
-        int btnW = 90;
+        int btnY = panelY + panelH - 28;
+        int btnW = Math.min(90, (panelW - 28) / 2);
         this.addRenderableWidget(ThemedButton.create(Component.literal("确定"), b -> {
             if (onConfirm != null) {
                 onConfirm.accept(ToolsConfigModel.encodeMutedMap(workingSettings.getMutedPlayers()));
             }
             onClose();
-        }, panelX + PANEL_W / 2 - btnW - 6, btnY, btnW, 20).withAccented(true));
+        }, panelX + panelW / 2 - btnW - 6, btnY, btnW, 20).withAccented(true));
 
         this.addRenderableWidget(ThemedButton.create(Component.literal("取消"), b -> onClose(),
-                panelX + PANEL_W / 2 + 6, btnY, btnW, 20));
+                panelX + panelW / 2 + 6, btnY, btnW, 20));
     }
 
     private List<RowItem> buildRows() {
@@ -243,10 +247,11 @@ public final class MutedPlayersScreen extends Screen {
             return true;
         }
         int max = maxScroll();
-        if (max <= 0) {
+        if (max <= 0 || mouseX < listX || mouseX > listX + listW || mouseY < listY || mouseY > listY + listH) {
             return false;
         }
-        int next = Math.max(0, Math.min(max, scroll - (int) Math.round(scrollY) * ROW_H));
+        int step = scrollY == 0 ? 0 : (int) Math.copySign(Math.max(1, Math.round(Math.abs(scrollY))), scrollY) * ROW_H;
+        int next = Math.max(0, Math.min(max, scroll - step));
         if (next != scroll) {
             scroll = next;
             rebuildWidgets();
@@ -261,21 +266,30 @@ public final class MutedPlayersScreen extends Screen {
             onClose();
             return true;
         }
+        if (addBox != null && addBox.isFocused()
+                && (event.key() == com.mojang.blaze3d.platform.InputConstants.KEY_RETURN
+                    || event.key() == com.mojang.blaze3d.platform.InputConstants.KEY_NUMPADENTER)) {
+            addFromInput();
+            return true;
+        }
         return super.keyPressed(event);
     }
 
     @Override
     public void extractRenderState(GuiGraphicsExtractor context, int mouseX, int mouseY, float delta) {
         context.fill(0, 0, this.width, this.height, VanillaStyle.overlayColor());
-        NineSliceRenderer.drawPanel(context, panelX, panelY, PANEL_W, PANEL_H, 1.0f);
-        NineSliceRenderer.drawHeader(context, panelX, panelY, PANEL_W, HEADER_H, 1.0f);
-        VanillaStyle.drawCenteredText(context, this.font, "单玩家标点屏蔽名单", panelX + PANEL_W / 2,
+        NineSliceRenderer.drawPanel(context, panelX, panelY, panelW, panelH, 1.0f);
+        NineSliceRenderer.drawHeader(context, panelX, panelY, panelW, HEADER_H, 1.0f);
+        VanillaStyle.drawCenteredText(context, this.font, "单玩家标点屏蔽名单", panelX + panelW / 2,
                 panelY + (HEADER_H - this.font.lineHeight) / 2, VanillaStyle.textColor());
 
         NineSliceRenderer.drawSlot(context, listX, listY, listW, listH, 1.0f);
         context.enableScissor(listX + 2, listY + 2, listX + listW - 2, listY + listH - 2);
         try {
             int visibleTop = listY + 3;
+            int visibleBottom = listY + listH - 3;
+            boolean inViewport = mouseX >= listX + 4 && mouseX <= listX + listW - 64
+                    && mouseY >= visibleTop && mouseY <= visibleBottom;
             for (int i = 0; i < rows.size(); i++) {
                 int ry = visibleTop + i * ROW_H - scroll;
                 if (ry + ROW_H < listY || ry > listY + listH) {
@@ -287,17 +301,15 @@ public final class MutedPlayersScreen extends Screen {
                             VanillaStyle.accentColor());
                 } else if (item instanceof OnlinePlayerRow online) {
                     boolean muted = workingSettings.isPlayerMuted(online.uuid(), online.name());
-                    boolean hovered = mouseX >= listX + 4 && mouseX <= listX + listW - 60
-                            && mouseY >= ry && mouseY <= ry + 20;
-                    VanillaStyle.listRow(context, listX + 2, ry, listW - 58, 20, hovered, false,
+                    boolean hovered = inViewport && mouseY >= ry && mouseY <= ry + 20;
+                    VanillaStyle.listRow(context, listX + 2, ry, listW - 64, 20, hovered, false,
                             muted ? VanillaStyle.dangerColor() : 0);
                     String label = muted ? "[已屏蔽] " + online.name() : "[在线] " + online.name();
-                    VanillaStyle.drawText(context, this.font, trimText(label, listW - 72),
+                    VanillaStyle.drawText(context, this.font, trimText(label, listW - 76),
                             listX + 8, ry + 6, muted ? VanillaStyle.mutedTextColor() : VanillaStyle.textColor());
                 } else if (item instanceof MutedEntryRow mutedRow) {
-                    boolean hovered = mouseX >= listX + 4 && mouseX <= listX + listW - 60
-                            && mouseY >= ry && mouseY <= ry + 20;
-                    VanillaStyle.listRow(context, listX + 2, ry, listW - 58, 20, hovered, false,
+                    boolean hovered = inViewport && mouseY >= ry && mouseY <= ry + 20;
+                    VanillaStyle.listRow(context, listX + 2, ry, listW - 64, 20, hovered, false,
                             VanillaStyle.dangerColor());
                     String label = mutedRow.displayName();
                     if (!mutedRow.key().equalsIgnoreCase(mutedRow.displayName())) {
@@ -306,7 +318,7 @@ public final class MutedPlayersScreen extends Screen {
                                 : mutedRow.key();
                         label = mutedRow.displayName() + " (" + shortKey + ")";
                     }
-                    VanillaStyle.drawText(context, this.font, trimText(label, listW - 72),
+                    VanillaStyle.drawText(context, this.font, trimText(label, listW - 76),
                             listX + 8, ry + 6, VanillaStyle.textColor());
                 }
             }

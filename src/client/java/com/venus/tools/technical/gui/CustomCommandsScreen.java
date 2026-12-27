@@ -4,7 +4,8 @@ import com.mojang.blaze3d.platform.InputConstants;
 import com.venus.tools.ToolsClient;
 import com.venus.tools.common.config.TechnicalSettings;
 import com.venus.tools.common.gui.NineSliceRenderer;
-import com.venus.tools.common.gui.OakThemeRenderer;
+import com.venus.tools.common.gui.BlockThemeAssets;
+import com.venus.tools.common.gui.BlockThemeRenderer;
 import com.venus.tools.common.gui.VanillaStyle;
 import com.venus.tools.common.gui.component.ThemedButton;
 import com.venus.tools.common.gui.component.ToastWidget;
@@ -117,9 +118,11 @@ public final class CustomCommandsScreen extends Screen {
         int by = ry + (ROW_H - btnH) / 2;
         int right = listX + listW - 10;
 
-        int delW = 36;
-        int editW = 36;
-        int kbW = Math.min(104, Math.max(76, listW / 5));
+        int delW = 34;
+        int editW = 34;
+        int runW = 22;
+        int toggleW = 24;
+        int kbW = Math.min(96, Math.max(66, listW / 5));
 
         int delX = right - delW;
         this.addRenderableWidget(ThemedButton.create(Component.literal("删除"), b -> {
@@ -129,11 +132,31 @@ public final class CustomCommandsScreen extends Screen {
             rebuildWidgets();
         }, delX, by, delW, btnH).withDanger(true));
 
-        int editX = delX - 4 - editW;
+        int editX = delX - 3 - editW;
         this.addRenderableWidget(ThemedButton.create(Component.literal("编辑"), b -> openEditor(cmd),
                 editX, by, editW, btnH));
 
-        int kbX = editX - 4 - kbW;
+        int runX = editX - 3 - runW;
+        ThemedButton runBtn = ThemedButton.create(Component.literal("▶"), b -> {
+            if (!cmd.isEnabled()) {
+                ToastWidget.showWarning("该命令当前已停用，请先点击「启」启用");
+                return;
+            }
+            TechnicalAssistService.executeCustomCommand(cmd);
+        }, runX, by, runW, btnH);
+        runBtn.active = cmd.isEnabled();
+        this.addRenderableWidget(runBtn);
+
+        int toggleX = runX - 3 - toggleW;
+        boolean on = cmd.isEnabled();
+        this.addRenderableWidget(ThemedButton.create(Component.literal(on ? "启" : "停"), b -> {
+            cmd.setEnabled(!on);
+            TechnicalAssistService.saveAndSyncKeybinds();
+            ToastWidget.showInfo("「" + cmd.displayName() + "」已" + (!on ? "启用" : "停用"));
+            rebuildWidgets();
+        }, toggleX, by, toggleW, btnH).withAccented(on));
+
+        int kbX = toggleX - 3 - kbW;
         boolean capturing = capturingId != null && capturingId.equals(cmd.getId());
         String kbText = capturing ? formatCapturePrompt() : ModKeybind.formatDisplay(cmd.getKeybind());
         ThemedButton kbBtn = ThemedButton.create(Component.literal(kbText), b -> beginCapture(cmd.getId()),
@@ -170,15 +193,7 @@ public final class CustomCommandsScreen extends Screen {
         rebuildWidgets();
     }
 
-    private void clearCapture() {
-        if (capturingId != null) {
-            CustomCommandBind cmd = findById(capturingId);
-            if (cmd != null) {
-                cmd.setKeybind("");
-                TechnicalAssistService.saveAndSyncKeybinds();
-                ToastWidget.showInfo("已清空「" + cmd.displayName() + "」的快捷键");
-            }
-        }
+    private void cancelCapture() {
         capturingId = null;
         capturingButton = null;
         captureHeldKeys.clear();
@@ -188,7 +203,7 @@ public final class CustomCommandsScreen extends Screen {
 
     private String formatCapturePrompt() {
         if (capturePeakKeys.isEmpty()) {
-            return "> 请按键 (Esc 清空) <";
+            return "> 请按键 (Esc 取消) <";
         }
         return "> " + ModKeybind.formatDisplay(String.join("+", capturePeakKeys)) + " <";
     }
@@ -223,9 +238,14 @@ public final class CustomCommandsScreen extends Screen {
             return false;
         }
         if (mouseX >= listX && mouseX <= listX + listW && mouseY >= listY && mouseY <= listY + listH) {
-            int next = Math.max(0, Math.min(max, scroll - (int) Math.round(scrollY) * ROW_STEP));
+            int step = scrollY == 0 ? 0 : (int) Math.copySign(Math.max(1, Math.round(Math.abs(scrollY))), scrollY) * ROW_STEP;
+            int next = Math.max(0, Math.min(max, scroll - step));
             if (next != scroll) {
                 scroll = next;
+                capturingId = null;
+                capturingButton = null;
+                captureHeldKeys.clear();
+                capturePeakKeys.clear();
                 rebuildWidgets();
                 return true;
             }
@@ -236,6 +256,17 @@ public final class CustomCommandsScreen extends Screen {
     @Override
     public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
         if (capturingId != null) {
+            // 若点击的是其他交互控件，取消录制而不误绑定鼠标左键
+            if (event.button() == InputConstants.MOUSE_BUTTON_LEFT
+                    && (capturingButton == null || !capturingButton.isMouseOver(event.x(), event.y()))) {
+                for (var child : this.children()) {
+                    if (child instanceof ThemedButton tb && tb != capturingButton
+                            && tb.isMouseOver(event.x(), event.y())) {
+                        cancelCapture();
+                        return super.mouseClicked(event, doubleClick);
+                    }
+                }
+            }
             InputConstants.Key key = InputConstants.Type.MOUSE.getOrCreate(event.button());
             String keyId = KeyBindingNote.normalizeKeyId(key.getName());
             if (!keyId.isEmpty() && capturePeakKeys.size() < ModKeybind.MAX_COMBO_KEYS) {
@@ -283,7 +314,7 @@ public final class CustomCommandsScreen extends Screen {
     public boolean keyPressed(KeyEvent event) {
         if (capturingId != null) {
             if (event.isEscape()) {
-                clearCapture();
+                cancelCapture();
                 return true;
             }
             InputConstants.Key key = InputConstants.getKey(event);
@@ -345,8 +376,10 @@ public final class CustomCommandsScreen extends Screen {
                         listX + listW / 2, listY + listH / 2 - 4, VanillaStyle.slotMutedTextColor());
             } else {
                 int viewTop = listY + 3;
-                int kbW = Math.min(104, Math.max(76, listW / 5));
-                int maxTextW = Math.max(60, listW - kbW - 36 - 36 - 32);
+                int viewBottom = listY + listH - 3;
+                int kbW = Math.min(96, Math.max(66, listW / 5));
+                int controlsW = kbW + 24 + 22 + 34 + 34 + 12;
+                int maxTextW = Math.max(60, listW - controlsW - 22);
                 for (int i = 0; i < commands.size(); i++) {
                     CustomCommandBind cmd = commands.get(i);
                     int ry = viewTop + i * ROW_STEP - scroll;
@@ -354,14 +387,17 @@ public final class CustomCommandsScreen extends Screen {
                         continue;
                     }
                     boolean hovered = mouseX >= listX + 3 && mouseX <= listX + listW - 10
+                            && mouseY >= viewTop && mouseY <= viewBottom
                             && mouseY >= ry && mouseY <= ry + ROW_H;
-                    VanillaStyle.listRow(context, listX + 3, ry, listW - 12, ROW_H, hovered, false,
-                            cmd.isSlashCommand() ? 0xFF4AA8FF : 0xFF55CC88);
+                    int indicator = !cmd.isEnabled() ? VanillaStyle.slotMutedTextColor()
+                            : (cmd.isSlashCommand() ? 0xFF4AA8FF : 0xFF55CC88);
+                    VanillaStyle.listRow(context, listX + 3, ry, listW - 12, ROW_H, hovered, false, indicator);
 
-                    String tag = cmd.isSlashCommand() ? "[指令] " : "[聊天] ";
+                    String tag = (!cmd.isEnabled() ? "[停用] " : "") + (cmd.isSlashCommand() ? "[指令] " : "[聊天] ");
+                    int nameColor = cmd.isEnabled() ? VanillaStyle.slotTextColor() : VanillaStyle.slotMutedTextColor();
                     VanillaStyle.drawSlotText(context, this.font,
                             trimText(tag + cmd.displayName(), maxTextW),
-                            listX + 10, ry + 5, VanillaStyle.slotTextColor());
+                            listX + 10, ry + 5, nameColor);
                     VanillaStyle.drawSlotText(context, this.font,
                             trimText(cmd.getCommand(), maxTextW),
                             listX + 10, ry + 17, VanillaStyle.slotMutedTextColor());
@@ -457,7 +493,7 @@ public final class CustomCommandsScreen extends Screen {
             this.clearWidgets();
             this.panelX = Math.max(4, (this.width - PANEL_W) / 2);
             this.panelY = Math.max(4, (this.height - PANEL_H) / 2);
-            boolean oak = VanillaStyle.isOakTheme();
+            BlockThemeAssets.BlockThemeStyle s = BlockThemeRenderer.style();
 
             int labelW = 54;
             int fieldX = panelX + PAD + labelW;
@@ -466,30 +502,20 @@ public final class CustomCommandsScreen extends Screen {
             String prevName = nameField != null ? nameField.getValue() : (editing == null ? "" : editing.getName());
             String prevCmd = commandField != null ? commandField.getValue() : (editing == null ? "" : editing.getCommand());
 
-            this.nameField = new EditBox(this.font, fieldX + (oak ? 4 : 0), panelY + (oak ? 42 : 37),
-                    fieldW - (oak ? 8 : 0), oak ? 11 : 18, Component.literal("备注名称"));
-            if (oak) {
-                nameField.setBordered(false);
-                nameField.setTextColor(OakThemeRenderer.PARCHMENT_TEXT);
-                nameField.setTextShadow(false);
-            } else {
-                nameField.setHint(Component.literal("例如：快速备份 / 查坐标")
-                        .withStyle(s -> s.withColor(VanillaStyle.MUTED_COLOR)));
-            }
+            this.nameField = new EditBox(this.font, fieldX + 4, panelY + 42,
+                    fieldW - 8, 11, Component.literal("备注名称"));
+            nameField.setBordered(false);
+            nameField.setTextColor(s.sheetText());
+            nameField.setTextShadow(s.sheetTextShadow());
             nameField.setMaxLength(CustomCommandBind.MAX_NAME_LENGTH);
             nameField.setValue(prevName);
             this.addRenderableWidget(nameField);
 
-            this.commandField = new EditBox(this.font, fieldX + (oak ? 4 : 0), panelY + (oak ? 70 : 65),
-                    fieldW - (oak ? 8 : 0), oak ? 11 : 18, Component.literal("命令内容"));
-            if (oak) {
-                commandField.setBordered(false);
-                commandField.setTextColor(OakThemeRenderer.PARCHMENT_TEXT);
-                commandField.setTextShadow(false);
-            } else {
-                commandField.setHint(Component.literal("例如：!!here 或 /tick rate 20")
-                        .withStyle(s -> s.withColor(VanillaStyle.MUTED_COLOR)));
-            }
+            this.commandField = new EditBox(this.font, fieldX + 4, panelY + 70,
+                    fieldW - 8, 11, Component.literal("命令内容"));
+            commandField.setBordered(false);
+            commandField.setTextColor(s.sheetText());
+            commandField.setTextShadow(s.sheetTextShadow());
             commandField.setMaxLength(CustomCommandBind.MAX_COMMAND_LENGTH);
             commandField.setValue(prevCmd);
             this.addRenderableWidget(commandField);
@@ -612,7 +638,7 @@ public final class CustomCommandsScreen extends Screen {
                 onClose();
                 return true;
             }
-            if (event.key() == InputConstants.KEY_RETURN) {
+            if (event.key() == InputConstants.KEY_RETURN || event.key() == InputConstants.KEY_NUMPADENTER) {
                 save();
                 return true;
             }
@@ -645,16 +671,14 @@ public final class CustomCommandsScreen extends Screen {
                     editing == null ? "添加自定义命令" : "编辑自定义命令",
                     panelX + PANEL_W / 2, panelY + 8, VanillaStyle.textColor());
 
-            boolean oak = VanillaStyle.isOakTheme();
-            if (oak) {
-                int labelW = 54;
-                int fieldX = panelX + PAD + labelW;
-                int fieldW = PANEL_W - PAD * 2 - labelW;
-                OakThemeRenderer.drawParchmentField(context, fieldX, panelY + 37, fieldW, 18,
-                        nameField != null && nameField.isFocused(), 1.0f);
-                OakThemeRenderer.drawParchmentField(context, fieldX, panelY + 65, fieldW, 18,
-                        commandField != null && commandField.isFocused(), 1.0f);
-            }
+            BlockThemeAssets.BlockThemeStyle s = BlockThemeRenderer.style();
+            int labelW = 54;
+            int fieldX = panelX + PAD + labelW;
+            int fieldW = PANEL_W - PAD * 2 - labelW;
+            BlockThemeRenderer.drawSheetField(context, fieldX, panelY + 37, fieldW, 18,
+                    nameField != null && nameField.isFocused(), 1.0f);
+            BlockThemeRenderer.drawSheetField(context, fieldX, panelY + 65, fieldW, 18,
+                    commandField != null && commandField.isFocused(), 1.0f);
 
             VanillaStyle.drawText(context, this.font, "备注：", panelX + PAD, panelY + 42, VanillaStyle.textColor());
             VanillaStyle.drawText(context, this.font, "命令：", panelX + PAD, panelY + 70, VanillaStyle.textColor());
@@ -666,18 +690,14 @@ public final class CustomCommandsScreen extends Screen {
             VanillaStyle.separator(context, panelX + 6, panelX + PANEL_W - 6, panelY + PANEL_H - 38);
             super.extractRenderState(context, mouseX, mouseY, delta);
 
-            // 橡木主题下由自己无阴影绘制空输入框占位提示，规避 MC 26.3 EditBox.hint 硬编码 dropShadow=true 导致的羊皮纸重影
-            if (oak) {
-                int labelW = 54;
-                int fieldX = panelX + PAD + labelW;
-                if (nameField != null && nameField.getValue().isEmpty() && !nameField.isFocused()) {
-                    VanillaStyle.drawSlotText(context, this.font, "例如：快速备份 / 查坐标",
-                            fieldX + 4, panelY + 42, OakThemeRenderer.PARCHMENT_MUTED);
-                }
-                if (commandField != null && commandField.getValue().isEmpty() && !commandField.isFocused()) {
-                    VanillaStyle.drawSlotText(context, this.font, "例如：!!here 或 /tick rate 20",
-                            fieldX + 4, panelY + 70, OakThemeRenderer.PARCHMENT_MUTED);
-                }
+            // 统一由当前主题无阴影/按底色绘制空输入框占位提示，规避 MC 26.3 EditBox.hint 硬编码投影重影
+            if (nameField != null && nameField.getValue().isEmpty() && !nameField.isFocused()) {
+                VanillaStyle.drawSlotText(context, this.font, "例如：快速备份 / 查坐标",
+                        fieldX + 4, panelY + 42, s.sheetMuted());
+            }
+            if (commandField != null && commandField.getValue().isEmpty() && !commandField.isFocused()) {
+                VanillaStyle.drawSlotText(context, this.font, "例如：!!here 或 /tick rate 20",
+                        fieldX + 4, panelY + 70, s.sheetMuted());
             }
 
             ToastWidget.render(context, this.width, this.height);

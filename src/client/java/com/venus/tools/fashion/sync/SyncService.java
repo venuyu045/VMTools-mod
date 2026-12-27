@@ -101,6 +101,8 @@ public final class SyncService {
     private volatile long lastProfileCheckAtMs;
     /** 401 重认证的原子冷却闸门（旧 volatile 先查后改在并发分块下会穿透，见 {@link ConcurrentCooldown}）。 */
     private final ConcurrentCooldown reauthCooldown = new ConcurrentCooldown(REAUTH_COOLDOWN_MS);
+    /** 正在进行中的共享重认证 future（避免并发 401 穿透冷却时第二个调用方立即得到 false）。 */
+    private volatile CompletableFuture<Boolean> activeReauth;
     /** 「会话已过期 → 补认证」的原子冷却闸门（见 {@link #EXPIRY_REAUTH_COOLDOWN_MS}）。 */
     private final ConcurrentCooldown expiryReauthCooldown =
             new ConcurrentCooldown(EXPIRY_REAUTH_COOLDOWN_MS);
@@ -282,7 +284,8 @@ public final class SyncService {
             return;
         }
         if (!currentAuth.revalidateProfile()) {
-            ToolsClient.LOGGER.info("时装会话已失效（Minecraft 账号已切换），重新认证");
+            ToolsClient.LOGGER.info("时装会话已失效（Minecraft 账号已切换），清空本地穿戴并重新认证");
+            LocalLoadout.getInstance().clear();
             authenticateAsync(false);
         }
     }
@@ -420,8 +423,10 @@ public final class SyncService {
         }
         long now = System.currentTimeMillis();
         if (!reauthCooldown.tryAcquire(now)) {
-            // 冷却中：别的分块已经在认证，这里只回答"现在有没有可用 token"。
-            // tryAcquire 是 CAS，并发分块里只有一个能走到下面的完整认证（避免认证风暴）。
+            CompletableFuture<Boolean> inflight = activeReauth;
+            if (inflight != null && !inflight.isDone()) {
+                return inflight;
+            }
             FashionAuth.Session existing = currentAuth.session();
             return CompletableFuture.completedFuture(existing != null && !existing.expired());
         }
@@ -437,7 +442,7 @@ public final class SyncService {
             ToolsClient.LOGGER.warn("401 后重新认证失败: {}", t.toString());
             return CompletableFuture.completedFuture(false);
         }
-        return future.handle((session, throwable) -> {
+        CompletableFuture<Boolean> result = future.handle((session, throwable) -> {
             if (throwable != null) {
                 ToolsClient.LOGGER.warn("401 后重新认证失败: {}", throwable.toString());
                 return false;
@@ -448,6 +453,13 @@ public final class SyncService {
             }
             return ok;
         });
+        activeReauth = result;
+        result.whenComplete((ok, err) -> {
+            if (activeReauth == result) {
+                activeReauth = null;
+            }
+        });
+        return result;
     }
 
     // ==================== 错误可读化 ====================
@@ -800,6 +812,10 @@ public final class SyncService {
      *                         进服时传 {@code false}，避免用上一次会话的本地残留覆盖网站衣柜。
      */
     public void refreshFromRemote(boolean allowUploadLocal) {
+        refreshFromRemote(allowUploadLocal, true);
+    }
+
+    private void refreshFromRemote(boolean allowUploadLocal, boolean allowReauthRetry) {
         FashionApi currentApi = api;
         FashionAuth currentAuth = auth;
         if (!enabled || currentApi == null || currentAuth == null) {
@@ -807,23 +823,31 @@ public final class SyncService {
         }
         FashionAuth.Session session = currentAuth.session();
         if (session == null || session.expired()) {
-            // 旧实现直接 return：本地时钟判定过期后，"云端 → 本地"这条链路就永久静默失效
-            // （玩家换装后再也拉不到网站衣柜的设置，也没有任何提示）。
-            // 这里补一次认证，认证成功后的回调会重新走 refreshFromRemote。
-            if (expiryReauthDue(System.currentTimeMillis())) {
+            if (allowReauthRetry && expiryReauthDue(System.currentTimeMillis())) {
                 ToolsClient.LOGGER.info("时装会话已过期，先重新认证再拉取云端穿戴");
                 authenticateAsync(false);
             }
             return;
         }
+        long reqEpoch = wardrobeEpoch;
+        long revBefore = LocalLoadout.getInstance().revision();
         Map<String, String> localBefore = LocalLoadout.getInstance().snapshot();
         currentApi.myLoadout().whenComplete((json, throwable) -> {
+            if (reqEpoch != wardrobeEpoch || currentApi != api || currentAuth != auth) {
+                return;
+            }
             if (throwable != null) {
                 if (isUnauthorized(throwable)) {
-                    // token 被服务端撤销/过期（例如服务端换密钥、超 24h）：清掉旧会话重新认证一次
-                    ToolsClient.LOGGER.info("时装 token 已失效，重新认证");
-                    currentAuth.clearSession();
-                    authenticateAsync(false);
+                    if (allowReauthRetry) {
+                        ToolsClient.LOGGER.info("时装 token 已失效，重新认证（带冷却保护）");
+                        reauthenticateForProvider().thenAccept(ok -> {
+                            if (Boolean.TRUE.equals(ok) && reqEpoch == wardrobeEpoch) {
+                                refreshFromRemote(allowUploadLocal, false);
+                            }
+                        });
+                    } else {
+                        ToolsClient.LOGGER.warn("重认证后拉取云端穿戴仍返回 401，本轮放弃重试");
+                    }
                 } else {
                     ToolsClient.LOGGER.warn("拉取云端穿戴失败: {}", throwable.toString());
                     notifyError(throwable);
@@ -832,6 +856,11 @@ public final class SyncService {
             }
             try {
                 Map<String, String> remote = parseLoadout(json);
+                if (LocalLoadout.getInstance().revision() != revBefore) {
+                    // 请求在飞期间玩家本地已手动换装，不覆盖未保存的本地更改
+                    ToolsClient.LOGGER.debug("拉取期间本地穿戴已变更，跳过云端覆盖");
+                    return;
+                }
                 if (allowUploadLocal && remote.isEmpty() && !localBefore.isEmpty()) {
                     uploadLocalLoadout();
                     return;
@@ -988,6 +1017,7 @@ public final class SyncService {
         }
         lastWardrobeRefreshAtMs = now;
         long epoch = wardrobeEpoch;
+        String ownerKey = currentWardrobeOwnerKey();
         CompletableFuture<JsonObject> future;
         try {
             future = currentApi.wardrobeMine();
@@ -1003,11 +1033,15 @@ public final class SyncService {
                 // 配置热更新换了后端：旧后端的迟到响应直接丢弃
                 return;
             }
+            if (!ownerKey.equals(currentWardrobeOwnerKey())) {
+                // 请求期间切换了账号或后端身份，丢弃旧账号响应，防止串号落盘
+                return;
+            }
             if (throwable != null) {
                 handleWardrobeFailure(throwable, notifyChat, allowReauthRetry);
                 return;
             }
-            applyWardrobe(json, notifyChat);
+            applyWardrobe(json, ownerKey, notifyChat);
         });
         return WardrobeRefreshResult.DISPATCHED;
     }
@@ -1018,12 +1052,15 @@ public final class SyncService {
      * @param notifyChat 玩家主动触发的刷新（{@code /vmfashion wardrobe refresh}）为 {@code true}：
      *                   成功后在聊天栏回一句件数，否则命令敲下去没任何反馈
      */
-    private void applyWardrobe(JsonObject json, boolean notifyChat) {
+    private void applyWardrobe(JsonObject json, String expectedOwnerKey, boolean notifyChat) {
         try {
+            if (!expectedOwnerKey.equals(currentWardrobeOwnerKey())) {
+                return;
+            }
             WardrobeCollection.Parsed parsed = WardrobeCollection.parse(json);
             WardrobeCollection collection = WardrobeCollection.getInstance();
             // 落盘前先把这份收藏归属到当前身份：换号 / 换后端后旧收藏不能继续生效（见 adoptOwner）
-            collection.adoptOwner(currentWardrobeOwnerKey());
+            collection.adoptOwner(expectedOwnerKey);
             collection.replaceAll(parsed.linked(), parsed.entries());
             // 落盘缓存：断网 / 后端挂掉时下次进游戏仍能按收藏过滤。
             // 失败只记日志（saveNow 内部吞异常），内存镜像已经生效
@@ -1279,15 +1316,33 @@ public final class SyncService {
         });
     }
 
-    /** 真正发一次全量上报；失败按错误码给玩家提示，401 走重新认证。 */
+    /** 真正发一次全量上报；失败按错误码给玩家提示，401 走带冷却保护的重认证（最多一次）。 */
     private void uploadSnapshot(HttpLoadoutProvider currentProvider, FashionAuth currentAuth) {
+        uploadSnapshot(currentProvider, currentAuth, true);
+    }
+
+    private void uploadSnapshot(HttpLoadoutProvider currentProvider, FashionAuth currentAuth, boolean allowReauthRetry) {
+        long reqEpoch = wardrobeEpoch;
         Map<String, String> loadout = LocalLoadout.getInstance().snapshot();
         currentProvider.upload(loadout).whenComplete((ignored, throwable) -> {
+            if (reqEpoch != wardrobeEpoch || currentProvider != provider || currentAuth != auth) {
+                return;
+            }
             if (throwable != null) {
                 if (isUnauthorized(throwable)) {
-                    ToolsClient.LOGGER.info("时装 token 已失效，重新认证");
-                    currentAuth.clearSession();
-                    authenticateAsync(false);
+                    if (allowReauthRetry) {
+                        ToolsClient.LOGGER.info("时装 token 已失效，重新认证后重试上报（带冷却保护）");
+                        reauthenticateForProvider().thenAccept(ok -> {
+                            HttpLoadoutProvider nextProvider = provider;
+                            FashionAuth nextAuth = auth;
+                            if (Boolean.TRUE.equals(ok) && reqEpoch == wardrobeEpoch
+                                    && nextProvider != null && nextAuth != null && enabled) {
+                                uploadSnapshot(nextProvider, nextAuth, false);
+                            }
+                        });
+                    } else {
+                        ToolsClient.LOGGER.warn("重认证后上报穿戴仍返回 401，本轮放弃重试");
+                    }
                 } else {
                     ToolsClient.LOGGER.warn("上报穿戴失败: {}", throwable.toString());
                     notifyError(throwable);

@@ -42,6 +42,18 @@ public record PingData(
         boolean local
 ) {
 
+    private static final java.util.concurrent.atomic.AtomicLong LOCAL_ID_SEQ =
+            new java.util.concurrent.atomic.AtomicLong();
+
+    public PingData {
+        if (kind == null) {
+            kind = PingKind.DEFAULT;
+        }
+        if (targetType == null) {
+            targetType = "";
+        }
+    }
+
     /** 兼容旧调用的 15 参数构造器（{@code blockPos} 缺省为 {@code null}）。 */
     public PingData(
             String id,
@@ -109,7 +121,7 @@ public record PingData(
                                  UUID targetUuid, String targetName, String targetType,
                                  BlockPos blockPos, long nowMs, long ttlMs) {
         return new PingData(
-                "local-" + Long.toHexString(nowMs) + "-" + Integer.toHexString((int) (x * 31 + z * 17 + y)),
+                "local-" + Long.toHexString(nowMs) + "-" + Long.toHexString(LOCAL_ID_SEQ.incrementAndGet()),
                 -1L, playerUuid, playerName, dimension, x, y, z, kind,
                 targetUuid, targetName, targetType == null ? "" : targetType,
                 blockPos == null ? null : blockPos.immutable(),

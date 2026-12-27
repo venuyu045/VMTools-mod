@@ -72,7 +72,10 @@ public final class FileUtil {
 
             String filename = source.getFileName().toString();
             String timestamp = LocalDateTime.now().format(TIMESTAMP);
-            String backupName = filename.replace(".json", "_" + timestamp + ".json");
+            int dot = filename.lastIndexOf('.');
+            String backupName = dot > 0
+                    ? filename.substring(0, dot) + "_" + timestamp + filename.substring(dot)
+                    : filename + "_" + timestamp;
 
             Path backupPath = backupDir.resolve(backupName);
             Files.copy(source, backupPath, StandardCopyOption.REPLACE_EXISTING);

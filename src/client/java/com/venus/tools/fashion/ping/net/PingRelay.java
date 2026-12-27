@@ -111,6 +111,7 @@ public final class PingRelay {
     /** 连续失败次数（决定退避）。 */
     private final AtomicLong failures = new AtomicLong(0L);
     /** 下次允许重试的时间戳。 */
+    private final java.util.concurrent.atomic.AtomicLong retryToken = new java.util.concurrent.atomic.AtomicLong();
     private volatile long nextRetryAtMs = 0L;
     /** 是否已经启动过（防止重复 start）。 */
     private final AtomicBoolean started = new AtomicBoolean(false);
@@ -358,7 +359,8 @@ public final class PingRelay {
                              net.minecraft.core.BlockPos blockPos) {
         UUID self = ClientContext.selfUuid();
         String selfName = ClientContext.selfName();
-        String currentDimension = dimension.isBlank() ? ClientContext.dimensionId() : dimension;
+        String liveDim = ClientContext.dimensionId();
+        String currentDimension = !liveDim.isBlank() ? liveDim : dimension;
         PingSettings currentSettings = settings;
         long ttl = Math.max(1_000L, currentSettings.getPingTtlSeconds() * 1000L);
 
@@ -375,9 +377,11 @@ public final class PingRelay {
                 && roomId != null && !roomId.isBlank();
 
         if (!canSend) {
-            lastErrorKey = state == State.OFF
-                    ? "vmfashion.ping.status.disconnected"
-                    : "vmfashion.ping.status.local_only";
+            if (!"vmfashion.ping.status.singleplayer".equals(lastErrorKey)) {
+                lastErrorKey = state == State.OFF
+                        ? "vmfashion.ping.status.disconnected"
+                        : "vmfashion.ping.status.local_only";
+            }
             if (!currentSettings.shouldKeepLocalPing(false)) {
                 // 配置里关掉了「中继不可用时降级为本地标点」：这时连本地都不该显示，
                 // 否则那个开关等于没作用（旧实现无条件 store.put，开关形同虚设）。
@@ -396,48 +400,45 @@ public final class PingRelay {
                 targetType, System.currentTimeMillis());
         long gen = generation.get();
         currentApi.sendPing(roomId, body).whenComplete((response, throwable) -> {
-            if (generation.get() != gen) {
-                return;
-            }
-            if (throwable != null) {
-                PingApi.ApiException apiError = PingApi.unwrap(throwable);
-                ToolsClient.LOGGER.warn("标点发送失败（已保留本地占位）: {} {}",
-                        apiError.code(), apiError.getMessage());
-                store.put(localPing); // 保留本地占位（local=true）
-                if (apiError.needsReauth()) {
-                    // token 失效：按冷却策略作废共享会话并重新认证（见 AUTH_RESET_COOLDOWN_MS）
-                    handleUnauthorized(gen, failures.incrementAndGet());
-                } else {
-                    lastErrorKey = errorKey(apiError);
-                    lastErrorDetail = apiError.code() + ": " + apiError.getMessage();
+            synchronized (this) {
+                if (generation.get() != gen || !started.get()) {
+                    return;
                 }
-                return;
+                if (throwable != null) {
+                    PingApi.ApiException apiError = PingApi.unwrap(throwable);
+                    ToolsClient.LOGGER.warn("标点发送失败（已保留本地占位）: {} {}",
+                            apiError.code(), apiError.getMessage());
+                    if (apiError.needsReauth()) {
+                        handleUnauthorized(gen, failures.incrementAndGet());
+                    } else {
+                        lastErrorKey = errorKey(apiError);
+                        lastErrorDetail = apiError.code() + ": " + apiError.getMessage();
+                    }
+                    return;
+                }
+                // 成功：用服务端返回的 id/seq/serverTime/expiresAt 合并出"权威标点"原子替换本地占位
+                String serverId = PingCodec.optString(response, "id", "");
+                if (serverId.isBlank()) {
+                    serverId = localPing.id();
+                }
+                long seq = PingCodec.optLong(response, "seq", localPing.seq());
+                long serverTime = PingCodec.optLong(response, "serverTime", localPing.serverTime());
+                if (serverTime > 0L) {
+                    store.syncClock(serverTime);
+                }
+                long expiresAt = PingCodec.optLong(response, "expiresAt", localPing.expiresAt());
+                if (expiresAt <= serverTime) {
+                    expiresAt = localPing.expiresAt();
+                }
+                PingData confirmed = new PingData(
+                        serverId, seq, localPing.playerUuid(), localPing.playerName(),
+                        localPing.dimension(), localPing.x(), localPing.y(), localPing.z(),
+                        localPing.kind(), localPing.targetUuid(), localPing.targetName(),
+                        localPing.targetType(), localPing.blockPos(), serverTime, expiresAt, false);
+                store.replaceIfPresent(localPing.id(), confirmed);
+                lastErrorKey = "";
+                failures.set(0L);
             }
-            // 成功：用服务端返回的 id/seq/serverTime/expiresAt 合并出"权威标点"替换本地占位。
-            // 注意 POST 响应只有 id/seq/时间（没有坐标/玩家），所以不能直接 decodePing 整条，
-            // 必须拿本地那条的数据 + 服务端分配的元数据拼一条。
-            String serverId = PingCodec.optString(response, "id", "");
-            if (serverId.isBlank()) {
-                serverId = localPing.id();
-            }
-            long seq = PingCodec.optLong(response, "seq", localPing.seq());
-            long serverTime = PingCodec.optLong(response, "serverTime", localPing.serverTime());
-            if (serverTime > 0L) {
-                store.syncClock(serverTime);
-            }
-            long expiresAt = PingCodec.optLong(response, "expiresAt", localPing.expiresAt());
-            if (expiresAt <= serverTime) {
-                expiresAt = localPing.expiresAt();
-            }
-            PingData confirmed = new PingData(
-                    serverId, seq, localPing.playerUuid(), localPing.playerName(),
-                    localPing.dimension(), localPing.x(), localPing.y(), localPing.z(),
-                    localPing.kind(), localPing.targetUuid(), localPing.targetName(),
-                    localPing.targetType(), localPing.blockPos(), serverTime, expiresAt, false);
-            store.remove(localPing.id());
-            store.put(confirmed);
-            lastErrorKey = "";
-            failures.set(0L);
         });
         return localPing;
     }
@@ -462,50 +463,66 @@ public final class PingRelay {
         currentApi.pollPings(roomId, since, timeout, filterDimension)
                 .whenComplete((response, throwable) -> {
                     // 只解除「自己这一代」的登记：旧代次迟到回调不会把新会话的标志清掉。
-                    // 旧写法把 set(false) 放在代次检查之前，会导致并发长轮询倍增（见 PollGuard）。
                     polling.finish(gen);
-                    if (generation.get() != gen || !started.get()) {
-                        return;
+                    long delay;
+                    synchronized (this) {
+                        if (generation.get() != gen || !started.get()) {
+                            return;
+                        }
+                        if (throwable != null) {
+                            PingApi.ApiException apiError = PingApi.unwrap(throwable);
+                            onFailure(gen, apiError, false);
+                            return;
+                        }
+                        PingCodec.PollResult result = PingCodec.decodePollResponse(response);
+                        if (result.serverTime() > 0L) {
+                            store.syncClock(result.serverTime());
+                        }
+                        // 使用请求快照 since 比较（且仅当响应确实包含 seq），避免并发 sendPing 或空 2xx 误判房间重置
+                        if (result.hasSeq() && PingStore.isRoomReset(result.seq(), since)) {
+                            ToolsClient.LOGGER.debug("检测到房间序号回退（{} < {}），重置游标",
+                                    result.seq(), since);
+                            store.resetCursor();
+                            store.clearOthers(ClientContext.selfUuid());
+                        }
+                        List<PingData> received = result.pings();
+                        if (settings.isDebugLogging()) {
+                            ToolsClient.LOGGER.info("标点长轮询：since={} seq={} 收到 {} 条",
+                                    since, result.seq(), received.size());
+                        }
+                        if (!received.isEmpty()) {
+                            UUID selfId = ClientContext.selfUuid();
+                            PingSettings currentSettings = settings;
+                            List<PingData> accepted = new java.util.ArrayList<>(received.size());
+                            List<PingData> others = new java.util.ArrayList<>(received.size());
+                            for (PingData p : received) {
+                                if (p == null) {
+                                    continue;
+                                }
+                                if (!p.isOwn(selfId) && currentSettings.isPlayerMuted(p.playerUuid(), p.playerName())) {
+                                    // 仍推进 seq 游标，但不入库不渲染，防止被屏蔽者刷屏挤掉队友标点
+                                    store.advanceCursor(p.seq());
+                                    continue;
+                                }
+                                accepted.add(p);
+                                if (!p.isOwn(selfId)) {
+                                    others.add(p);
+                                }
+                            }
+                            if (!accepted.isEmpty()) {
+                                store.putAll(accepted);
+                            }
+                            if (!others.isEmpty()) {
+                                PingService.getInstance().onRemotePings(others);
+                            }
+                        }
+                        failures.set(0L);
+                        retryToken.incrementAndGet();
+                        nextRetryAtMs = 0L;
+                        lastErrorKey = "";
+                        long elapsed = System.currentTimeMillis() - pollStartedAt;
+                        delay = Math.max(0L, MIN_POLL_INTERVAL_MS - elapsed);
                     }
-                    if (throwable != null) {
-                        PingApi.ApiException apiError = PingApi.unwrap(throwable);
-                        onFailure(gen, apiError, false);
-                        return;
-                    }
-                    PingCodec.PollResult result = PingCodec.decodePollResponse(response);
-                    if (result.serverTime() > 0L) {
-                        store.syncClock(result.serverTime());
-                    }
-                    // 房间被回收后重建：seq 归零。如果还拿着旧 since，会永远收不到新标点。
-                    // 判定包含 seq==0：后端对"不存在的房间"就返回 seq=0（create=False），
-                    // 而"房间被回收、只剩自己在线、还没人发标点"时恰好一直是 0 —— 少了这一支
-                    // 客户端会永久收不到标点（判定逻辑见 PingStore#isRoomReset，有单测）。
-                    if (PingStore.isRoomReset(result.seq(), store.lastSeq())) {
-                        ToolsClient.LOGGER.debug("检测到房间序号回退（{} < {}），重置游标",
-                                result.seq(), store.lastSeq());
-                        // 房间被回收后 seq 归零：游标必须一起归零，否则之后每次都带旧的高位
-                        // since，服务端永远不返回新标点（只能退服恢复）。
-                        store.resetCursor();
-                        store.clearOthers(ClientContext.selfUuid());
-                    }
-                    List<PingData> received = result.pings();
-                    if (settings.isDebugLogging()) {
-                        // 调试日志开关（设置界面里的"调试日志"）：只打摘要，不刷屏、不含凭据
-                        ToolsClient.LOGGER.info("标点长轮询：since={} seq={} 收到 {} 条",
-                                since, result.seq(), received.size());
-                    }
-                    if (!received.isEmpty()) {
-                        store.putAll(received);
-                        // 别人刚标的点：给个提示音（由 UI 层消费）
-                        PingService.getInstance().onRemotePings(received);
-                    }
-                    failures.set(0L);
-                    nextRetryAtMs = 0L;
-                    lastErrorKey = "";
-                    // 下一次长轮询：正常情况下服务端会阻塞到有数据/超时；但如果后端/反代
-                    // 立刻返回 200（忽略 timeout），这里没有地板就会变成全速请求风暴。
-                    long elapsed = System.currentTimeMillis() - pollStartedAt;
-                    long delay = Math.max(0L, MIN_POLL_INTERVAL_MS - elapsed);
                     if (delay > 0L) {
                         CompletableFuture.delayedExecutor(delay, TimeUnit.MILLISECONDS)
                                 .execute(() -> pollLoop(gen));
@@ -522,22 +539,23 @@ public final class PingRelay {
             return;
         }
         bridge.ensureSession().whenComplete((session, throwable) -> {
-            if (generation.get() != gen) {
-                return;
+            synchronized (this) {
+                if (generation.get() != gen || !started.get()) {
+                    return;
+                }
+                if (throwable != null) {
+                    onFailure(gen, authError(throwable), true);
+                    return;
+                }
+                if (session == null || session.token() == null || session.token().isBlank()) {
+                    onFailure(gen, new PingApi.ApiException(-1, "no_session", "未获取到时装会话"), true);
+                    return;
+                }
+                currentApi.setToken(session.token());
+                state = State.ONLINE;
+                retryToken.incrementAndGet();
+                nextRetryAtMs = 0L;
             }
-            if (throwable != null) {
-                onFailure(gen, authError(throwable), true);
-                return;
-            }
-            if (session == null || session.token() == null || session.token().isBlank()) {
-                onFailure(gen, new PingApi.ApiException(-1, "no_session", "未获取到时装会话"), true);
-                return;
-            }
-            currentApi.setToken(session.token());
-            state = State.ONLINE;
-            // 不在这里清零 failures：如果认证成功但随后的请求仍然 401/失败，清零会让退避
-            // 永远从 1 秒重新开始（持续 401 时变成每秒一轮）。真正恢复由 pollLoop 成功时清零。
-            nextRetryAtMs = 0L;
             pollLoop(gen);
         });
     }
@@ -548,19 +566,19 @@ public final class PingRelay {
      * <p>冷却窗口内的 401 不再清会话（避免认证风暴 + 连带清掉时装同步的 token），
      * 而是按普通失败退避；退避序列会继续上升，不会每秒重试。
      */
-    private void handleUnauthorized(long gen, long count) {
+    private synchronized void handleUnauthorized(long gen, long count) {
+        if (generation.get() != gen || !started.get()) {
+            return;
+        }
+        // 401 后立即清除失效 token，避免冷却期重试继续带着旧 token 轮询
+        PingApi currentApi = api;
+        if (currentApi != null) {
+            currentApi.setToken(null);
+        }
         long now = System.currentTimeMillis();
         if (!authResetCooldown.tryAcquire(now)) {
-            // CAS 闸门：sendPing 与 pollLoop 的 401 回调并发到达时只有一个能作废共享会话，
-            // 避免两次穿透冷却、连带清掉时装同步层的 token（N14 的并发实现竞态）。
             state = State.DEGRADED;
-            scheduleRetry(gen, count, () -> {
-                if (hasToken()) {
-                    pollLoop(gen);
-                } else {
-                    authenticateAndPoll(gen);
-                }
-            });
+            scheduleRetry(gen, count, () -> authenticateAndPoll(gen));
             return;
         }
         bridge.invalidateSession();
@@ -619,13 +637,18 @@ public final class PingRelay {
         scheduleRetryAfter(gen, delay, action);
     }
 
-    /** 固定延迟的重试（确定性错误用，不走指数退避）。 */
+    /** 固定延迟的重试（通过 retryToken 防止旧重试任务或 tick 兜底重复触发）。 */
     private void scheduleRetryAfter(long gen, long delayMs, Runnable action) {
+        long token = retryToken.incrementAndGet();
         nextRetryAtMs = System.currentTimeMillis() + delayMs;
         CompletableFuture.delayedExecutor(delayMs, TimeUnit.MILLISECONDS).execute(() -> {
             if (generation.get() != gen || !started.get()) {
                 return;
             }
+            if (!retryToken.compareAndSet(token, token + 1)) {
+                return;
+            }
+            nextRetryAtMs = 0L;
             action.run();
         });
     }
@@ -652,11 +675,11 @@ public final class PingRelay {
 
         if (state != State.ONLINE && nextRetryAtMs > 0L && System.currentTimeMillis() >= nextRetryAtMs) {
             long gen = generation.get();
+            retryToken.incrementAndGet();
             nextRetryAtMs = 0L;
             if (state == State.AUTHENTICATING) {
                 authenticateAndPoll(gen);
-            } else if (state == State.DEGRADED && settings.relayEnabled(bridge.fashionApiBaseUrl())) {
-                // 同上：没有 token 时补认证，有 token 才继续轮询
+            } else if (state == State.DEGRADED && bridge.available() && settings.relayEnabled(bridge.fashionApiBaseUrl())) {
                 if (hasToken()) {
                     pollLoop(gen);
                 } else {

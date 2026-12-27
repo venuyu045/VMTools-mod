@@ -202,9 +202,10 @@ public final class PingHighlightTracker {
         if (explicit != null) {
             int cx = explicit.getX() >> 4;
             int cz = explicit.getZ() >> 4;
-            if (level.getChunkSource().hasChunk(cx, cz) && !level.getBlockState(explicit).isAir()) {
-                return explicit;
+            if (!level.getChunkSource().hasChunk(cx, cz) || level.getBlockState(explicit).isAir()) {
+                return null;
             }
+            return explicit;
         }
         String pingId = ping.id();
         if (pingId != null && !pingId.isEmpty()) {

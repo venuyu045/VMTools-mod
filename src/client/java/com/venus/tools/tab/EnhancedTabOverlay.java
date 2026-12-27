@@ -7,7 +7,8 @@ import com.venus.tools.common.config.PingSettings;
 import com.venus.tools.common.config.TabPrefixMode;
 import com.venus.tools.common.config.ToolsConfig;
 import com.venus.tools.common.config.UiTheme;
-import com.venus.tools.common.gui.OakThemeRenderer;
+import com.venus.tools.common.gui.BlockThemeAssets;
+import com.venus.tools.common.gui.BlockThemeRenderer;
 import com.venus.tools.common.gui.ThemePalette;
 import com.venus.tools.common.gui.VanillaStyle;
 import com.venus.tools.common.gui.component.ToastWidget;
@@ -291,7 +292,8 @@ public final class EnhancedTabOverlay {
             scrollOffset = 0;
             return;
         }
-        int delta = (int) Math.round(verticalOffset) * ROW_STEP;
+        int stepRows = verticalOffset == 0 ? 0 : (int) Math.copySign(Math.max(1, Math.round(Math.abs(verticalOffset))) * 2, verticalOffset);
+        int delta = stepRows * ROW_STEP;
         scrollOffset = Math.max(0, Math.min(maxScrollOffset, scrollOffset - delta));
     }
 
@@ -335,11 +337,19 @@ public final class EnhancedTabOverlay {
         }
     }
 
+    private static int activeClipTop = 0;
+    private static int activeClipBottom = Integer.MAX_VALUE;
+
     private static void addHitbox(int x, int y, int w, int h, Runnable action) {
+        int cy0 = Math.max(y, activeClipTop);
+        int cy1 = Math.min(y + h, activeClipBottom);
+        if (cy1 <= cy0 || w <= 0) {
+            return;
+        }
         while (HITBOX_POOL.size() <= hitboxCount) {
             HITBOX_POOL.add(new ButtonHitbox());
         }
-        HITBOX_POOL.get(hitboxCount++).set(x, y, w, h, action);
+        HITBOX_POOL.get(hitboxCount++).set(x, cy0, w, cy1 - cy0, action);
     }
 
     private static void addRightHitbox(int x, int y, int w, int h, Runnable action) {
@@ -501,7 +511,7 @@ public final class EnhancedTabOverlay {
         boolean interactive = TabInteractionState.isInteractive();
         boolean showFullInline = interactive && prefixMode == TabPrefixMode.RIGHT_CLICK_DETAIL;
         int maxCols = screenWidth >= 580 && items.size() > 12 ? 2 : 1;
-        int colW = interactive ? (showFullInline ? 276 : 236) : 204;
+        int colW = interactive ? (showFullInline ? 292 : 254) : 208;
         if (maxCols == 2 && colW * 2 + 24 > screenWidth - 20) {
             maxCols = 1;
         }
@@ -527,7 +537,7 @@ public final class EnhancedTabOverlay {
         int panelY = Math.max(10, Math.min(28, (screenH - panelH) / 4));
 
         ThemePalette palette = VanillaStyle.palette();
-        boolean oak = VanillaStyle.isOakTheme();
+        BlockThemeAssets.BlockThemeStyle s = BlockThemeRenderer.style();
         Font font = mc.font;
 
         double mouseX = interactive && mc.mouseHandler != null
@@ -537,14 +547,11 @@ public final class EnhancedTabOverlay {
 
         drawTabPanel(graphics, palette, panelX, panelY, panelW, panelH);
 
-        // 顶部统计栏（复用缓存 summary，高对比度阴影白字/暖金字）
-        int headerTitleColor = oak ? 0xFFFCE8B2 : COLOR_TEXT_BRIGHT;
-        drawHudText(graphics, font, cachedSummary, panelX + PANEL_PAD, panelY + 7, headerTitleColor);
+        // 顶部统计栏
+        drawHudText(graphics, font, cachedSummary, panelX + PANEL_PAD, panelY + 7, s.tabHeaderTitle());
 
         String modeTag = interactive ? "已展开 · 右键关闭" : "右键展开";
-        int modeColor = oak
-                ? (interactive ? 0xFFFCD34D : 0xFFEAD6AE)
-                : (interactive ? palette.accent() : COLOR_TEXT_SUB);
+        int modeColor = interactive ? s.tabHeaderActive() : s.tabHeaderSub();
         int modeW = font.width(modeTag);
         drawHudText(graphics, font, modeTag, panelX + panelW - PANEL_PAD - modeW, panelY + 7, modeColor);
 
@@ -552,16 +559,28 @@ public final class EnhancedTabOverlay {
         int bodyX = panelX + PANEL_PAD;
         int bodyY = panelY + HEADER_H + 3;
         int bodyBottom = bodyY + bodyH;
-        if (oak) {
-            OakThemeRenderer.drawParchmentPanel(graphics, bodyX - 2, bodyY - 1,
-                    panelW - PANEL_PAD * 2 + 4, bodyH + 2, 0.98f);
-        }
+        BlockThemeRenderer.drawSheetPanel(graphics, bodyX - 2, bodyY - 1,
+                panelW - PANEL_PAD * 2 + 4, bodyH + 2, 0.98f);
+        activeClipTop = bodyY;
+        activeClipBottom = bodyBottom;
         graphics.enableScissor(panelX + 2, bodyY, panelX + panelW - 2, bodyBottom);
         try {
             renderItems(mc, graphics, font, palette, cfg, items, maxCols,
                     bodyX, bodyY, bodyBottom, innerColW, interactive, showFullInline, showAfk, mouseX, mouseY, nowMs);
         } finally {
             graphics.disableScissor();
+            activeClipTop = 0;
+            activeClipBottom = Integer.MAX_VALUE;
+        }
+        // 可滚动时绘制极简滚动条，方便判断长列表位置
+        if (maxScrollOffset > 0 && bodyH > 16) {
+            int barX = panelX + panelW - 4;
+            int trackY = bodyY + 2;
+            int trackH = bodyH - 4;
+            int thumbH = Math.min(trackH, Math.max(10, trackH * trackH / (trackH + maxScrollOffset)));
+            int thumbY = trackY + (trackH - thumbH) * scrollOffset / maxScrollOffset;
+            graphics.fill(barX, trackY, barX + 2, trackY + trackH, s.sheetDivider());
+            graphics.fill(barX, thumbY, barX + 2, thumbY + thumbH, s.sheetAccent());
         }
 
         // 详情面板（仅在 RIGHT_CLICK_DETAIL 模式且左键选中玩家行时显示）
@@ -573,15 +592,13 @@ public final class EnhancedTabOverlay {
 
         // 底部提示栏
         int footerY = panelY + panelH - FOOTER_H;
-        graphics.fill(panelX + 6, footerY, panelX + panelW - 6, footerY + 1,
-                oak ? 0xFF8C5D33 : 0x33FFFFFF);
+        graphics.fill(panelX + 6, footerY, panelX + panelW - 6, footerY + 1, s.headerDividerLight());
         String tpCmd = cfg.getWaypoint().getQuickTeleportCommand();
         int scrollPct = (maxScrollOffset > 0 && interactive)
                 ? Math.round(scrollOffset * 100f / maxScrollOffset) : -1;
         int hintMaxW = panelW - PANEL_PAD * 2;
         String trimmedHint = resolveTrimmedHint(font, interactive, prefixMode, tpCmd, scrollPct, hintMaxW);
-        drawCenteredHudText(graphics, font, trimmedHint, panelX + panelW / 2, footerY + 4,
-                oak ? 0xFFEAD6AE : COLOR_TEXT_SUB);
+        drawCenteredHudText(graphics, font, trimmedHint, panelX + panelW / 2, footerY + 4, s.tabHeaderSub());
 
         // 悬停方案：在列表外绘制悬浮提示，展示所在服务器与组织
         if (interactive && prefixMode == TabPrefixMode.HOVER_TOOLTIP && hoveredRowEntry != null) {
@@ -589,10 +606,13 @@ public final class EnhancedTabOverlay {
                     (int) Math.round(mouseX), (int) Math.round(mouseY), hoveredRowEntry, nowMs);
         }
 
-        // 若有服务器自定义 Header / Footer（如小游戏计分板提示），在 Tab 底部淡雅附加
+        // 若有服务器自定义 Header / Footer（如小游戏计分板提示），在 Tab 底部淡雅附加（带半透明衬底保证亮天空可读）
         if (serverFooter != null && !serverFooter.getString().isBlank() && panelY + panelH + 14 < screenH) {
-            drawCenteredHudText(graphics, font, serverFooter, screenWidth / 2,
-                    panelY + panelH + 4, 0xE6FFFFFF);
+            int fw = font.width(serverFooter) + 12;
+            int fx = (screenWidth - fw) / 2;
+            int fy = panelY + panelH + 3;
+            graphics.fill(fx, fy - 1, fx + fw, fy + font.lineHeight + 2, 0x990C1018);
+            drawCenteredHudText(graphics, font, serverFooter, screenWidth / 2, fy + 1, 0xF0FFFFFF);
         }
 
         return true;
@@ -703,20 +723,15 @@ public final class EnhancedTabOverlay {
                                           Font font,
                                           int x, int y, int w,
                                           SectionBanner banner) {
-        boolean oak = VanillaStyle.isOakTheme();
-        int barColor = oak
-                ? (banner.badgeColor() == COLOR_BOT ? 0xFF6D28D9 : 0xFF15803D)
-                : banner.badgeColor();
+        BlockThemeAssets.BlockThemeStyle s = BlockThemeRenderer.style();
+        int barColor = banner.badgeColor() == COLOR_BOT
+                ? (s.sheetTextShadow() ? 0xFFA78BFA : 0xFF6D28D9)
+                : s.sheetAccent();
         graphics.fill(x, y + 2, x + 2, y + SECTION_HEADER_H - 3, barColor);
-        if (oak) {
-            VanillaStyle.drawSlotText(graphics, font, banner.title(), x + 6, y + 3, OakThemeRenderer.PARCHMENT_TEXT);
-        } else {
-            drawHudText(graphics, font, banner.title(), x + 6, y + 3, COLOR_TEXT_SUB);
-        }
+        VanillaStyle.drawSlotText(graphics, font, banner.title(), x + 6, y + 3, s.sheetText());
         int lineStart = x + 10 + font.width(banner.title());
         if (lineStart < x + w - 4) {
-            graphics.fill(lineStart, y + SECTION_HEADER_H / 2, x + w - 2, y + SECTION_HEADER_H / 2 + 1,
-                    oak ? OakThemeRenderer.PARCHMENT_DIVIDER : 0x26FFFFFF);
+            graphics.fill(lineStart, y + SECTION_HEADER_H / 2, x + w - 2, y + SECTION_HEADER_H / 2 + 1, s.sheetDivider());
         }
     }
 
@@ -734,38 +749,29 @@ public final class EnhancedTabOverlay {
                                       boolean showAfkStatus,
                                       double mouseX,
                                       double mouseY) {
-        boolean oak = VanillaStyle.isOakTheme();
+        BlockThemeAssets.BlockThemeStyle s = BlockThemeRenderer.style();
+        boolean darkSheet = s.sheetTextShadow();
         boolean isBot = cached.presence != null && cached.presence.bot();
         boolean isAfk = cached.presence != null && cached.presence.afk();
-        boolean hovered = interactive && mouseX >= x && mouseX < x + w && mouseY >= y && mouseY < y + ROW_H;
+        boolean hovered = interactive
+                && mouseY >= activeClipTop && mouseY < activeClipBottom
+                && mouseX >= x && mouseX < x + w && mouseY >= y && mouseY < y + ROW_H;
         boolean selected = interactive && Objects.equals(selectedDetailKey, cached.cacheKey);
         if (hovered) {
             hoveredRowEntry = cached;
         }
-        int indicator = oak
-                ? (isBot ? 0xFF6D28D9 : (isAfk ? 0xFFB45309 : 0xFF15803D))
-                : (isBot ? COLOR_BOT : (isAfk ? COLOR_AFK : COLOR_ONLINE));
-        if (oak) {
-            if (selected) {
-                graphics.fill(x + 1, y + 1, x + w - 1, y + ROW_H - 1, 0x38D99A26);
-                graphics.fill(x + 2, y + 3, x + 4, y + ROW_H - 3, 0xFFB45309);
-            } else if (hovered) {
-                graphics.fill(x + 1, y + 1, x + w - 1, y + ROW_H - 1, 0x28D99A26);
-                graphics.fill(x + 2, y + 3, x + 4, y + ROW_H - 3, indicator);
-            } else {
-                graphics.fill(x + 1, y + 1, x + w - 1, y + ROW_H - 1, 0x128A6234);
-            }
+        int botCol = darkSheet ? 0xFFA78BFA : 0xFF6D28D9;
+        int afkCol = darkSheet ? 0xFFFBBF24 : 0xFFB45309;
+        int onCol = darkSheet ? 0xFF34D399 : 0xFF15803D;
+        int indicator = isBot ? botCol : (isAfk ? afkCol : onCol);
+        if (selected) {
+            graphics.fill(x + 1, y + 1, x + w - 1, y + ROW_H - 1, s.listHighlightBg());
+            graphics.fill(x + 2, y + 3, x + 4, y + ROW_H - 3, indicator);
+        } else if (hovered) {
+            graphics.fill(x + 1, y + 1, x + w - 1, y + ROW_H - 1, s.listHoverBg());
+            graphics.fill(x + 2, y + 3, x + 4, y + ROW_H - 3, indicator);
         } else {
-            if (selected) {
-                VanillaStyle.roundedFill(graphics, x + 1, y + 1, w - 2, ROW_H - 2, 2,
-                        VanillaStyle.withAlpha(palette.accent(), 0.24f));
-                VanillaStyle.roundedFill(graphics, x + 2, y + 3, 2, ROW_H - 6, 1, palette.accent());
-            } else if (hovered) {
-                VanillaStyle.roundedFill(graphics, x + 1, y + 1, w - 2, ROW_H - 2, 2, 0x26FFFFFF);
-                VanillaStyle.roundedFill(graphics, x + 2, y + 3, 2, ROW_H - 6, 1, indicator);
-            } else {
-                VanillaStyle.roundedFill(graphics, x + 1, y + 1, w - 2, ROW_H - 2, 2, 0x16000000);
-            }
+            graphics.fill(x + 1, y + 1, x + w - 1, y + ROW_H - 1, darkSheet ? 0x16FFFFFF : 0x128A6234);
         }
         if (showFullInline) {
             // 先注册整行左键详情命中区，后续按钮（传送/屏蔽）后注册会优先命中
@@ -782,12 +788,7 @@ public final class EnhancedTabOverlay {
         // 2. 状态徽标（按分钟桶缓存挂机时长字符串）
         if (showAfkStatus) {
             String badge = cached.afkBadge(nowMs);
-            int badgeColor = indicator;
-            if (oak) {
-                VanillaStyle.drawSlotText(graphics, font, badge, curX, y + 5, badgeColor);
-            } else {
-                drawHudText(graphics, font, badge, curX, y + 5, badgeColor);
-            }
+            VanillaStyle.drawSlotText(graphics, font, badge, curX, y + 5, indicator);
             curX += font.width(badge) + 4;
         }
 
@@ -803,7 +804,8 @@ public final class EnhancedTabOverlay {
             int muteX = rightEdge - muteW;
             int btnY = y + 2;
             int btnH = ROW_H - 4;
-            boolean muteHover = mouseX >= muteX && mouseX < muteX + muteW && mouseY >= btnY && mouseY < btnY + btnH;
+            boolean inClipY = mouseY >= activeClipTop && mouseY < activeClipBottom;
+            boolean muteHover = inClipY && mouseX >= muteX && mouseX < muteX + muteW && mouseY >= btnY && mouseY < btnY + btnH;
             drawMiniButton(graphics, font, palette, muteX, btnY, muteW, btnH, muteLabel, muteHover, muted);
             addHitbox(muteX, btnY, muteW, btnH, cached.muteAction);
             rightEdge = muteX - 3;
@@ -811,41 +813,26 @@ public final class EnhancedTabOverlay {
             String tpLabel = "传送";
             int tpW = Math.max(26, font.width(tpLabel) + 8);
             int tpX = rightEdge - tpW;
-            boolean tpHover = mouseX >= tpX && mouseX < tpX + tpW && mouseY >= btnY && mouseY < btnY + btnH;
+            boolean tpHover = inClipY && mouseX >= tpX && mouseX < tpX + tpW && mouseY >= btnY && mouseY < btnY + btnH;
             drawMiniButton(graphics, font, palette, tpX, btnY, tpW, btnH, tpLabel, tpHover, false);
             addHitbox(tpX, btnY, tpW, btnH, cached.tpAction);
             rightEdge = tpX - 4;
         }
 
-        // 延迟显示（已缓存字符串）
         int ms = cached.latencyMs;
         String pingText = cached.latencyText;
-        int pingColor;
-        if (oak) {
-            pingColor = ms < 0 ? OakThemeRenderer.PARCHMENT_MUTED
-                    : (ms < 100 ? 0xFF15803D : (ms < 220 ? 0xFFB45309 : 0xFFB91C1C));
-        } else {
-            pingColor = ms < 0 ? COLOR_TEXT_SUB
-                    : (ms < 100 ? COLOR_ONLINE : (ms < 220 ? COLOR_AFK : 0xFFFB7185));
-        }
+        int badCol = darkSheet ? 0xFFFB7185 : 0xFFB91C1C;
+        int pingColor = ms < 0 ? s.sheetMuted()
+                : (ms < 100 ? onCol : (ms < 220 ? afkCol : badCol));
         int pingW = font.width(pingText);
-        if (oak) {
-            VanillaStyle.drawSlotText(graphics, font, pingText, rightEdge - pingW, y + 5, pingColor);
-        } else {
-            drawHudText(graphics, font, pingText, rightEdge - pingW, y + 5, pingColor);
-        }
+        VanillaStyle.drawSlotText(graphics, font, pingText, rightEdge - pingW, y + 5, pingColor);
         rightEdge -= pingW + 5;
 
-        // 4. 玩家名字：默认显示干净玩家名；详情方案下交互态展示完整服标+组织+名字
+        // 4. 玩家名字
         int nameMaxW = Math.max(20, rightEdge - curX);
         String shown = cached.clippedName(font, nameMaxW, showFullInline);
-        if (oak) {
-            int nameColor = isAfk ? 0xFF6B4E32 : OakThemeRenderer.PARCHMENT_TEXT;
-            VanillaStyle.drawSlotText(graphics, font, shown, curX, y + 5, nameColor);
-        } else {
-            int nameColor = isAfk ? COLOR_TEXT_AFK : COLOR_TEXT_BRIGHT;
-            drawHudText(graphics, font, shown, curX, y + 5, nameColor);
-        }
+        int nameColor = isAfk ? s.tabAfkNameColor() : s.sheetText();
+        VanillaStyle.drawSlotText(graphics, font, shown, curX, y + 5, nameColor);
     }
 
     private static void drawMiniButton(GuiGraphicsExtractor graphics,
@@ -855,43 +842,22 @@ public final class EnhancedTabOverlay {
                                        String text,
                                        boolean hovered,
                                        boolean dangerActive) {
-        if (VanillaStyle.isOakTheme()) {
-            OakThemeRenderer.drawOakButton(graphics, x, y, w, h, hovered, false, dangerActive, true, null, 1.0f);
-            drawCenteredHudText(graphics, font, text, x + w / 2, y + (h - font.lineHeight) / 2,
-                    dangerActive ? 0xFFFFFFFF : 0xFFFCE8B2);
-            return;
-        }
-        int bg = dangerActive
-                ? (hovered ? 0xFFE11D48 : 0xCC9F1239)
-                : (hovered ? palette.accent() : 0xCC242C3A);
-        int border = dangerActive ? 0xFFFB7185 : (hovered ? palette.accent() : 0x55FFFFFF);
-        VanillaStyle.roundedPanel(graphics, x, y, w, h, 2, bg, bg, border);
-        drawCenteredHudText(graphics, font, text, x + w / 2, y + (h - font.lineHeight) / 2, COLOR_TEXT_BRIGHT);
+        BlockThemeAssets.BlockThemeStyle s = BlockThemeRenderer.style();
+        BlockThemeRenderer.drawButton(graphics, x, y, w, h, hovered, false, dangerActive, true, null, 1.0f);
+        drawCenteredHudText(graphics, font, text, x + w / 2, y + (h - font.lineHeight) / 2,
+                dangerActive ? 0xFFFFFFFF : s.tabHeaderTitle());
     }
 
     private static void drawTabPanel(GuiGraphicsExtractor graphics, ThemePalette palette,
                                      int x, int y, int w, int h) {
-        if (VanillaStyle.isOakTheme()) {
-            OakThemeRenderer.drawOakPanel(graphics, x, y, w, h, 0.96f);
-            OakThemeRenderer.drawWoodPlanks(graphics, x + 2, y + 2, w - 4, HEADER_H - 1,
-                    0xFF734724, 0xFF553418, 0.98f);
-            graphics.fill(x + 6, y + 4, x + 8, y + HEADER_H - 4, 0xFFF3C447);
-            graphics.fill(x + 2, y + HEADER_H, x + w - 2, y + HEADER_H + 1, 0xFF261407);
-            graphics.fill(x + 2, y + HEADER_H + 1, x + w - 2, y + HEADER_H + 2, 0xFF8C5D33);
-            OakThemeRenderer.drawGoldCorners(graphics, x, y, w, h, 1.0f);
-            return;
-        }
-        boolean lightTheme = palette.vanillaWidgets() || palette.theme() == UiTheme.IVORY_LIGHT;
-        int bgTop = lightTheme ? COLOR_HUD_BG_TOP : VanillaStyle.withAlpha(palette.panelBgTop(), 0.94f);
-        int bgBot = lightTheme ? COLOR_HUD_BG_BOT : VanillaStyle.withAlpha(palette.panelBgBottom(), 0.94f);
-        int hdrTop = lightTheme ? COLOR_HUD_HEADER_TOP : VanillaStyle.withAlpha(palette.headerBgTop(), 0.96f);
-        int hdrBot = lightTheme ? COLOR_HUD_HEADER_BOT : VanillaStyle.withAlpha(palette.headerBgBottom(), 0.96f);
-        int border = lightTheme ? 0x66FFFFFF : VanillaStyle.withAlpha(palette.accent(), 0.45f);
-
-        VanillaStyle.roundedPanel(graphics, x, y, w, h, 4, bgTop, bgBot, border);
-        VanillaStyle.roundedGradient(graphics, x + 1, y + 1, w - 2, HEADER_H - 1, 3, hdrTop, hdrBot, true, false);
-        graphics.fill(x + 6, y + 4, x + 8, y + HEADER_H - 4, palette.accent());
-        graphics.fill(x + 2, y + HEADER_H, x + w - 2, y + HEADER_H + 1, 0x33FFFFFF);
+        BlockThemeAssets.BlockThemeStyle s = BlockThemeRenderer.style();
+        BlockThemeRenderer.drawPanel(graphics, x, y, w, h, 0.96f);
+        BlockThemeRenderer.drawSurface(graphics, x + 2, y + 2, w - 4, HEADER_H - 1,
+                palette.headerBgTop(), palette.headerBgBottom(), 0.98f);
+        graphics.fill(x + 6, y + 4, x + 8, y + HEADER_H - 4, s.headerAccentBar());
+        graphics.fill(x + 2, y + HEADER_H, x + w - 2, y + HEADER_H + 1, s.headerDividerDark());
+        graphics.fill(x + 2, y + HEADER_H + 1, x + w - 2, y + HEADER_H + 2, s.headerDividerLight());
+        BlockThemeRenderer.drawCorners(graphics, x, y, w, h, 1.0f);
     }
 
     private static void drawDetailCard(GuiGraphicsExtractor graphics,
@@ -900,31 +866,21 @@ public final class EnhancedTabOverlay {
                                        int x, int y, int w, int h,
                                        CachedPlayerEntry entry,
                                        long nowMs) {
-        boolean oak = VanillaStyle.isOakTheme();
-        if (oak) {
-            OakThemeRenderer.drawParchmentPanel(graphics, x, y, w, h, 0.98f);
-            graphics.outline(x + 1, y + 1, Math.max(2, w - 2), Math.max(2, h - 2), 0xFFA67638);
-        } else {
-            VanillaStyle.roundedPanel(graphics, x, y, w, h, 3, 0xEE18202C, 0xEE121822,
-                    VanillaStyle.withAlpha(palette.accent(), 0.65f));
-        }
+        BlockThemeAssets.BlockThemeStyle s = BlockThemeRenderer.style();
+        BlockThemeRenderer.drawSheetPanel(graphics, x, y, w, h, 0.98f);
+        graphics.outline(x + 1, y + 1, Math.max(2, w - 2), Math.max(2, h - 2), s.tabActiveBorder());
         String fullTitle = entry.fullNameText.isEmpty() ? entry.name : entry.fullNameText;
         String serverLabel = entry.serverTag.isEmpty() ? "未标注" : entry.serverTag;
         String orgLabel = entry.orgTag.isEmpty() ? "未标注" : entry.orgTag;
         String statusText = entry.presence != null && entry.presence.bot()
                 ? ("假人" + (entry.presence.botOwner().isEmpty() ? "" : " · 主人: " + entry.presence.botOwner()))
-                : (entry.presence != null && entry.presence.afk() ? "挂机 " + entry.afkBadge(nowMs) : "在线");
+                : (entry.presence != null && entry.presence.afk() ? entry.afkBadge(nowMs) : "在线");
 
         String line1 = trimText(font, "完整名: " + fullTitle + "   (MCID: " + entry.name + ")", w - 16);
         String line2 = trimText(font, "服务器: " + serverLabel + "  ·  组织: " + orgLabel
                 + "  ·  状态: " + statusText + "  ·  延迟: " + entry.latencyText, w - 16);
-        if (oak) {
-            VanillaStyle.drawSlotText(graphics, font, line1, x + 8, y + 7, OakThemeRenderer.PARCHMENT_TEXT);
-            VanillaStyle.drawSlotText(graphics, font, line2, x + 8, y + 21, OakThemeRenderer.PARCHMENT_MUTED);
-        } else {
-            drawHudText(graphics, font, line1, x + 8, y + 7, COLOR_TEXT_BRIGHT);
-            drawHudText(graphics, font, line2, x + 8, y + 21, COLOR_TEXT_SUB);
-        }
+        VanillaStyle.drawSlotText(graphics, font, line1, x + 8, y + 7, s.sheetText());
+        VanillaStyle.drawSlotText(graphics, font, line2, x + 8, y + 21, s.sheetMuted());
     }
 
     private static void drawHoverTooltip(GuiGraphicsExtractor graphics,
@@ -956,18 +912,11 @@ public final class EnhancedTabOverlay {
         int by = Math.max(4, Math.min(screenH - boxH - 4, my + 12));
 
         graphics.nextStratum();
-        boolean oak = VanillaStyle.isOakTheme();
-        if (oak) {
-            OakThemeRenderer.drawOakPanel(graphics, bx, by, boxW, boxH, 0.98f);
-        } else {
-            VanillaStyle.roundedPanel(graphics, bx, by, boxW, boxH, 3, 0xF412161F, 0xF40C1017,
-                    VanillaStyle.withAlpha(palette.accent(), 0.85f));
-        }
+        BlockThemeAssets.BlockThemeStyle s = BlockThemeRenderer.style();
+        BlockThemeRenderer.drawPanel(graphics, bx, by, boxW, boxH, 0.98f);
         int ty = by + 5;
         for (int i = 0; i < lines.size(); i++) {
-            int color = oak
-                    ? (i == 0 ? 0xFFFCE8B2 : (i <= 2 ? 0xFFF3C447 : 0xFFD6B98C))
-                    : (i == 0 ? COLOR_TEXT_BRIGHT : (i <= 2 ? palette.accent() : COLOR_TEXT_SUB));
+            int color = i == 0 ? s.tabHeaderTitle() : (i <= 2 ? s.headerAccentBar() : s.tabHeaderSub());
             drawHudText(graphics, font, trimText(font, lines.get(i), boxW - 12), bx + 7, ty, color);
             ty += font.lineHeight + 2;
         }

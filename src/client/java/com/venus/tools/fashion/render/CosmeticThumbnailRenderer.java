@@ -130,23 +130,29 @@ public final class CosmeticThumbnailRenderer {
     public static void invalidate() {
         CARD_THUMBS.clear();
         FAILED_IDS.clear();
-        if (REGISTERED_TEXTURES.isEmpty()) {
-            return;
-        }
-        Set<Identifier> released = new java.util.HashSet<>();
-        try {
-            Minecraft mc = Minecraft.getInstance();
-            TextureManager tm = mc == null ? null : mc.getTextureManager();
-            if (tm != null) {
-                for (Identifier id : REGISTERED_TEXTURES) {
-                    tm.release(id);
-                    released.add(id);
-                }
+        synchronized (LOCK) {
+            if (REGISTERED_TEXTURES.isEmpty()) {
+                return;
             }
-        } catch (Throwable t) {
-            ToolsClient.LOGGER.debug("释放 3D 缩略图纹理失败: {}", t.toString());
-        } finally {
-            REGISTERED_TEXTURES.removeAll(released);
+            Set<Identifier> released = new java.util.HashSet<>();
+            try {
+                Minecraft mc = Minecraft.getInstance();
+                TextureManager tm = mc == null ? null : mc.getTextureManager();
+                if (tm != null) {
+                    for (Identifier id : REGISTERED_TEXTURES) {
+                        try {
+                            tm.release(id);
+                            released.add(id);
+                        } catch (Throwable t) {
+                            ToolsClient.LOGGER.debug("释放 3D 缩略图纹理失败 {}: {}", id, t.toString());
+                        }
+                    }
+                }
+            } catch (Throwable t) {
+                ToolsClient.LOGGER.debug("获取 TextureManager 失败: {}", t.toString());
+            } finally {
+                REGISTERED_TEXTURES.removeAll(released);
+            }
         }
     }
 
@@ -204,18 +210,13 @@ public final class CosmeticThumbnailRenderer {
             return null;
         }
 
-        // 2) 读取主贴图与可选自发光贴图
+        // 2) 读取主贴图与可选自发光贴图（先校验 PNG IHDR 尺寸，防止解压炸弹 OOM）
         NativeImage texImg = null;
         NativeImage emImg = null;
         try {
-            try (InputStream in = Files.newInputStream(texFile)) {
-                texImg = NativeImage.read(in);
-            }
+            texImg = CosmeticAssets.readValidatedPng(texFile, CosmeticAssets.MAX_TEXTURE_PIXELS);
             int tw = texImg.getWidth();
             int th = texImg.getHeight();
-            if (tw <= 0 || th <= 0) {
-                return null;
-            }
             int[] texPixels = new int[tw * th];
             for (int y = 0; y < th; y++) {
                 for (int x = 0; x < tw; x++) {
@@ -228,16 +229,14 @@ public final class CosmeticThumbnailRenderer {
             int eh = 0;
             Path emFile = def.emissiveFile();
             if (emFile != null && Files.exists(emFile)) {
-                try (InputStream ein = Files.newInputStream(emFile)) {
-                    emImg = NativeImage.read(ein);
+                try {
+                    emImg = CosmeticAssets.readValidatedPng(emFile, CosmeticAssets.MAX_TEXTURE_PIXELS);
                     ew = emImg.getWidth();
                     eh = emImg.getHeight();
-                    if (ew > 0 && eh > 0 && (long) ew * eh <= 2048L * 2048L) {
-                        emPixels = new int[ew * eh];
-                        for (int y = 0; y < eh; y++) {
-                            for (int x = 0; x < ew; x++) {
-                                emPixels[y * ew + x] = emImg.getPixel(x, y);
-                            }
+                    emPixels = new int[ew * eh];
+                    for (int y = 0; y < eh; y++) {
+                        for (int x = 0; x < ew; x++) {
+                            emPixels[y * ew + x] = emImg.getPixel(x, y);
                         }
                     }
                 } catch (Throwable ignored) {

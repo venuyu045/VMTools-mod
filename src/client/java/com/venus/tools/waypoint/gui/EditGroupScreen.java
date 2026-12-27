@@ -177,7 +177,7 @@ public class EditGroupScreen extends Screen {
             onClose();
             return true;
         }
-        if (input.key() == InputConstants.KEY_RETURN) {
+        if (input.key() == InputConstants.KEY_RETURN || input.key() == InputConstants.KEY_NUMPADENTER) {
             saveGroup();
             return true;
         }

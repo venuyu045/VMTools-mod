@@ -28,6 +28,8 @@ public final class StringListConfigScreen extends Screen {
     private final List<String> items;
     private final Consumer<List<String>> onConfirm;
 
+    private int panelW = PANEL_W;
+    private int panelH = PANEL_H;
     private int panelX;
     private int panelY;
     private int listX;
@@ -48,21 +50,23 @@ public final class StringListConfigScreen extends Screen {
     @Override
     protected void init() {
         this.clearWidgets();
-        this.panelX = Math.max(4, (this.width - PANEL_W) / 2);
-        this.panelY = Math.max(4, (this.height - PANEL_H) / 2);
+        this.panelW = Math.min(PANEL_W, Math.max(160, this.width - 12));
+        this.panelH = Math.min(PANEL_H, Math.max(120, this.height - 12));
+        this.panelX = Math.max(2, (this.width - panelW) / 2);
+        this.panelY = Math.max(2, (this.height - panelH) / 2);
 
         this.listX = panelX + PADDING;
         this.listY = panelY + HEADER_H + 34;
-        this.listW = PANEL_W - PADDING * 2;
-        this.listH = PANEL_H - HEADER_H - 76;
+        this.listW = panelW - PADDING * 2;
+        this.listH = Math.max(24, panelH - HEADER_H - 72);
 
         // 顶部新增行
         int addBtnW = 54;
-        int boxW = listW - addBtnW - 4;
+        int boxW = Math.max(60, listW - addBtnW - 4);
         String prevInput = addBox != null ? addBox.getValue() : "";
         this.addBox = new EditBox(this.font, listX, panelY + HEADER_H + 8, boxW, 20, Component.literal("新增项"));
         this.addBox.setMaxLength(128);
-        this.addBox.setHint(Component.literal("输入新条目后点击添加…").withStyle(s -> s.withColor(VanillaStyle.MUTED_COLOR)));
+        this.addBox.setHint(Component.literal("输入新条目后按回车或点击添加…").withStyle(s -> s.withColor(0xFF9E9E9E)));
         this.addBox.setValue(prevInput);
         this.addRenderableWidget(this.addBox);
 
@@ -83,22 +87,22 @@ public final class StringListConfigScreen extends Screen {
                         items.remove(idx);
                         rebuildWidgets();
                     }
-                }, listX + listW - 48, ry + 1, 44, 18));
+                }, listX + listW - 52, ry + 1, 44, 18));
             }
         }
 
         // 底部保存 / 取消
-        int btnY = panelY + PANEL_H - 28;
-        int btnW = 90;
+        int btnY = panelY + panelH - 28;
+        int btnW = Math.min(90, (panelW - 28) / 2);
         this.addRenderableWidget(ThemedButton.create(Component.literal("确定"), b -> {
             if (onConfirm != null) {
                 onConfirm.accept(new ArrayList<>(items));
             }
             onClose();
-        }, panelX + PANEL_W / 2 - btnW - 6, btnY, btnW, 20).withAccented(true));
+        }, panelX + panelW / 2 - btnW - 6, btnY, btnW, 20).withAccented(true));
 
         this.addRenderableWidget(ThemedButton.create(Component.literal("取消"), b -> onClose(),
-                panelX + PANEL_W / 2 + 6, btnY, btnW, 20));
+                panelX + panelW / 2 + 6, btnY, btnW, 20));
     }
 
     private void addCurrentInput() {
@@ -110,9 +114,11 @@ public final class StringListConfigScreen extends Screen {
             ToastWidget.showWarning("条目内容不能为空");
             return;
         }
-        if (!items.contains(text)) {
-            items.add(text);
+        if (items.contains(text)) {
+            ToastWidget.showWarning("该条目已存在");
+            return;
         }
+        items.add(text);
         addBox.setValue("");
         this.scroll = maxScroll();
         rebuildWidgets();
@@ -129,10 +135,11 @@ public final class StringListConfigScreen extends Screen {
             return true;
         }
         int max = maxScroll();
-        if (max <= 0) {
+        if (max <= 0 || mouseX < listX || mouseX > listX + listW || mouseY < listY || mouseY > listY + listH) {
             return false;
         }
-        int next = Math.max(0, Math.min(max, scroll - (int) Math.round(scrollY) * ROW_H));
+        int step = scrollY == 0 ? 0 : (int) Math.copySign(Math.max(1, Math.round(Math.abs(scrollY))), scrollY) * ROW_H;
+        int next = Math.max(0, Math.min(max, scroll - step));
         if (next != scroll) {
             scroll = next;
             rebuildWidgets();
@@ -147,15 +154,21 @@ public final class StringListConfigScreen extends Screen {
             onClose();
             return true;
         }
+        if (addBox != null && addBox.isFocused()
+                && (event.key() == com.mojang.blaze3d.platform.InputConstants.KEY_RETURN
+                    || event.key() == com.mojang.blaze3d.platform.InputConstants.KEY_NUMPADENTER)) {
+            addCurrentInput();
+            return true;
+        }
         return super.keyPressed(event);
     }
 
     @Override
     public void extractRenderState(GuiGraphicsExtractor context, int mouseX, int mouseY, float delta) {
         context.fill(0, 0, this.width, this.height, VanillaStyle.overlayColor());
-        NineSliceRenderer.drawPanel(context, panelX, panelY, PANEL_W, PANEL_H, 1.0f);
-        NineSliceRenderer.drawHeader(context, panelX, panelY, PANEL_W, HEADER_H, 1.0f);
-        VanillaStyle.drawCenteredText(context, this.font, entryTitle, panelX + PANEL_W / 2,
+        NineSliceRenderer.drawPanel(context, panelX, panelY, panelW, panelH, 1.0f);
+        NineSliceRenderer.drawHeader(context, panelX, panelY, panelW, HEADER_H, 1.0f);
+        VanillaStyle.drawCenteredText(context, this.font, entryTitle, panelX + panelW / 2,
                 panelY + (HEADER_H - this.font.lineHeight) / 2, VanillaStyle.textColor());
 
         NineSliceRenderer.drawSlot(context, listX, listY, listW, listH, 1.0f);
@@ -166,16 +179,18 @@ public final class StringListConfigScreen extends Screen {
                         listX + listW / 2, listY + listH / 2 - 4, VanillaStyle.mutedTextColor());
             } else {
                 int visibleTop = listY + 3;
+                int visibleBottom = listY + listH - 3;
+                boolean inViewport = mouseX >= listX + 4 && mouseX <= listX + listW - 56
+                        && mouseY >= visibleTop && mouseY <= visibleBottom;
                 for (int i = 0; i < items.size(); i++) {
                     int ry = visibleTop + i * ROW_H - scroll;
                     if (ry + ROW_H < listY || ry > listY + listH) {
                         continue;
                     }
-                    boolean hovered = mouseX >= listX + 4 && mouseX <= listX + listW - 52
-                            && mouseY >= ry && mouseY <= ry + 20;
-                    VanillaStyle.listRow(context, listX + 2, ry, listW - 52, 20, hovered, false, 0);
+                    boolean hovered = inViewport && mouseY >= ry && mouseY <= ry + 20;
+                    VanillaStyle.listRow(context, listX + 2, ry, listW - 56, 20, hovered, false, 0);
                     String text = items.get(i);
-                    int maxTextW = listW - 64;
+                    int maxTextW = listW - 68;
                     if (this.font.width(text) > maxTextW) {
                         text = this.font.plainSubstrByWidth(text, Math.max(8, maxTextW - this.font.width("..."))) + "...";
                     }
@@ -184,6 +199,15 @@ public final class StringListConfigScreen extends Screen {
             }
         } finally {
             context.disableScissor();
+        }
+        int max = maxScroll();
+        if (max > 0 && listH > 12) {
+            int barX = listX + listW - 5;
+            int trackY = listY + 3;
+            int trackH = listH - 6;
+            int thumbH = Math.min(trackH, Math.max(10, trackH * trackH / (trackH + max)));
+            int thumbY = trackY + (trackH - thumbH) * scroll / max;
+            VanillaStyle.roundedFill(context, barX, thumbY, 3, thumbH, 1, VanillaStyle.scrollbarColor());
         }
 
         super.extractRenderState(context, mouseX, mouseY, delta);

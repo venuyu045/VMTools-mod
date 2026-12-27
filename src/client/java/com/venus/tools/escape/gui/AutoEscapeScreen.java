@@ -38,7 +38,7 @@ public class AutoEscapeScreen extends Screen {
     private static final int MIN_PANEL_W = 340;
     private static final int MAX_PANEL_W = 540;
     private static final int MIN_PANEL_H = 230;
-    private static final int MAX_PANEL_H = 310;
+    private static final int MAX_PANEL_H = 360;
     private static final int HEADER_HEIGHT = 28;
     private static final int FOOTER_HEIGHT = 32;
     private static final int PADDING = 10;
@@ -75,8 +75,12 @@ public class AutoEscapeScreen extends Screen {
 
     private EditBox voidThresholdField;
     private EditBox voidCommandField;
+    private EditBox voidConfirmCmdField;
+    private EditBox voidConfirmDelayField;
     private EditBox healthThresholdField;
     private EditBox healthCommandField;
+    private EditBox healthConfirmCmdField;
+    private EditBox healthConfirmDelayField;
 
     private boolean thresholdInvalidVoid = false;
     private boolean thresholdInvalidHealth = false;
@@ -95,23 +99,24 @@ public class AutoEscapeScreen extends Screen {
 
     @Override
     protected void init() {
-        this.panelW = Math.max(260, Math.min(MAX_PANEL_W, Math.max(MIN_PANEL_W, this.width - 24)));
-        this.panelH = Math.max(200, Math.min(MAX_PANEL_H, Math.max(MIN_PANEL_H, this.height - 24)));
-        this.panelX = Math.max(4, (this.width - panelW) / 2);
-        this.panelY = Math.max(4, (this.height - panelH) / 2);
+        this.panelW = Math.min(MAX_PANEL_W, Math.max(240, this.width - 12));
+        this.panelH = Math.min(MAX_PANEL_H, Math.max(180, this.height - 12));
+        this.panelX = Math.max(2, (this.width - panelW) / 2);
+        this.panelY = Math.max(2, (this.height - panelH) / 2);
 
-        // 顶部导航切换与关闭按钮（置于 Header 内）
+        // 顶部导航切换与关闭按钮（按面板宽度自适应，避免窄屏相互遮挡）
         int topBtnY = panelY + 4;
-        int navBtnW = 86;
-        int allSetBtnW = 66;
-        int closeBtnW = 54;
+        boolean compactHeader = panelW < 340;
+        int navBtnW = compactHeader ? 62 : 82;
+        int allSetBtnW = compactHeader ? 54 : 66;
+        int closeBtnW = compactHeader ? 42 : 52;
         this.addRenderableWidget(ThemedButton.create(
-                Component.literal("路径点管理"),
+                Component.literal(compactHeader ? "路径点" : "路径点管理"),
                 button -> switchToWaypoints(),
                 panelX + PADDING, topBtnY, navBtnW, 20));
 
         ThemedButton escapeTabBtn = ThemedButton.create(
-                Component.literal("逃逸小工具"),
+                Component.literal(compactHeader ? "逃逸" : "逃逸小工具"),
                 button -> {},
                 panelX + PADDING + navBtnW + 4, topBtnY, navBtnW, 20).withAccented(true);
         this.addRenderableWidget(escapeTabBtn);
@@ -166,17 +171,33 @@ public class AutoEscapeScreen extends Screen {
         yL += 22;
 
         String prevVoidCmd = voidCommandField != null ? voidCommandField.getValue() : vc.getCommand();
-        voidCommandField = makeField(leftFieldX, yL, fieldW, prevVoidCmd, "/ehomes home", 50,
+        voidCommandField = makeField(leftFieldX, yL, fieldW, prevVoidCmd, "/ehomes home", 64,
                 text -> AutoEscapeManager.getInstance().setCommand(text));
         this.addRenderableWidget(voidCommandField);
         yL += 22;
 
         this.voidAutoConfirmY = yL;
-        yL += 46;
+        yL += 17;
+        int delayW = 46;
+        int confirmCmdW = Math.max(40, fieldW - delayW - 4);
+        String prevVoidConfirmCmd = voidConfirmCmdField != null ? voidConfirmCmdField.getValue() : vc.getConfirmCommand();
+        voidConfirmCmdField = makeField(leftFieldX, yL, confirmCmdW, prevVoidConfirmCmd, "确认命令", 64,
+                text -> vc.setConfirmCommand(text));
+        this.addRenderableWidget(voidConfirmCmdField);
+        String prevVoidDelay = voidConfirmDelayField != null ? voidConfirmDelayField.getValue() : String.valueOf(vc.getConfirmDelay());
+        voidConfirmDelayField = makeField(leftFieldX + confirmCmdW + 4, yL, delayW, prevVoidDelay, "ms", 6, text -> {
+            try {
+                int ms = Integer.parseInt(text.trim());
+                vc.setConfirmDelay(AutoEscapeManager.safeConfirmDelayMs(ms));
+            } catch (NumberFormatException ignored) {
+            }
+        });
+        this.addRenderableWidget(voidConfirmDelayField);
+        yL += 42;
         this.voidLogX = leftCardX + 8;
-        this.voidLogY = yL;
+        this.voidLogY = Math.min(yL, cardY + cardH - 28);
         this.voidLogW = cardW - 16;
-        this.voidLogH = Math.max(28, cardY + cardH - 8 - yL);
+        this.voidLogH = Math.max(20, cardY + cardH - 6 - this.voidLogY);
 
         // 右卡（血量监控）控件布局
         int rightFieldX = rightCardX + 8 + labelColW;
@@ -200,33 +221,64 @@ public class AutoEscapeScreen extends Screen {
         yR += 22;
 
         String prevHealthCmd = healthCommandField != null ? healthCommandField.getValue() : hc.getCommand();
-        healthCommandField = makeField(rightFieldX, yR, fieldW, prevHealthCmd, "/home", 50,
+        healthCommandField = makeField(rightFieldX, yR, fieldW, prevHealthCmd, "/home", 64,
                 text -> HealthMonitorManager.getInstance().setCommand(text));
         this.addRenderableWidget(healthCommandField);
         yR += 22;
 
         this.healthAutoConfirmY = yR;
-        yR += 46;
+        yR += 17;
+        String prevHealthConfirmCmd = healthConfirmCmdField != null ? healthConfirmCmdField.getValue() : hc.getConfirmCommand();
+        healthConfirmCmdField = makeField(rightFieldX, yR, confirmCmdW, prevHealthConfirmCmd, "确认命令", 64,
+                text -> hc.setConfirmCommand(text));
+        this.addRenderableWidget(healthConfirmCmdField);
+        String prevHealthDelay = healthConfirmDelayField != null ? healthConfirmDelayField.getValue() : String.valueOf(hc.getConfirmDelay());
+        healthConfirmDelayField = makeField(rightFieldX + confirmCmdW + 4, yR, delayW, prevHealthDelay, "ms", 6, text -> {
+            try {
+                int ms = Integer.parseInt(text.trim());
+                hc.setConfirmDelay(AutoEscapeManager.safeConfirmDelayMs(ms));
+            } catch (NumberFormatException ignored) {
+            }
+        });
+        this.addRenderableWidget(healthConfirmDelayField);
+        yR += 42;
         this.healthLogX = rightCardX + 8;
-        this.healthLogY = yR;
+        this.healthLogY = Math.min(yR, cardY + cardH - 28);
         this.healthLogW = cardW - 16;
-        this.healthLogH = Math.max(28, cardY + cardH - 8 - yR);
+        this.healthLogH = Math.max(20, cardY + cardH - 6 - this.healthLogY);
 
-        // 底部保存按钮
-        int saveBtnW = 92;
+        // 底部保存与清空日志按钮
+        int saveBtnW = 84;
+        int clearLogBtnW = 64;
+        int saveBtnX = panelX + panelW - PADDING - saveBtnW;
+        int footerBtnY = panelY + panelH - FOOTER_HEIGHT + 6;
+        this.addRenderableWidget(ThemedButton.create(
+                Component.literal("清空日志"),
+                button -> {
+                    AutoEscapeManager.getInstance().clearLogs();
+                    HealthMonitorManager.getInstance().clearLogs();
+                    voidLogScroll = 0;
+                    healthLogScroll = 0;
+                    ToastWidget.showInfo("已清空触发日志");
+                },
+                saveBtnX - 6 - clearLogBtnW, footerBtnY, clearLogBtnW, 20));
         this.addRenderableWidget(ThemedButton.create(
                 Component.literal("保存配置"),
                 button -> {
+                    if (thresholdInvalidVoid || thresholdInvalidHealth) {
+                        ToastWidget.showError("阈值格式无效，请修正后再保存");
+                        return;
+                    }
                     saveAllConfigs();
                     ToastWidget.showSuccess("逃逸配置已保存");
                 },
-                panelX + panelW - PADDING - saveBtnW, panelY + panelH - FOOTER_HEIGHT + 6, saveBtnW, 20));
+                saveBtnX, footerBtnY, saveBtnW, 20).withAccented(true));
     }
 
     private EditBox makeField(int x, int y, int w, String value, String placeholder, int maxLen,
                               java.util.function.Consumer<String> listener) {
         EditBox field = new EditBox(this.font, x, y, w, 16, Component.literal(""));
-        field.setHint(Component.literal(placeholder).withStyle(s -> s.withColor(VanillaStyle.MUTED_COLOR)));
+        field.setHint(Component.literal(placeholder).withStyle(s -> s.withColor(0xFF9E9E9E)));
         field.setMaxLength(maxLen);
         field.setValue(value == null ? "" : value);
         field.setResponder(listener);
@@ -261,15 +313,12 @@ public class AutoEscapeScreen extends Screen {
 
         // 底栏提示与分隔线
         VanillaStyle.separator(context, panelX + 6, panelX + panelW - 6, panelY + panelH - FOOTER_HEIGHT);
-        drawText(context, "输入自动暂存；离开界面或点击「保存配置」保存",
+        int footerTextMaxW = Math.max(40, panelW - PADDING * 2 - 160);
+        drawText(context, trimToWidth("输入自动暂存；离开界面或点击「保存配置」落盘", footerTextMaxW),
                 panelX + PADDING, panelY + panelH - FOOTER_HEIGHT + 12, VanillaStyle.mutedTextColor());
 
         // 控件只在这里渲染一次
         super.extractRenderState(context, mouseX, mouseY, delta);
-        // 给当前激活页签画底边高亮，提升视觉辨识度
-        int activeTabX = panelX + PADDING + 86 + 4;
-        int activeTabY = panelY + 4;
-        context.fill(activeTabX + 1, activeTabY + 18, activeTabX + 85, activeTabY + 20, VanillaStyle.successColor());
         ToastWidget.render(context);
     }
 
@@ -303,34 +352,35 @@ public class AutoEscapeScreen extends Screen {
         drawText(context, isVoidCard ? "高度阈值：" : "血量阈值：", cbX, fieldStartY + 4, VanillaStyle.textColor());
         drawText(context, "逃逸命令：", cbX, fieldStartY + 26, VanillaStyle.textColor());
 
-        // 自动确认复选框
+        // 自动确认复选框与确认命令/延迟标签
         boolean acHovered = isCheckHovered(mouseX, mouseY, cbX, autoConfirmY, "自动发送确认命令");
         VanillaStyle.checkbox(context, cbX, autoConfirmY + 1, autoConfirm ? 1 : 0, acHovered);
         drawText(context, "自动发送确认命令", cbX + 14, autoConfirmY + 2,
                 autoConfirm ? VanillaStyle.successColor() : VanillaStyle.mutedTextColor());
+        drawText(context, "确认/延迟：", cbX, autoConfirmY + 21, VanillaStyle.mutedTextColor());
 
         // 实时状态行
-        int statusY = autoConfirmY + 18;
+        int statusY = autoConfirmY + 37;
         boolean invalid = isVoidCard ? thresholdInvalidVoid : thresholdInvalidHealth;
         if (invalid) {
             drawText(context, "阈值格式无效（请输入合法数字）", cbX, statusY, VanillaStyle.dangerColor());
         } else if (mc.player != null) {
             if (isVoidCard) {
                 double py = mc.player.getY();
-                double th = AutoEscapeManager.getInstance().getConfig().getThreshold();
-                boolean trig = py < th;
+                boolean trig = AutoEscapeManager.getInstance().isTriggered();
                 drawText(context, String.format("当前高度：Y=%.1f", py), cbX, statusY, VanillaStyle.textColor());
-                String st = trig ? "已触发" : "安全";
-                drawText(context, st, cx + cw - 8 - this.font.width(st), statusY,
-                        trig ? VanillaStyle.dangerColor() : VanillaStyle.successColor());
+                String st = !enabled ? "未启用" : (trig ? "已触发" : "安全");
+                int stColor = !enabled ? VanillaStyle.mutedTextColor()
+                        : (trig ? VanillaStyle.dangerColor() : VanillaStyle.successColor());
+                drawText(context, st, cx + cw - 8 - this.font.width(st), statusY, stColor);
             } else {
                 float hp = mc.player.getHealth();
-                double th = HealthMonitorManager.getInstance().getConfig().getThreshold();
-                boolean trig = hp < th;
+                boolean trig = HealthMonitorManager.getInstance().isTriggered();
                 drawText(context, String.format("当前生命：%.1f / 20", hp), cbX, statusY, VanillaStyle.textColor());
-                String st = trig ? "血量过低" : "正常";
-                drawText(context, st, cx + cw - 8 - this.font.width(st), statusY,
-                        trig ? VanillaStyle.dangerColor() : VanillaStyle.successColor());
+                String st = !enabled ? "未启用" : (trig ? "已触发" : "正常");
+                int stColor = !enabled ? VanillaStyle.mutedTextColor()
+                        : (trig ? VanillaStyle.dangerColor() : VanillaStyle.successColor());
+                drawText(context, st, cx + cw - 8 - this.font.width(st), statusY, stColor);
             }
         } else {
             drawText(context, "状态：未进入游戏世界", cbX, statusY, VanillaStyle.mutedTextColor());
@@ -386,6 +436,8 @@ public class AutoEscapeScreen extends Screen {
 
             if (isCheckHovered(mx, my, leftCardX + 8, voidEnableY, "启用此监控")) {
                 AutoEscapeManager.getInstance().toggle();
+                boolean on = AutoEscapeManager.getInstance().getConfig().isEnabled();
+                ToastWidget.showInfo(on ? "虚空自动逃逸已启用" : "虚空自动逃逸已停用");
                 return true;
             }
             if (isCheckHovered(mx, my, leftCardX + 8, voidAutoConfirmY, "自动发送确认命令")) {
@@ -395,6 +447,8 @@ public class AutoEscapeScreen extends Screen {
             }
             if (isCheckHovered(mx, my, rightCardX + 8, healthEnableY, "启用此监控")) {
                 HealthMonitorManager.getInstance().toggle();
+                boolean on = HealthMonitorManager.getInstance().getConfig().isEnabled();
+                ToastWidget.showInfo(on ? "血量监控已启用" : "血量监控已停用");
                 return true;
             }
             if (isCheckHovered(mx, my, rightCardX + 8, healthAutoConfirmY, "自动发送确认命令")) {
@@ -432,13 +486,27 @@ public class AutoEscapeScreen extends Screen {
             onClose();
             return true;
         }
+        if (input.key() == com.mojang.blaze3d.platform.InputConstants.KEY_RETURN
+                || input.key() == com.mojang.blaze3d.platform.InputConstants.KEY_NUMPADENTER) {
+            if (thresholdInvalidVoid || thresholdInvalidHealth) {
+                ToastWidget.showError("阈值格式无效，请修正后再保存");
+                return true;
+            }
+            saveAllConfigs();
+            ToastWidget.showSuccess("逃逸配置已保存");
+            return true;
+        }
         return super.keyPressed(input);
     }
 
     private void switchToWaypoints() {
         saveAllConfigs();
         if (this.minecraft != null) {
-            this.minecraft.gui.setScreen(new WaypointScreen());
+            if (this.parent instanceof WaypointScreen) {
+                this.minecraft.gui.setScreen(this.parent);
+                return;
+            }
+            this.minecraft.gui.setScreen(new WaypointScreen(this));
         }
     }
 

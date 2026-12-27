@@ -88,7 +88,13 @@ public final class Easing {
      * 端点值不会被 easing 改变（关键帧本身的值仍然精确）。
      */
     public static float apply(byte kind, double t) {
-        double v = t < 0.0 ? 0.0 : (t > 1.0 ? 1.0 : t);
+        if (!(t > 0.0)) {
+            return 0.0F;
+        }
+        if (t >= 1.0) {
+            return 1.0F;
+        }
+        double v = t;
         double eased = switch (kind) {
             case EASE_IN_QUAD -> v * v;
             case EASE_OUT_QUAD -> v * (2.0 - v);

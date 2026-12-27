@@ -13,18 +13,26 @@ import java.util.Collections;
 import java.util.List;
 
 /**
- * 血量监控管理器 - 核心逻辑类（MC 26.1 Mojang mappings）
+ * 血量监控管理器 - 核心逻辑类（MC 26.3 Mojang mappings）
  * 监控玩家血量，当低于阈值时触发逃逸命令
  */
 public class HealthMonitorManager {
     private static final Logger LOGGER = LoggerFactory.getLogger("VMTools/HealthMonitor");
     private static final DateTimeFormatter TIME_FORMATTER = DateTimeFormatter.ofPattern("HH:mm:ss");
     private static final int MAX_LOG_ENTRIES = 20;
+    private static final double RESET_HYSTERESIS_HP = 1.0;
+    private static final java.util.concurrent.ScheduledExecutorService CONFIRM_EXECUTOR =
+            java.util.concurrent.Executors.newSingleThreadScheduledExecutor(r -> {
+                Thread t = new Thread(r, "VMTools-HealthMonitor-Confirm");
+                t.setDaemon(true);
+                return t;
+            });
 
     private static HealthMonitorManager instance;
 
     private final HealthMonitorConfig config;
     private boolean triggered = false;
+    private boolean invalidCommandWarned = false;
     private final List<String> logEntries = new ArrayList<>();
 
     private HealthMonitorManager() {
@@ -58,45 +66,62 @@ public class HealthMonitorManager {
             return;
         }
 
-        if (client.player == null) {
+        if (client.player == null || client.getConnection() == null) {
+            return;
+        }
+        // 死亡 / 创造 / 旁观时不触发低血量逃逸，避免在死亡界面误发逃逸命令
+        if (!client.player.isAlive() || client.player.getHealth() <= 0f
+                || client.player.isCreative() || client.player.isSpectator()) {
             return;
         }
 
         float playerHealth = client.player.getHealth();
+        double threshold = config.getThreshold();
 
-        // 检查是否需要触发逃逸
-        if (playerHealth < config.getThreshold() && !triggered) {
-            triggered = true;
-            executeEscapeCommand(client, playerHealth);
+        // 检查是否需要触发逃逸（仅当命令实际发送成功才锁定 triggered）
+        if (AutoEscapeManager.shouldTrigger(playerHealth, threshold, triggered)) {
+            if (executeEscapeCommand(client, playerHealth)) {
+                triggered = true;
+            }
         }
 
-        // 检查是否需要重置触发状态（玩家血量恢复到安全值）
-        if (playerHealth >= config.getThreshold() && triggered) {
+        // 恢复安全范围（带 1 点血量回差，防止在阈值边缘反复触发）
+        if (AutoEscapeManager.shouldReset(playerHealth, threshold + RESET_HYSTERESIS_HP, triggered)) {
             triggered = false;
+            invalidCommandWarned = false;
             LOGGER.debug("玩家血量已恢复到安全值，重置触发状态");
         }
     }
 
     /**
      * 执行逃逸命令
+     *
+     * @return 是否成功发出命令
      */
-    private void executeEscapeCommand(Minecraft client, float playerHealth) {
-        String command = config.getCommand();
-        if (command == null || command.isEmpty()) {
-            LOGGER.warn("逃逸命令为空，跳过执行");
-            return;
+    private boolean executeEscapeCommand(Minecraft client, float playerHealth) {
+        String actualCommand = AutoEscapeManager.normalizeCommand(config.getCommand());
+        if (actualCommand == null) {
+            if (!invalidCommandWarned) {
+                invalidCommandWarned = true;
+                LOGGER.warn("血量逃逸命令为空或包含非法字符，跳过执行: '{}'", config.getCommand());
+            }
+            return false;
         }
+        invalidCommandWarned = false;
 
-        // 移除命令开头的斜杠
-        String actualCommand = command.startsWith("/") ? command.substring(1) : command;
+        var connection = client.getConnection();
+        if (connection == null) {
+            LOGGER.warn("当前无网络连接，跳过低血量逃逸命令发送");
+            return false;
+        }
 
         // 发送命令
         try {
-            client.getConnection().sendCommand(actualCommand);
-            LOGGER.info("执行逃逸命令: {}", actualCommand);
+            connection.sendCommand(actualCommand);
+            LOGGER.info("执行逃逸命令: /{} (血量={})", actualCommand, String.format("%.1f", playerHealth));
         } catch (Exception e) {
-            LOGGER.error("发送逃逸命令失败: {}", actualCommand, e);
-            return;
+            LOGGER.error("发送逃逸命令失败: /{}", actualCommand, e);
+            return false;
         }
 
         // 显示action bar消息
@@ -108,51 +133,49 @@ public class HealthMonitorManager {
 
         // 如果启用自动确认，延迟发送确认命令
         if (config.isAutoConfirm()) {
-            scheduleConfirmCommand(client);
+            scheduleConfirmCommand(client, connection);
         }
+        return true;
     }
 
     /**
      * 调度确认命令
      */
-    private void scheduleConfirmCommand(Minecraft client) {
-        String confirmCommand = config.getConfirmCommand();
-        if (confirmCommand == null || confirmCommand.isEmpty()) {
-            LOGGER.warn("确认命令为空，跳过自动确认");
+    private void scheduleConfirmCommand(Minecraft client, Object expectedConnection) {
+        String actualConfirm = AutoEscapeManager.normalizeCommand(config.getConfirmCommand());
+        if (actualConfirm == null) {
+            LOGGER.warn("确认命令为空或包含非法字符，跳过自动确认: '{}'", config.getConfirmCommand());
             return;
         }
 
-        int delay = config.getConfirmDelay();
-        LOGGER.debug("调度确认命令: {} (延迟{}ms)", confirmCommand, delay);
+        int delay = AutoEscapeManager.safeConfirmDelayMs(config.getConfirmDelay());
+        LOGGER.debug("调度确认命令: /{} (延迟{}ms)", actualConfirm, delay);
 
-        // 记录触发瞬间的连接对象，防止延迟等待期间玩家退服/切服后把确认命令误发给新服
-        final var expectedConnection = client.getConnection();
-        Thread confirmThread = new Thread(() -> {
-            try {
-                Thread.sleep(delay);
-                client.execute(() -> {
-                    if (client.player == null || client.getConnection() == null
-                            || client.getConnection() != expectedConnection) {
-                        LOGGER.debug("玩家连接已变化或断开，取消自动确认命令发送");
-                        return;
-                    }
-                    try {
-                        String actualConfirm = confirmCommand.startsWith("/")
-                                ? confirmCommand.substring(1)
-                                : confirmCommand;
-                        client.getConnection().sendCommand(actualConfirm);
-                        LOGGER.info("执行确认命令: {}", actualConfirm);
-                    } catch (Exception e) {
-                        LOGGER.error("发送确认命令失败: {}", confirmCommand, e);
-                    }
-                });
-            } catch (InterruptedException e) {
-                LOGGER.warn("确认命令线程被中断", e);
-                Thread.currentThread().interrupt();
+        Runnable sendConfirmTask = () -> {
+            if (client.player == null || client.getConnection() == null
+                    || client.getConnection() != expectedConnection) {
+                LOGGER.debug("玩家连接已变化或断开，取消自动确认命令发送");
+                return;
             }
-        }, "VMTools-HealthMonitor-Confirm");
-        confirmThread.setDaemon(true);
-        confirmThread.start();
+            try {
+                client.getConnection().sendCommand(actualConfirm);
+                LOGGER.info("执行确认命令: /{}", actualConfirm);
+            } catch (Exception e) {
+                LOGGER.error("发送确认命令失败: /{}", actualConfirm, e);
+            }
+        };
+
+        if (delay == 0) {
+            client.execute(sendConfirmTask);
+            return;
+        }
+
+        CONFIRM_EXECUTOR.schedule(() -> client.execute(sendConfirmTask),
+                delay, java.util.concurrent.TimeUnit.MILLISECONDS);
+    }
+
+    public void clearLogs() {
+        logEntries.clear();
     }
 
     /**
@@ -178,7 +201,8 @@ public class HealthMonitorManager {
     public void toggle() {
         boolean newState = !config.isEnabled();
         config.setEnabled(newState);
-        config.save();
+        invalidCommandWarned = false;
+        saveConfig();
         LOGGER.info("血量监控功能已{}", newState ? "启用" : "禁用");
 
         // 如果禁用功能，重置触发状态
@@ -205,13 +229,19 @@ public class HealthMonitorManager {
      */
     public void setCommand(String command) {
         config.setCommand(command);
+        invalidCommandWarned = false;
     }
 
     /**
      * 持久化当前配置到磁盘
      */
     public void saveConfig() {
+        config.sanitize();
+        invalidCommandWarned = false;
         config.save();
+        LOGGER.info("血量监控配置已保存: enabled={}, threshold={}, command='{}', autoConfirm={}, confirmCommand='{}', confirmDelay={}ms",
+                config.isEnabled(), config.getThreshold(), config.getCommand(),
+                config.isAutoConfirm(), config.getConfirmCommand(), config.getConfirmDelay());
     }
 
     /**
@@ -219,7 +249,7 @@ public class HealthMonitorManager {
      */
     public void setAutoConfirm(boolean autoConfirm) {
         config.setAutoConfirm(autoConfirm);
-        config.save();
+        saveConfig();
         LOGGER.info("自动确认已{}", autoConfirm ? "启用" : "禁用");
     }
 
@@ -228,7 +258,7 @@ public class HealthMonitorManager {
      */
     public void setConfirmCommand(String confirmCommand) {
         config.setConfirmCommand(confirmCommand);
-        config.save();
+        saveConfig();
         LOGGER.info("设置确认命令: {}", confirmCommand);
     }
 
@@ -237,8 +267,8 @@ public class HealthMonitorManager {
      */
     public void setConfirmDelay(int confirmDelay) {
         config.setConfirmDelay(confirmDelay);
-        config.save();
-        LOGGER.info("设置确认延迟: {}ms", confirmDelay);
+        saveConfig();
+        LOGGER.info("设置确认延迟: {}ms", config.getConfirmDelay());
     }
 
     /**
@@ -267,6 +297,7 @@ public class HealthMonitorManager {
      */
     public void resetTriggerState() {
         triggered = false;
+        invalidCommandWarned = false;
         LOGGER.debug("重置触发状态");
     }
 }

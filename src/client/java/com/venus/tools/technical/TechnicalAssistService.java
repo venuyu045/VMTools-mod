@@ -52,6 +52,37 @@ public final class TechnicalAssistService {
         return s != null && s.isNoFluidPush();
     }
 
+    /** 是否禁用本地玩家的灵魂沙减速（不影响灵魂疾行附魔加速）。 */
+    public static boolean shouldDisableSoulSandSlowdown() {
+        TechnicalSettings s = settings();
+        return s != null && s.isNoSoulSandSlow();
+    }
+
+    /** 是否启用浮空放置。 */
+    public static boolean isAirPlaceEnabled() {
+        TechnicalSettings s = settings();
+        return s != null && s.isAirPlaceEnabled();
+    }
+
+    /** 快捷切换浮空放置开关（供快捷键调用：保存配置并在屏幕显示提示）。 */
+    public static void toggleAirPlace() {
+        TechnicalSettings s = settings();
+        if (s == null) {
+            return;
+        }
+        boolean next = !s.isAirPlaceEnabled();
+        s.setAirPlaceEnabled(next);
+        saveConfig();
+        String msg = String.format("[VMTools] 浮空放置已%s（距离 %.1f 格）",
+                next ? "开启" : "关闭", s.getAirPlaceDistance());
+        Minecraft mc = Minecraft.getInstance();
+        if (mc != null && mc.player != null) {
+            mc.player.sendOverlayMessage(Component.literal(msg));
+        }
+        ToastWidget.showInfo("浮空放置已" + (next ? "开启" : "关闭"));
+        ToolsClient.LOGGER.info("浮空放置已{}（距离 {} 格）", next ? "开启" : "关闭", s.getAirPlaceDistance());
+    }
+
     /** 保存配置到磁盘（供快捷面板切换开关后即时落盘）。 */
     public static void saveConfig() {
         ToolsClient client = ToolsClient.getInstance();
@@ -87,16 +118,19 @@ public final class TechnicalAssistService {
             ToastWidget.showError("未进入游戏世界");
             return false;
         }
-        long now = System.currentTimeMillis();
-        Long last = LAST_CUSTOM_CMD_MS.get(cmd.getId());
-        if (last != null && now - last < CUSTOM_CMD_COOLDOWN_MS) {
+        long nowNs = System.nanoTime();
+        Long lastNs = LAST_CUSTOM_CMD_MS.get(cmd.getId());
+        if (lastNs != null && (nowNs - lastNs) / 1_000_000L < CUSTOM_CMD_COOLDOWN_MS) {
             return false;
         }
         String payload = cmd.normalizedPayload();
         if (payload.isEmpty()) {
             return false;
         }
-        LAST_CUSTOM_CMD_MS.put(cmd.getId(), now);
+        if (LAST_CUSTOM_CMD_MS.size() > 128) {
+            LAST_CUSTOM_CMD_MS.entrySet().removeIf(e -> (nowNs - e.getValue()) / 1_000_000L > 60_000L);
+        }
+        LAST_CUSTOM_CMD_MS.put(cmd.getId(), nowNs);
         boolean isSlash = cmd.isSlashCommand();
         mc.execute(() -> {
             try {

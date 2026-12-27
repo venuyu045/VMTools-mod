@@ -307,8 +307,14 @@ public final class CosmeticRenderDispatcher {
      * （它们从不看父模型的 {@code visible}）。
      */
     public static void applyHideParts(PlayerModel model, AvatarRenderState state) {
+        if (model == null) {
+            return;
+        }
+        // 原版 PlayerModel/HumanoidModel 不会每帧重置 model.head.visible，
+        // 必须在此无条件恢复，否则任意玩家隐藏头部后共享骨架的后续玩家及脱下时装后都会永久无头。
+        model.head.visible = true;
         int mask = hiddenMaskFor(state);
-        if (mask == HiddenParts.NONE || model == null) {
+        if (mask == HiddenParts.NONE) {
             return;
         }
         if (HiddenParts.hidden(mask, HiddenParts.HEAD)) {
@@ -381,6 +387,9 @@ public final class CosmeticRenderDispatcher {
         LoadoutService loadouts = LoadoutService.getInstance();
         int mask = HiddenParts.NONE;
         for (WornCosmetic worn : loadout.values()) {
+            if (worn == null || worn.cosmeticId() == null) {
+                continue;
+            }
             CosmeticDefinition definition = loadouts.resolve(worn.cosmeticId());
             if (definition != null && CosmeticAssets.get(definition) != null) {
                 mask |= HiddenParts.of(definition.hideParts());

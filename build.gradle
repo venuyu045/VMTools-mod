@@ -84,6 +84,8 @@ processResources {
 tasks.withType(JavaCompile).configureEach {
 	it.options.release = 25
 	it.options.encoding = 'UTF-8'
+	// 仅保留源文件名与行号表用于崩溃堆栈排查，剔除运行时无用的 LocalVariableTable 等调试符号以减小 JAR 体积
+	it.options.debugOptions.debugLevel = 'source,lines'
 }
 
 java {
@@ -93,6 +95,7 @@ java {
 }
 
 jar {
+	includeEmptyDirs = false
 	from("LICENSE") {
 		// Gradle 9 已移除 project.archivesBaseName，改用 base.archivesName.get()
 		rename { "${it}_${project.base.archivesName.get()}" }

@@ -39,6 +39,14 @@ final class RenderCache {
     private RenderCache() {
     }
 
+    /** 作废缓存（资源重载 / 断连时调用），并释放对旧 ClientLevel 的强引用。 */
+    static void invalidate() {
+        CACHE.clear();
+        cachedLevel = null;
+        cachedTick = Long.MIN_VALUE;
+        cachedLocalRevision = Long.MIN_VALUE;
+    }
+
     /** 某个玩家本 tick 的穿戴快照（分类 → {@link WornCosmetic}）。只读，不要修改。 */
     static Map<String, WornCosmetic> loadout(UUID uuid) {
         return entry(uuid).loadout;

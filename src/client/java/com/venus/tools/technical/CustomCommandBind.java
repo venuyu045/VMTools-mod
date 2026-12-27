@@ -56,13 +56,16 @@ public final class CustomCommandBind {
         keybind = ModKeybind.normalize(keybind);
     }
 
-    /** 校验命令文本是否合法（非空、不含控制字符且不超长）。 */
+    /** 校验命令文本是否合法（非空、非裸斜杠、不含控制字符且不超长）。 */
     public static boolean isValidCommandText(String raw) {
         if (raw == null || raw.trim().isEmpty()) {
             return false;
         }
         String trimmed = raw.trim();
         if (trimmed.length() > MAX_COMMAND_LENGTH) {
+            return false;
+        }
+        if (trimmed.startsWith("/") && trimmed.substring(1).trim().isEmpty()) {
             return false;
         }
         return !hasControlChars(trimmed);

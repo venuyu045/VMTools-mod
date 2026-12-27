@@ -35,6 +35,64 @@ public final class ConfigSession {
         }
     }
 
+    /** 仅从底层配置对象重新读取指定分类的草稿值（用于从子面板返回时避免旧草稿覆盖）。 */
+    public void reloadCategory(ConfigEntry.TabCategory category) {
+        if (category == null) {
+            return;
+        }
+        for (ConfigEntry<?> entry : entries) {
+            if (entry.category() != category || entry.type() == ConfigEntry.Type.ACTION_LINK) {
+                continue;
+            }
+            drafts.put(entry.id(), entry.read());
+            invalidFlags.put(entry.id(), false);
+        }
+    }
+
+    /** 检查指定分类是否存在尚未写回底层配置的草稿修改。 */
+    @SuppressWarnings("unchecked")
+    public <T> boolean hasUnsavedChangesInCategory(ConfigEntry.TabCategory category) {
+        if (category == null) {
+            return false;
+        }
+        for (ConfigEntry<?> raw : entries) {
+            if (raw.category() != category || raw.type() == ConfigEntry.Type.ACTION_LINK) {
+                continue;
+            }
+            ConfigEntry<T> entry = (ConfigEntry<T>) raw;
+            if (!java.util.Objects.equals(getDraft(entry), entry.read())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** 仅校验并写回指定分类的草稿值到对应底层配置对象。 */
+    @SuppressWarnings("unchecked")
+    public <T> boolean applyCategory(ConfigEntry.TabCategory category) {
+        if (category == null) {
+            return true;
+        }
+        for (ConfigEntry<?> raw : entries) {
+            if (raw.category() != category || raw.type() == ConfigEntry.Type.ACTION_LINK) {
+                continue;
+            }
+            ConfigEntry<T> entry = (ConfigEntry<T>) raw;
+            if (!isValid(entry) || !entry.isValid(getDraft(entry))) {
+                invalidFlags.put(entry.id(), true);
+                return false;
+            }
+        }
+        for (ConfigEntry<?> raw : entries) {
+            if (raw.category() != category || raw.type() == ConfigEntry.Type.ACTION_LINK) {
+                continue;
+            }
+            ConfigEntry<T> entry = (ConfigEntry<T>) raw;
+            entry.write(getDraft(entry));
+        }
+        return true;
+    }
+
     public List<ConfigEntry<?>> entries() {
         return entries;
     }
@@ -133,12 +191,13 @@ public final class ConfigSession {
         return out;
     }
 
-    /** 将所有校验通过的草稿值写回底层配置对象。 */
+    /** 将所有校验通过的草稿值写回底层配置对象（两趟提交，避免校验失败导致部分写回脏状态）。 */
     @SuppressWarnings("unchecked")
     public <T> boolean applyAll() {
         if (hasInvalidEntries()) {
             return false;
         }
+        // 第一趟：全量校验
         for (ConfigEntry<?> raw : entries) {
             if (raw.type() == ConfigEntry.Type.ACTION_LINK) {
                 continue;
@@ -149,7 +208,14 @@ public final class ConfigSession {
                 invalidFlags.put(entry.id(), true);
                 return false;
             }
-            entry.write(value);
+        }
+        // 第二趟：统一写回
+        for (ConfigEntry<?> raw : entries) {
+            if (raw.type() == ConfigEntry.Type.ACTION_LINK) {
+                continue;
+            }
+            ConfigEntry<T> entry = (ConfigEntry<T>) raw;
+            entry.write(getDraft(entry));
         }
         return true;
     }

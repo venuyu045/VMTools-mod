@@ -259,8 +259,10 @@ public class EditWaypointScreen extends Screen {
             String gName = trimToWidth(selectedGroup.getName(), Math.max(20, innerRight - innerLeft - badgeSize - 6));
             int totalW = badgeSize + 4 + this.font.width(gName);
             int startX = innerLeft + Math.max(0, (innerRight - innerLeft - totalW) / 2);
+            com.venus.tools.waypoint.WaypointColor gc = selectedGroup.getColor() != null
+                    ? selectedGroup.getColor() : com.venus.tools.waypoint.WaypointColor.WHITE;
             VanillaStyle.colorBadge(context, startX, cyclerY + 6, badgeSize,
-                    selectedGroup.getColor().getARGB(), 1.0f);
+                    gc.getARGB(), 1.0f);
             drawText(context, gName, startX + badgeSize + 4, cyclerY + 6, VanillaStyle.textColor());
         }
     }
@@ -412,7 +414,7 @@ public class EditWaypointScreen extends Screen {
                 selectedSuggestionIndex = (selectedSuggestionIndex + 1) % suggestionList.size();
                 return true;
             }
-            if (key == InputConstants.KEY_TAB || key == InputConstants.KEY_RETURN) {
+            if (key == InputConstants.KEY_TAB || key == InputConstants.KEY_RETURN || key == InputConstants.KEY_NUMPADENTER) {
                 acceptSuggestion(suggestionList.get(selectedSuggestionIndex));
                 return true;
             }
@@ -425,7 +427,7 @@ public class EditWaypointScreen extends Screen {
             onClose();
             return true;
         }
-        if (input.key() == InputConstants.KEY_RETURN && commandField != null && !commandField.isFocused()) {
+        if (input.key() == InputConstants.KEY_RETURN || input.key() == InputConstants.KEY_NUMPADENTER) {
             saveWaypoint();
             return true;
         }
@@ -442,6 +444,10 @@ public class EditWaypointScreen extends Screen {
         }
         if (command.isEmpty()) {
             ToastWidget.showError("传送命令不能为空");
+            return;
+        }
+        if (command.length() > TeleportService.MAX_COMMAND_LENGTH) {
+            ToastWidget.showError("命令过长（最多 " + TeleportService.MAX_COMMAND_LENGTH + " 个字符）");
             return;
         }
         if (!TeleportService.isValidCommand(command)) {
@@ -461,7 +467,7 @@ public class EditWaypointScreen extends Screen {
             editingWaypoint.setColor(selectedColor);
             editingWaypoint.setAutoConfirm(autoConfirmValue);
 
-            if (!editingWaypoint.getGroupId().equals(selectedGroup.getId())) {
+            if (!selectedGroup.getId().equals(editingWaypoint.getGroupId())) {
                 WaypointGroup oldGroup = waypointManager.findGroup(editingWaypoint.getGroupId());
                 if (oldGroup != null) {
                     oldGroup.removeWaypoint(editingWaypoint.getId());

@@ -158,6 +158,7 @@ public final class PingService {
         PingPreviewState.reset();
         PingHighlightTracker.invalidate();
         WorldHighlightRenderer.invalidate();
+        com.venus.tools.fashion.ping.render.PingRenderer.invalidateCaches();
         CameraCapture.invalidate();
         StatusOverlay.reset();
     }

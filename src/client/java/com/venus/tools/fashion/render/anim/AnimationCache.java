@@ -128,9 +128,8 @@ public final class AnimationCache {
             return frame;
         } catch (Throwable t) {
             // 渲染回调里抛异常会崩客户端：动画状态建不起来就退化成静态模型（并记负缓存，避免每帧重试）
-            if (perPlayer != null) {
-                perPlayer.negatives.add(cosmeticId);
-            }
+            PerPlayer target = perPlayer != null ? perPlayer : FRAMES.computeIfAbsent(uuid, k -> new PerPlayer());
+            target.negatives.add(cosmeticId);
             ToolsClient.LOGGER.warn("时装 {} 的动画状态创建失败，按静态模型渲染: {}",
                     definition.id(), t.toString());
             return null;

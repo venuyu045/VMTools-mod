@@ -72,6 +72,9 @@ public final class UnifiedConfigScreen extends Screen {
 
     private SearchField searchField;
     private boolean restoreSearchFocus = false;
+    private final java.util.EnumSet<ConfigEntry.TabCategory> pendingReloadCategories =
+            java.util.EnumSet.noneOf(ConfigEntry.TabCategory.class);
+    private boolean bypassUnsavedConfirm = false;
 
     // 面板及子区域几何坐标
     private int panelX;
@@ -95,7 +98,8 @@ public final class UnifiedConfigScreen extends Screen {
     private List<ConfigEntry<?>> filteredEntries = List.of();
     private final Map<String, ThemedButton> rowResetButtons = new LinkedHashMap<>();
     private final Map<String, ThemedButton> rowKeybindButtons = new LinkedHashMap<>();
-    private final List<int[]> oakStringFieldRects = new ArrayList<>();
+    private record StringFieldRect(int x, int y, int w, int h, EditBox box) {}
+    private final List<StringFieldRect> oakStringFieldRects = new ArrayList<>();
     private int searchBoxX;
     private int searchBoxY;
     private int searchBoxW;
@@ -126,12 +130,13 @@ public final class UnifiedConfigScreen extends Screen {
                 new ToolsConfigModel.NavigationActions() {
                     @Override
                     public void openKeymapMemory() {
+                        pendingReloadCategories.add(ConfigEntry.TabCategory.KEYBINDS);
                         openSubScreen(new KeymapMemoryScreen(UnifiedConfigScreen.this));
                     }
 
                     @Override
                     public void openWaypoints() {
-                        openSubScreen(new WaypointScreen());
+                        openSubScreen(new WaypointScreen(UnifiedConfigScreen.this));
                     }
 
                     @Override
@@ -141,16 +146,53 @@ public final class UnifiedConfigScreen extends Screen {
 
                     @Override
                     public void openTechnical() {
+                        pendingReloadCategories.add(ConfigEntry.TabCategory.TECHNICAL);
+                        pendingReloadCategories.add(ConfigEntry.TabCategory.KEYBINDS);
                         openSubScreen(new com.venus.tools.technical.gui.TechnicalAssistScreen(UnifiedConfigScreen.this));
                     }
 
                     @Override
                     public void openCustomCommands() {
+                        pendingReloadCategories.add(ConfigEntry.TabCategory.TECHNICAL);
+                        pendingReloadCategories.add(ConfigEntry.TabCategory.KEYBINDS);
                         openSubScreen(new com.venus.tools.technical.gui.CustomCommandsScreen(UnifiedConfigScreen.this));
                     }
 
                     @Override
+                    public void openBlockSearch() {
+                        pendingReloadCategories.add(ConfigEntry.TabCategory.TECHNICAL);
+                        openSubScreen(new com.venus.tools.blocksearch.gui.BlockSearchScreen(UnifiedConfigScreen.this, null));
+                    }
+
+                    @Override
+                    public void openContainerDebug() {
+                        pendingReloadCategories.add(ConfigEntry.TabCategory.TECHNICAL);
+                        pendingReloadCategories.add(ConfigEntry.TabCategory.KEYBINDS);
+                        openSubScreen(new com.venus.tools.containerdebug.gui.ContainerDebugScreen(UnifiedConfigScreen.this));
+                    }
+
+                    @Override
+                    public void openWarehouseSearch() {
+                        openSubScreen(new com.venus.tools.warehouse.gui.WarehouseSearchScreen(UnifiedConfigScreen.this, null));
+                    }
+
+                    @Override
+                    public void checkUpdatesNow() {
+                        com.venus.tools.common.update.ModUpdateChecker.getInstance().checkManually();
+                    }
+
+                    @Override
                     public void openEscapeLogs() {
+                        if (session.hasUnsavedChangesInCategory(ConfigEntry.TabCategory.ESCAPE)) {
+                            if (!session.applyCategory(ConfigEntry.TabCategory.ESCAPE)) {
+                                ToastWidget.showError("逃逸配置存在无效输入，请修正红色标记行后再打开监控面板");
+                                return;
+                            }
+                            AutoEscapeManager.getInstance().saveConfig();
+                            HealthMonitorManager.getInstance().saveConfig();
+                            ToastWidget.showInfo("已先保存并同步逃逸设置");
+                        }
+                        pendingReloadCategories.add(ConfigEntry.TabCategory.ESCAPE);
                         openSubScreen(new AutoEscapeScreen(UnifiedConfigScreen.this));
                     }
 
@@ -172,6 +214,12 @@ public final class UnifiedConfigScreen extends Screen {
         boolean wasSearchFocused = restoreSearchFocus
                 || (searchField != null && searchField.getWidget().isFocused());
         restoreSearchFocus = false;
+        if (!pendingReloadCategories.isEmpty()) {
+            for (ConfigEntry.TabCategory cat : pendingReloadCategories) {
+                session.reloadCategory(cat);
+            }
+            pendingReloadCategories.clear();
+        }
 
         this.clearWidgets();
         this.rowResetButtons.clear();
@@ -179,10 +227,10 @@ public final class UnifiedConfigScreen extends Screen {
         this.oakStringFieldRects.clear();
         this.capturingKeybindButton = null;
 
-        this.panelW = Math.min(640, Math.max(280, this.width - 16));
-        this.panelH = Math.min(400, Math.max(200, this.height - 16));
-        this.panelX = Math.max(4, (this.width - panelW) / 2);
-        this.panelY = Math.max(4, (this.height - panelH) / 2);
+        this.panelW = Math.min(640, Math.max(120, this.width - 12));
+        this.panelH = Math.min(400, Math.max(110, this.height - 12));
+        this.panelX = Math.max(2, (this.width - panelW) / 2);
+        this.panelY = Math.max(2, (this.height - panelH) / 2);
 
         // 1) 顶部快捷功能入口按钮（路径点 / 衣柜 / 生电 / 键位记忆本）
         int headerBtnY = panelY + 4;
@@ -194,12 +242,19 @@ public final class UnifiedConfigScreen extends Screen {
         int rightEdge = panelX + panelW - PAD;
         if (panelW >= 360) {
             this.addRenderableWidget(ThemedButton.create(Component.literal("键位记忆本"),
-                    b -> openSubScreen(new KeymapMemoryScreen(this)),
+                    b -> {
+                        pendingReloadCategories.add(ConfigEntry.TabCategory.KEYBINDS);
+                        openSubScreen(new KeymapMemoryScreen(this));
+                    },
                     rightEdge - keymapBtnW, headerBtnY, keymapBtnW, 18));
             rightEdge -= keymapBtnW + quickGap;
 
             this.addRenderableWidget(ThemedButton.create(Component.literal("生电"),
-                    b -> openSubScreen(new com.venus.tools.technical.gui.TechnicalAssistScreen(this)),
+                    b -> {
+                        pendingReloadCategories.add(ConfigEntry.TabCategory.TECHNICAL);
+                        pendingReloadCategories.add(ConfigEntry.TabCategory.KEYBINDS);
+                        openSubScreen(new com.venus.tools.technical.gui.TechnicalAssistScreen(this));
+                    },
                     rightEdge - techBtnW, headerBtnY, techBtnW, 18));
             rightEdge -= techBtnW + quickGap;
 
@@ -209,7 +264,7 @@ public final class UnifiedConfigScreen extends Screen {
             rightEdge -= wardrobeBtnW + quickGap;
 
             this.addRenderableWidget(ThemedButton.create(Component.literal("路径点"),
-                    b -> openSubScreen(new WaypointScreen()),
+                    b -> openSubScreen(new WaypointScreen(this)),
                     rightEdge - waypointBtnW, headerBtnY, waypointBtnW, 18));
         }
 
@@ -236,10 +291,8 @@ public final class UnifiedConfigScreen extends Screen {
                     b -> {
                         this.activeTab = tab;
                         this.searchQuery = "";
-                        if (this.searchField != null) {
-                            this.searchField.clear();
-                        }
                         this.scroll = 0;
+                        this.restoreSearchFocus = false;
                         rebuildWidgets();
                     },
                     tx, ty, tabW, TAB_H).withTabStyle(true).withAccented(selected);
@@ -251,23 +304,21 @@ public final class UnifiedConfigScreen extends Screen {
         int resetAllW = 78;
         int onlyModW = 86;
         int searchW = Math.max(80, innerW - resetAllW - onlyModW - 8);
-        boolean oak = VanillaStyle.isOakTheme();
+        BlockThemeAssets.BlockThemeStyle s = BlockThemeRenderer.style();
         this.searchBoxX = panelX + PAD;
         this.searchBoxY = toolbarY;
         this.searchBoxW = searchW;
 
-        int sfX = oak ? searchBoxX + 4 : searchBoxX;
-        int sfY = oak ? searchBoxY + 5 : searchBoxY;
-        int sfW = oak ? Math.max(40, searchW - 8) : searchW;
-        int sfH = oak ? Math.max(10, TOOLBAR_H - 6) : TOOLBAR_H;
+        int sfX = searchBoxX + 4;
+        int sfY = searchBoxY + 5;
+        int sfW = Math.max(40, searchW - 8);
+        int sfH = Math.max(10, TOOLBAR_H - 6);
         this.searchField = new SearchField(this.font, sfX, sfY, sfW, sfH);
-        if (oak) {
-            this.searchField.getWidget().setBordered(false);
-            this.searchField.getWidget().setTextColor(OakThemeRenderer.PARCHMENT_TEXT);
-            this.searchField.getWidget().setTextShadow(false);
-        }
+        this.searchField.getWidget().setBordered(false);
+        this.searchField.getWidget().setTextColor(s.sheetText());
+        this.searchField.getWidget().setTextShadow(s.sheetTextShadow());
         this.searchField.getWidget().setHint(Component.literal("搜索设置项 / 说明...")
-                .withStyle(s -> s.withColor(oak ? OakThemeRenderer.PARCHMENT_MUTED : VanillaStyle.MUTED_COLOR)));
+                .withStyle(st -> st.withColor(s.sheetMuted())));
         this.searchField.getWidget().setValue(searchQuery);
         this.searchField.setOnSearchChanged(query -> {
             this.searchQuery = query == null ? "" : query;
@@ -404,19 +455,17 @@ public final class UnifiedConfigScreen extends Screen {
             case STRING -> {
                 ConfigEntry<String> entry = (ConfigEntry<String>) rawEntry;
                 String cur = session.getDraft(entry);
-                boolean oak = VanillaStyle.isOakTheme();
-                int bx = oak ? controlColX + 4 : controlColX;
-                int by = oak ? ctrlY + 6 : ctrlY + 1;
-                int bw = oak ? Math.max(40, controlColW - 8) : controlColW;
-                int bh = oak ? Math.max(10, ctrlH - 6) : ctrlH - 2;
+                BlockThemeAssets.BlockThemeStyle s = BlockThemeRenderer.style();
+                int bx = controlColX + 4;
+                int by = ctrlY + 6;
+                int bw = Math.max(40, controlColW - 8);
+                int bh = Math.max(10, ctrlH - 6);
                 EditBox box = new EditBox(this.font, bx, by, bw, bh,
                         Component.literal(entry.label()));
-                if (oak) {
-                    box.setBordered(false);
-                    box.setTextColor(OakThemeRenderer.PARCHMENT_TEXT);
-                    box.setTextShadow(false);
-                    oakStringFieldRects.add(new int[]{controlColX, ctrlY + 1, controlColW, ctrlH - 2});
-                }
+                box.setBordered(false);
+                box.setTextColor(s.sheetText());
+                box.setTextShadow(s.sheetTextShadow());
+                oakStringFieldRects.add(new StringFieldRect(controlColX, ctrlY + 1, controlColW, ctrlH - 2, box));
                 box.setMaxLength(entry.maxLength());
                 box.setValue(cur == null ? "" : cur);
                 box.setResponder(text -> {
@@ -494,12 +543,7 @@ public final class UnifiedConfigScreen extends Screen {
     }
 
     private Component booleanText(boolean enabled) {
-        if (VanillaStyle.isOakTheme()) {
-            return Component.literal(enabled ? "开启" : "关闭");
-        }
-        boolean darkBtnBg = VanillaStyle.currentTheme() != UiTheme.IVORY_LIGHT;
-        String color = enabled ? (darkBtnBg ? "§a" : "§2") : (darkBtnBg ? "§c" : "§4");
-        return Component.literal(color + (enabled ? "开启" : "关闭"));
+        return Component.literal(enabled ? "开启" : "关闭");
     }
 
     private void beginKeybindCapture(ConfigEntry<String> entry) {
@@ -575,7 +619,7 @@ public final class UnifiedConfigScreen extends Screen {
             ToastWidget.showError("保存配置失败：" + t.getMessage());
             return;
         }
-        onClose();
+        onClose(true);
     }
 
     private void openSubScreen(Screen screen) {
@@ -599,7 +643,7 @@ public final class UnifiedConfigScreen extends Screen {
             return false;
         }
         if (mouseX >= listX && mouseX <= listX + listW && mouseY >= listY && mouseY <= listY + listH) {
-            int step = (int) Math.round(scrollY) * ROW_STEP;
+            int step = scrollY == 0 ? 0 : (int) Math.copySign(Math.max(1, Math.round(Math.abs(scrollY))), scrollY) * ROW_STEP;
             int next = Math.max(0, Math.min(max, scroll - step));
             if (next != scroll) {
                 scroll = next;
@@ -678,6 +722,17 @@ public final class UnifiedConfigScreen extends Screen {
             onClose();
             return true;
         }
+        if (event.hasControlDown()) {
+            if (event.key() == InputConstants.KEY_F && this.searchField != null) {
+                this.setFocused(this.searchField.getWidget());
+                this.searchField.setFocused(true);
+                return true;
+            }
+            if (event.key() == InputConstants.KEY_S) {
+                saveAndClose();
+                return true;
+            }
+        }
         return super.keyPressed(event);
     }
 
@@ -707,7 +762,7 @@ public final class UnifiedConfigScreen extends Screen {
 
     @Override
     public void extractRenderState(GuiGraphicsExtractor context, int mouseX, int mouseY, float delta) {
-        boolean oak = VanillaStyle.isOakTheme();
+        BlockThemeAssets.BlockThemeStyle s = BlockThemeRenderer.style();
         context.fill(0, 0, this.width, this.height, VanillaStyle.overlayColor());
         NineSliceRenderer.drawPanel(context, panelX, panelY, panelW, panelH, 1.0f);
         NineSliceRenderer.drawHeader(context, panelX, panelY, panelW, HEADER_H, 1.0f);
@@ -715,12 +770,12 @@ public final class UnifiedConfigScreen extends Screen {
         VanillaStyle.drawText(context, this.font, "VMTools 全部设置", panelX + PAD + 4,
                 panelY + (HEADER_H - this.font.lineHeight) / 2, VanillaStyle.textColor());
 
-        if (oak && searchField != null) {
-            OakThemeRenderer.drawParchmentField(context, searchBoxX, searchBoxY, searchBoxW, TOOLBAR_H,
+        if (searchField != null) {
+            BlockThemeRenderer.drawSheetField(context, searchBoxX, searchBoxY, searchBoxW, TOOLBAR_H,
                     searchField.getWidget().isFocused(), 1.0f);
         }
 
-        // 列表容器背景槽（橡木风格下为羊皮纸文档区）
+        // 列表容器背景槽（当前主题内页材质）
         VanillaStyle.parchmentPanel(context, listX, listY, listW, listH, 1.0f);
 
         ConfigEntry<?> hoveredEntry = null;
@@ -730,10 +785,9 @@ public final class UnifiedConfigScreen extends Screen {
 
         context.enableScissor(listX + 2, listY + 2, listX + listW - 2, listY + listH - 2);
         try {
-            if (oak) {
-                for (int[] r : oakStringFieldRects) {
-                    OakThemeRenderer.drawParchmentField(context, r[0], r[1], r[2], r[3], false, 1.0f);
-                }
+            for (StringFieldRect r : oakStringFieldRects) {
+                boolean boxFocused = r.box() != null && r.box().isFocused();
+                BlockThemeRenderer.drawSheetField(context, r.x(), r.y(), r.w(), r.h(), boxFocused, 1.0f);
             }
             if (filteredEntries.isEmpty()) {
                 String emptyMsg = onlyModified ? "当前条件下没有偏离默认值的配置项" : "没有找到匹配的配置项";
@@ -756,8 +810,8 @@ public final class UnifiedConfigScreen extends Screen {
                             : (modified ? VanillaStyle.slotAccentColor() : 0);
                     VanillaStyle.listRow(context, listX + 3, ry, listW - 12, ROW_H,
                             hovered, false, indicator);
-                    if (oak && i > 0) {
-                        context.fill(listX + 8, ry - 2, listX + listW - 10, ry - 1, OakThemeRenderer.PARCHMENT_DIVIDER);
+                    if (i > 0) {
+                        context.fill(listX + 8, ry - 2, listX + listW - 10, ry - 1, s.sheetDivider());
                     }
 
                     String title = showCategoryPrefix
@@ -792,16 +846,16 @@ public final class UnifiedConfigScreen extends Screen {
         int statusColor;
         if (session.hasInvalidEntries()) {
             statusText = "存在无效配置输入，请修正红色标记行后保存";
-            statusColor = VanillaStyle.dangerColor();
+            statusColor = VanillaStyle.slotDangerColor();
         } else if (hasUnsavedChanges()) {
-            statusText = "● 有未保存修改，请点击「保存并生效」保存";
+            statusText = "● 有未保存修改，请点击「保存并生效」或 Ctrl+S 保存";
             statusColor = VanillaStyle.accentColor();
         } else {
             statusText = String.format("当前显示 %d 项 · 共 %d 项 · 已修改 %d 项",
                     filteredEntries.size(), session.entries().size(), session.modifiedCount());
             statusColor = VanillaStyle.mutedTextColor();
         }
-        int statusX = panelX + PAD + (oak ? 62 : 0);
+        int statusX = panelX + PAD + (panelH >= 160 ? 62 : 2);
         int saveBtnLeft = panelX + panelW - PAD - 88 - 74 - 12;
         String shownStatus = trimText(statusText, Math.max(40, saveBtnLeft - statusX));
         VanillaStyle.drawText(context, this.font, shownStatus, statusX,
@@ -809,9 +863,7 @@ public final class UnifiedConfigScreen extends Screen {
 
         super.extractRenderState(context, mouseX, mouseY, delta);
 
-        if (oak) {
-            OakThemeRenderer.drawSettingsDecor(context, panelX, panelY, panelW, panelH);
-        }
+        BlockThemeRenderer.drawSettingsDecor(context, panelX, panelY, panelW, panelH);
 
         // 悬浮配置名显示详细 Tooltip
         if (hoveredEntry != null) {
@@ -888,11 +940,39 @@ public final class UnifiedConfigScreen extends Screen {
 
     @Override
     public void onClose() {
-        if (hasUnsavedChanges()) {
-            ToastWidget.showWarning("已关闭设置（未点「保存并生效」的修改未保存）");
+        onClose(false);
+    }
+
+    private void onClose(boolean skipUnsavedConfirm) {
+        if (!skipUnsavedConfirm && !bypassUnsavedConfirm && hasUnsavedChanges()) {
+            openSubScreen(new ConfirmScreen(
+                    this,
+                    Component.literal("未保存的修改"),
+                    Component.literal("有未保存的设置修改，确定放弃修改并返回吗？"),
+                    Component.literal("放弃修改"),
+                    () -> {
+                        bypassUnsavedConfirm = true;
+                        onClose(true);
+                    },
+                    () -> {}
+            ));
+            return;
         }
+        bypassUnsavedConfirm = false;
         if (this.minecraft != null) {
             this.minecraft.gui.setScreen(parent);
+        }
+    }
+
+    @Override
+    public void tick() {
+        super.tick();
+        if (capturingKeybindEntry != null && this.minecraft != null && !this.minecraft.isWindowActive()) {
+            captureHeldKeys.clear();
+            capturePeakKeys.clear();
+            if (capturingKeybindButton != null) {
+                capturingKeybindButton.setMessage(Component.literal(formatCapturePrompt()));
+            }
         }
     }
 

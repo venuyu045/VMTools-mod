@@ -51,7 +51,7 @@ public final class EmoteWheelScreen extends Screen {
         int cx = this.width / 2;
         int cy = this.height / 2;
         int radius = wheelRadius();
-        int bottomY = Math.min(this.height - 26, cy + radius + 36);
+        int bottomY = Math.min(this.height - 42, cy + radius + 28);
 
         if (totalPages > 1) {
             this.addRenderableWidget(ThemedButton.create(Component.literal("◀"), b -> {
@@ -71,7 +71,7 @@ public final class EmoteWheelScreen extends Screen {
             EmoteRegistry.getInstance().preloadAsync();
             ToastWidget.showSuccess("已加载 " + count + " 个表情");
             rebuildWidgets();
-        }, cx - 34, bottomY + 22, 68, 16));
+        }, cx - 34, Math.min(this.height - 20, bottomY + 21), 68, 16));
     }
 
     @Override
@@ -100,6 +100,7 @@ public final class EmoteWheelScreen extends Screen {
     public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
         List<EmoteRegistry.EmoteDef> all = EmoteRegistry.getInstance().all();
         int totalPages = Math.max(1, (all.size() + SLOTS_PER_PAGE - 1) / SLOTS_PER_PAGE);
+        page = Math.max(0, Math.min(totalPages - 1, page));
         int start = page * SLOTS_PER_PAGE;
         int end = Math.min(all.size(), start + SLOTS_PER_PAGE);
         List<EmoteRegistry.EmoteDef> pageItems = all.subList(start, end);
@@ -136,8 +137,10 @@ public final class EmoteWheelScreen extends Screen {
             VanillaStyle.roundedPanel(graphics, nx, ny, NODE_SIZE, NODE_SIZE, 6, bg, bg, border);
 
             drawEmoteIcon(graphics, def, nx + 7, ny + 4, 24);
-            String shortName = def.displayName().length() > 4
-                    ? def.displayName().substring(0, 4) : def.displayName();
+            String shortName = def.displayName();
+            if (this.font.width(shortName) > NODE_SIZE - 4) {
+                shortName = this.font.plainSubstrByWidth(shortName, NODE_SIZE - 10) + "…";
+            }
             VanillaStyle.drawCenteredText(graphics, this.font, shortName,
                     nx + NODE_SIZE / 2, ny + NODE_SIZE - 10,
                     active ? palette.textPrimary() : palette.textMuted());
@@ -154,12 +157,13 @@ public final class EmoteWheelScreen extends Screen {
         }
 
         if (totalPages > 1) {
-            int bottomY = Math.min(this.height - 26, cy + radius + 36);
+            int bottomY = Math.min(this.height - 42, cy + radius + 28);
             VanillaStyle.drawCenteredText(graphics, this.font,
                     (page + 1) + " / " + totalPages, cx, bottomY + 5, palette.textPrimary());
         }
 
         super.extractRenderState(graphics, mouseX, mouseY, partialTick);
+        ToastWidget.render(graphics);
     }
 
     private void drawEmoteIcon(GuiGraphicsExtractor graphics, EmoteRegistry.EmoteDef def, int x, int y, int size) {
@@ -191,19 +195,20 @@ public final class EmoteWheelScreen extends Screen {
         if (event.button() == InputConstants.MOUSE_BUTTON_LEFT) {
             int cx = this.width / 2;
             int cy = this.height / 2;
+            double dx = event.x() - cx;
+            double dy = event.y() - cy;
+            double distSq = dx * dx + dy * dy;
+            double outerLimit = wheelRadius() + NODE_SIZE;
+            if (distSq <= 27.0 * 27.0 || distSq > outerLimit * outerLimit) {
+                onClose();
+                return true;
+            }
             List<EmoteRegistry.EmoteDef> all = EmoteRegistry.getInstance().all();
             int start = page * SLOTS_PER_PAGE;
             int count = Math.max(0, Math.min(SLOTS_PER_PAGE, all.size() - start));
             int slot = computeHoveredSlot(cx, cy, event.x(), event.y(), count);
             if (slot >= 0) {
                 sendSlotAndClose(slot);
-                return true;
-            }
-            // 点击中心取消关闭
-            double dx = event.x() - cx;
-            double dy = event.y() - cy;
-            if (dx * dx + dy * dy <= CENTER_DEAD_ZONE_SQ) {
-                onClose();
                 return true;
             }
         }
@@ -229,10 +234,14 @@ public final class EmoteWheelScreen extends Screen {
             onClose();
             return true;
         }
-        // 数字键 1~8 快捷发送当前页表情
+        // 数字键 1~8 快捷发送当前页表情（空槽不关闭）
         int num = event.key() - InputConstants.KEY_1;
         if (num >= 0 && num < SLOTS_PER_PAGE) {
-            sendSlotAndClose(num);
+            List<EmoteRegistry.EmoteDef> all = EmoteRegistry.getInstance().all();
+            int start = page * SLOTS_PER_PAGE;
+            if (start + num < all.size()) {
+                sendSlotAndClose(num);
+            }
             return true;
         }
         return super.keyPressed(event);
@@ -243,8 +252,16 @@ public final class EmoteWheelScreen extends Screen {
         if (!releaseTracked && !ToolsKeyMappings.isEmoteWheelDown()) {
             releaseTracked = true;
             long heldMs = System.currentTimeMillis() - openedAtMs;
-            if (heldMs >= HOLD_SEND_THRESHOLD_MS && hoveredSlot >= 0) {
-                sendSlotAndClose(hoveredSlot);
+            int releaseSlot = hoveredSlot;
+            if (this.minecraft != null && this.minecraft.mouseHandler != null && this.minecraft.getWindow() != null) {
+                List<EmoteRegistry.EmoteDef> all = EmoteRegistry.getInstance().all();
+                int count = Math.max(0, Math.min(SLOTS_PER_PAGE, all.size() - page * SLOTS_PER_PAGE));
+                releaseSlot = computeHoveredSlot(this.width / 2, this.height / 2,
+                        this.minecraft.mouseHandler.getScaledXPos(this.minecraft.getWindow()),
+                        this.minecraft.mouseHandler.getScaledYPos(this.minecraft.getWindow()), count);
+            }
+            if (heldMs >= HOLD_SEND_THRESHOLD_MS && releaseSlot >= 0) {
+                sendSlotAndClose(releaseSlot);
                 return true;
             }
         }

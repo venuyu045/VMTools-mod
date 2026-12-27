@@ -65,15 +65,39 @@ public final class PingStore {
         return version.get();
     }
 
+    /** 仅推进长轮询游标（用于跳过被屏蔽玩家的标点而不入库）。 */
+    public void advanceCursor(long seq) {
+        if (seq > 0L) {
+            lastSeq.accumulateAndGet(seq, Math::max);
+        }
+    }
+
     /** 插入/替换一条标点（同 id 覆盖，保证长轮询重放不会出现重复标记）。 */
     public void put(PingData data) {
-        if (data == null) {
+        if (data == null || data.id() == null || data.id().isBlank()) {
             return;
         }
         pings.put(data.id(), data);
         lastSeq.accumulateAndGet(data.seq(), Math::max);
         trimToLimit();
         version.incrementAndGet();
+    }
+
+    /** 原子地将仍在仓库中的 {@code oldId} 替换为 {@code replacement}（防止异步回包复活已被删除的标点）。 */
+    public boolean replaceIfPresent(String oldId, PingData replacement) {
+        if (oldId == null || replacement == null || replacement.id() == null || replacement.id().isBlank()) {
+            return false;
+        }
+        synchronized (this) {
+            if (pings.remove(oldId) == null) {
+                return false;
+            }
+            pings.put(replacement.id(), replacement);
+            lastSeq.accumulateAndGet(replacement.seq(), Math::max);
+            trimToLimit();
+            version.incrementAndGet();
+            return true;
+        }
     }
 
     /** 批量插入（长轮询一帧返回多条）。 */
@@ -83,7 +107,7 @@ public final class PingStore {
         }
         boolean changed = false;
         for (PingData data : batch) {
-            if (data != null) {
+            if (data != null && data.id() != null && !data.id().isBlank()) {
                 pings.put(data.id(), data);
                 lastSeq.accumulateAndGet(data.seq(), Math::max);
                 changed = true;
@@ -196,12 +220,24 @@ public final class PingStore {
         return pings.size();
     }
 
-    /** 清空（退服 / 换服 / 换房间时调用）。 */
+    /** 清空（退服 / 换服 / 换房间时调用，重置游标）。 */
     public void clear() {
         pings.clear();
         lastSeq.set(0L);
         cachedSnapshot = null;
         version.incrementAndGet();
+    }
+
+    /** 仅清空当前本地缓存的标点，保留 long-poll 游标（避免 /vmtools ping clear 后立即被重拉回来）。 */
+    public void clearKeepCursor() {
+        pings.clear();
+        cachedSnapshot = null;
+        version.incrementAndGet();
+    }
+
+    /** 是否仍包含指定 ID 的标点（用于异步回包防止复活已删除/已清空的标点）。 */
+    public boolean contains(String id) {
+        return id != null && pings.containsKey(id);
     }
 
     /** 只清别人的标点，保留自己的（切维度时自己的标记还能看见一会儿）。 */

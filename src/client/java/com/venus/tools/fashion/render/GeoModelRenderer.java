@@ -198,8 +198,13 @@ public final class GeoModelRenderer {
             scratch.stack = stack;
         }
         stack.last().set(pose);
-        for (GeoBone bone : model.topLevelBones()) {
-            drawBone(bone, stack, consumer, light, overlay, color, mask, animated, scratch);
+        GeoBone[] topLevel = model.topLevelBones();
+        if (topLevel != null) {
+            for (GeoBone bone : topLevel) {
+                if (bone != null) {
+                    drawBone(bone, stack, consumer, light, overlay, color, mask, animated, scratch);
+                }
+            }
         }
     }
 
@@ -208,25 +213,33 @@ public final class GeoModelRenderer {
                                  Map<GeoBone, BoneSnapshot> animated, Scratch scratch) {
         // 动画快照是"临时挂到共享骨骼上"的：画完必须还原，否则会泄漏到下一个玩家身上
         BoneSnapshot previous = bone.frameSnapshot;
-        if (animated != null) {
-            bone.frameSnapshot = animated.get(bone);
-        }
-        BoneSnapshot snapshot = bone.frameSnapshot;
-        // 骨骼矩阵无条件生效：GeckoLib 的 isHidden 只隐藏"自己的立方体"，
-        // 子骨骼另由 areChildrenHidden 控制（两套语义，见路线图 §3.7）
-        stack.pushPose();
         try {
-            RenderUtil.prepMatrixForBone(stack, bone);
-            if ((snapshot == null || !snapshot.isHidden()) && bone instanceof CuboidGeoBone cuboid) {
-                drawCubes(cuboid, stack, consumer, light, overlay, color, mask, scratch);
+            if (animated != null) {
+                bone.frameSnapshot = animated.get(bone);
             }
-            if (snapshot == null || !snapshot.areChildrenHidden()) {
-                for (GeoBone child : bone.children()) {
-                    drawBone(child, stack, consumer, light, overlay, color, mask, animated, scratch);
+            BoneSnapshot snapshot = bone.frameSnapshot;
+            // 骨骼矩阵无条件生效：GeckoLib 的 isHidden 只隐藏"自己的立方体"，
+            // 子骨骼另由 areChildrenHidden 控制（两套语义，见路线图 §3.7）
+            stack.pushPose();
+            try {
+                RenderUtil.prepMatrixForBone(stack, bone);
+                if ((snapshot == null || !snapshot.isHidden()) && bone instanceof CuboidGeoBone cuboid) {
+                    drawCubes(cuboid, stack, consumer, light, overlay, color, mask, scratch);
                 }
+                if (snapshot == null || !snapshot.areChildrenHidden()) {
+                    GeoBone[] children = bone.children();
+                    if (children != null) {
+                        for (GeoBone child : children) {
+                            if (child != null) {
+                                drawBone(child, stack, consumer, light, overlay, color, mask, animated, scratch);
+                            }
+                        }
+                    }
+                }
+            } finally {
+                stack.popPose();
             }
         } finally {
-            stack.popPose();
             if (animated != null) {
                 bone.frameSnapshot = previous;
             }
@@ -247,27 +260,30 @@ public final class GeoModelRenderer {
             }
             // 复刻 GeoCube#render：绕 pivot 位移 → 旋转 → 移回来，然后逐 quad 出顶点
             stack.pushPose();
-            cube.translateToPivotPoint(stack);
-            cube.rotate(stack);
-            cube.translateAwayFromPivotPoint(stack);
-            Matrix4f matrix = stack.last().pose();
-            Matrix3f normalMatrix = stack.last().normal();
-            GeoQuad[] quads = cube.quads();
-            if (quads != null) {
-                for (GeoQuad quad : quads) {
-                    if (quad == null) {
-                        continue;
+            try {
+                cube.translateToPivotPoint(stack);
+                cube.rotate(stack);
+                cube.translateAwayFromPivotPoint(stack);
+                Matrix4f matrix = stack.last().pose();
+                Matrix3f normalMatrix = stack.last().normal();
+                GeoQuad[] quads = cube.quads();
+                if (quads != null) {
+                    for (GeoQuad quad : quads) {
+                        if (quad == null) {
+                            continue;
+                        }
+                        if (mask != null && !mask.isEmissive(quad)) {
+                            continue;
+                        }
+                        Vector3f normal = scratch.normal.set(quad.normalX(), quad.normalY(), quad.normalZ());
+                        normalMatrix.transform(normal);
+                        RenderUtil.fixInvertedFlatCube(cube, normal);
+                        emitQuad(matrix, normal, consumer, quad, light, overlay, color, scratch);
                     }
-                    if (mask != null && !mask.isEmissive(quad)) {
-                        continue;
-                    }
-                    Vector3f normal = scratch.normal.set(quad.normalX(), quad.normalY(), quad.normalZ());
-                    normalMatrix.transform(normal);
-                    RenderUtil.fixInvertedFlatCube(cube, normal);
-                    emitQuad(matrix, normal, consumer, quad, light, overlay, color, scratch);
                 }
+            } finally {
+                stack.popPose();
             }
-            stack.popPose();
         }
     }
 

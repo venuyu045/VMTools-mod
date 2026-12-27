@@ -179,10 +179,10 @@ public final class ConfigEntry<T> {
             return false;
         }
         if (currentValue instanceof Float f && defaultValue instanceof Float df) {
-            return Math.abs(f - df) > 1e-4f;
+            return !Float.isFinite(f) || Math.abs(f - df) > 1e-4f;
         }
         if (currentValue instanceof Double d && defaultValue instanceof Double dd) {
-            return Math.abs(d - dd) > 1e-5d;
+            return !Double.isFinite(d) || Math.abs(d - dd) > 1e-5d;
         }
         return !Objects.equals(currentValue, defaultValue);
     }

@@ -1,15 +1,16 @@
 package com.venus.tools.common.gui;
 
-import com.venus.tools.common.gui.VanillaStyle;
-import com.venus.tools.common.config.UiStyle;
 import com.venus.tools.common.gui.component.ThemedButton;
 import com.venus.tools.common.gui.component.ToastWidget;
+import com.mojang.blaze3d.platform.InputConstants;
+import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
+import net.minecraft.util.FormattedCharSequence;
 
-import java.util.function.Consumer;
+import java.util.List;
 
 /**
  * 通用确认对话框
@@ -54,53 +55,83 @@ public class ConfirmScreen extends Screen {
         );
     }
 
+    private int panelWidth() {
+        return Math.min(280, Math.max(160, this.width - 16));
+    }
+
+    private int panelHeight(List<FormattedCharSequence> lines) {
+        int lineCount = Math.max(1, lines == null ? 1 : lines.size());
+        int needed = HEADER_HEIGHT + 16 + lineCount * (this.font.lineHeight + 2) + 36;
+        return Math.min(this.height - 12, Math.max(PANEL_HEIGHT, needed));
+    }
+
     @Override
     protected void init() {
-        int centerX = this.width / 2;
-        int centerY = this.height / 2;
-        int panelX = Math.max(4, centerX - PANEL_WIDTH / 2);
-        int panelY = Math.max(4, centerY - PANEL_HEIGHT / 2);
+        int pw = panelWidth();
+        List<FormattedCharSequence> lines = this.font.split(message, Math.max(80, pw - 24));
+        int ph = panelHeight(lines);
+        int panelX = Math.max(4, (this.width - pw) / 2);
+        int panelY = Math.max(4, (this.height - ph) / 2);
 
-        int buttonY = panelY + PANEL_HEIGHT - 30;
-        int buttonWidth = 70;
+        int buttonY = panelY + ph - 28;
+        int buttonWidth = Math.min(82, (pw - 28) / 2);
 
         // 确认按钮
         this.addRenderableWidget(ThemedButton.create(
                 confirmText,
                 button -> {
                     if (onConfirm != null) onConfirm.run();
-                    onClose();
+                    returnToParent();
                 },
-                panelX + PANEL_WIDTH / 2 - buttonWidth - 10, buttonY, buttonWidth, 20));
+                panelX + pw / 2 - buttonWidth - 6, buttonY, buttonWidth, 20).withAccented(true));
 
         // 取消按钮
         this.addRenderableWidget(ThemedButton.create(
                 Component.translatable("vmtools.gui.cancel"),
-                button -> {
-                    if (onCancel != null) onCancel.run();
-                    onClose();
-                },
-                panelX + PANEL_WIDTH / 2 + 10, buttonY, buttonWidth, 20));
+                button -> onClose(),
+                panelX + pw / 2 + 6, buttonY, buttonWidth, 20));
+    }
+
+    @Override
+    public boolean keyPressed(KeyEvent event) {
+        if (event.isEscape()) {
+            onClose();
+            return true;
+        }
+        if (event.key() == InputConstants.KEY_RETURN || event.key() == InputConstants.KEY_NUMPADENTER) {
+            if (onConfirm != null) onConfirm.run();
+            returnToParent();
+            return true;
+        }
+        return super.keyPressed(event);
     }
 
     @Override
     public void extractRenderState(GuiGraphicsExtractor context, int mouseX, int mouseY, float delta) {
         context.fill(0, 0, this.width, this.height, VanillaStyle.overlayColor());
 
-        int centerX = this.width / 2;
-        int centerY = this.height / 2;
-        int panelX = Math.max(4, centerX - PANEL_WIDTH / 2);
-        int panelY = Math.max(4, centerY - PANEL_HEIGHT / 2);
-        int panelCenterX = panelX + PANEL_WIDTH / 2;
+        int pw = panelWidth();
+        List<FormattedCharSequence> lines = this.font.split(message, Math.max(80, pw - 24));
+        int ph = panelHeight(lines);
+        int panelX = Math.max(4, (this.width - pw) / 2);
+        int panelY = Math.max(4, (this.height - ph) / 2);
+        int panelCenterX = panelX + pw / 2;
 
         // 容器面板 + 渐变头带
-        VanillaStyle.panel(context, panelX, panelY, PANEL_WIDTH, PANEL_HEIGHT, 1.0f);
-        VanillaStyle.headerBanner(context, panelX, panelY, PANEL_WIDTH, HEADER_HEIGHT, 1.0f);
+        VanillaStyle.panel(context, panelX, panelY, pw, ph, 1.0f);
+        VanillaStyle.headerBanner(context, panelX, panelY, pw, HEADER_HEIGHT, 1.0f);
         VanillaStyle.drawCenteredText(context, this.font, title, panelCenterX,
                 panelY + (HEADER_HEIGHT - this.font.lineHeight) / 2, VanillaStyle.textColor());
 
-        // 消息
-        VanillaStyle.drawCenteredText(context, this.font, message, panelCenterX, panelY + 45, VanillaStyle.dangerColor());
+        // 自动换行消息
+        int msgY = panelY + HEADER_HEIGHT + 12;
+        int lineStep = this.font.lineHeight + 2;
+        int msgColor = VanillaStyle.textColor();
+        for (FormattedCharSequence line : lines) {
+            int lw = this.font.width(line);
+            context.text(this.font, line, panelCenterX - lw / 2, msgY, msgColor, VanillaStyle.palette().textShadow());
+            msgY += lineStep;
+        }
 
         super.extractRenderState(context, mouseX, mouseY, delta);
 
@@ -108,29 +139,21 @@ public class ConfirmScreen extends Screen {
         ToastWidget.render(context);
     }
 
-    @Override
-    public void onClose() {
+    private void returnToParent() {
         if (this.minecraft != null) {
             this.minecraft.gui.setScreen(parent);
         }
     }
 
     @Override
-    public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
-        return super.mouseClicked(event, doubleClick);
+    public void onClose() {
+        if (onCancel != null) onCancel.run();
+        returnToParent();
     }
 
-
-    /**
-     * 居中画一行可翻译文案（<b>不带阴影</b>）。
-     *
-     * <p>不用 {@code context.centeredText}：那个重载固定带阴影，阴影色是"颜色除以 4"，
-     * 深灰文字的阴影接近纯黑，压在 {@code #C6C6C6} 浅灰面板上会糊成脏边。
-     * 原版在浅色容器底上写字时同样不带阴影。
-     */
-    private void drawCenteredText(GuiGraphicsExtractor context, Component text, int centerX, int y, int color) {
-        String plain = text.getString();
-        context.text(this.font, plain, centerX - this.font.width(plain) / 2, y, color, false);
+    @Override
+    public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
+        return super.mouseClicked(event, doubleClick);
     }
 
     @Override

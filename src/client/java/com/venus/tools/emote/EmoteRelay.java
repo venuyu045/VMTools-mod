@@ -286,9 +286,21 @@ public final class EmoteRelay {
                 continue;
             }
 
-            long remaining = expiresAtServer > serverTime && serverTime > 0
-                    ? Math.max(500L, expiresAtServer - (localNow + clockOffsetMs))
-                    : Math.max(1000L, Math.min(10000L, durationMs));
+            long remaining;
+            if (expiresAtServer > serverTime && serverTime > 0) {
+                long alignedNow = localNow + clockOffsetMs;
+                // 若客户端时钟与服务端相差超过 60s（尚未完成时钟校准或单元测试传入相对时间戳），按服务端自身时长计算
+                if (Math.abs(alignedNow - serverTime) > 60_000L) {
+                    remaining = Math.min(10000L, expiresAtServer - serverTime);
+                } else {
+                    remaining = expiresAtServer - alignedNow;
+                }
+            } else {
+                remaining = Math.max(1000L, Math.min(10000L, durationMs));
+            }
+            if (remaining <= 0L) {
+                continue;
+            }
             long startedAt = serverTime > 0 ? Math.min(localNow, serverTime - clockOffsetMs) : localNow;
             out.add(new EmoteData.ActiveEmote(
                     id, uuid, name, dim, emoteId, startedAt, localNow + remaining));

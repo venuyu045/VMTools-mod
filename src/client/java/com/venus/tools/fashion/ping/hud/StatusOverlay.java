@@ -113,7 +113,7 @@ public final class StatusOverlay {
         int height = graphics.guiHeight();
         int textWidth = font.width(cachedText);
         int x = width - MARGIN - textWidth;
-        int y = height - MARGIN - font.lineHeight;
+        int y = Math.max(MARGIN, height - MARGIN - font.lineHeight - 42);
 
         graphics.fill(x - 3, y - 2, x + textWidth + 3, y + font.lineHeight + 1,
                 withAlpha(BACKDROP, alpha));

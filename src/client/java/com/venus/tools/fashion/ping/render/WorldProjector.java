@@ -171,7 +171,17 @@ public final class WorldProjector {
         double dx = worldX - cameraX;
         double dy = worldY - cameraY;
         double dz = worldZ - cameraZ;
-        out.distance = Math.sqrt(dx * dx + dy * dy + dz * dz);
+        double maxAbs = Math.max(Math.abs(dx), Math.max(Math.abs(dy), Math.abs(dz)));
+        if (maxAbs == 0.0) {
+            out.distance = 0.0;
+        } else if (!Double.isFinite(maxAbs)) {
+            out.distance = Double.POSITIVE_INFINITY;
+        } else {
+            double sx = dx / maxAbs;
+            double sy = dy / maxAbs;
+            double sz = dz / maxAbs;
+            out.distance = maxAbs * Math.sqrt(sx * sx + sy * sy + sz * sz);
+        }
 
         // ① 视图矩阵（列主序：m[0..3] 是第一列）
         float mx = (float) (modelView[0] * dx + modelView[4] * dy + modelView[8] * dz + modelView[12]);
@@ -183,6 +193,11 @@ public final class WorldProjector {
         float px = projection[0] * mx + projection[4] * my + projection[8] * mz + projection[12] * mw;
         float py = projection[1] * mx + projection[5] * my + projection[9] * mz + projection[13] * mw;
         float pw = projection[3] * mx + projection[7] * my + projection[11] * mz + projection[15] * mw;
+
+        if (!Float.isFinite(px) || !Float.isFinite(py) || !Float.isFinite(pw)) {
+            out.projected = false;
+            return out;
+        }
 
         out.clipX = px;
         out.clipY = py;

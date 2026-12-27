@@ -147,6 +147,7 @@ public final class LegacyConfigMerger {
         any |= moveBool(old, "toastEnabled", common, "toastEnabled");
 
         // 时装渲染 → fashion
+        any |= moveInt(old, "configVersion", fashion, "configVersion");
         any |= moveBool(old, "enabled", fashion, "enabled");
         any |= moveBool(old, "renderOtherPlayers", fashion, "renderOtherPlayers");
         any |= moveDouble(old, "renderDistance", fashion, "renderDistance");

@@ -27,6 +27,9 @@ public final class WaypointSettings {
     /** 绕过移动检测（传送时冻结移动包）。 */
     private boolean freezeEnabled = true;
 
+    /** 绕过移动检测的最大冻结安全时长（毫秒，2000~10000，收到传送回包会提前解除）。 */
+    private int freezeDurationMs = 4000;
+
     /** Tab 列表快捷传送命令模板（支持 {@code {player}} 占位符）。 */
     private String quickTeleportCommand = "/tpa {player}";
 
@@ -37,6 +40,7 @@ public final class WaypointSettings {
     void sanitize() {
         confirmCommand = confirmCommand == null ? "" : confirmCommand.trim();
         confirmDelay = Math.max(100, Math.min(2000, confirmDelay));
+        freezeDurationMs = Math.max(2000, Math.min(10000, freezeDurationMs));
         quickTeleportCommand = quickTeleportCommand == null || quickTeleportCommand.isBlank()
                 ? "/tpa {player}" : quickTeleportCommand.trim();
         enderchestCommand = enderchestCommand == null || enderchestCommand.isBlank()
@@ -73,6 +77,14 @@ public final class WaypointSettings {
 
     public void setFreezeEnabled(boolean freezeEnabled) {
         this.freezeEnabled = freezeEnabled;
+    }
+
+    public int getFreezeDurationMs() {
+        return Math.max(2000, Math.min(10000, freezeDurationMs));
+    }
+
+    public void setFreezeDurationMs(int freezeDurationMs) {
+        this.freezeDurationMs = Math.max(2000, Math.min(10000, freezeDurationMs));
     }
 
     public String getQuickTeleportCommand() {

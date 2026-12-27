@@ -43,9 +43,17 @@ public final class ChatUtil {
         if (client.player == null || client.getConnection() == null) {
             return;
         }
-        // 去掉开头的 /
-        String normalized = command.startsWith("/") ? command.substring(1) : command;
-        client.execute(() -> client.getConnection().sendCommand(normalized));
+        // 去掉前后空白与开头的 /
+        String trimmed = command.trim();
+        String normalized = trimmed.startsWith("/") ? trimmed.substring(1).trim() : trimmed;
+        if (normalized.isEmpty()) {
+            return;
+        }
+        client.execute(() -> {
+            if (client.player != null && client.getConnection() != null) {
+                client.getConnection().sendCommand(normalized);
+            }
+        });
     }
 
     /** 发送聊天消息（显示在聊天栏）。 */
@@ -57,7 +65,11 @@ public final class ChatUtil {
         if (client.player == null || client.getConnection() == null) {
             return;
         }
-        client.execute(() -> client.getConnection().sendChat(message));
+        client.execute(() -> {
+            if (client.player != null && client.getConnection() != null) {
+                client.getConnection().sendChat(message);
+            }
+        });
     }
 
     // ==================== 本地提示 ====================
@@ -90,7 +102,11 @@ public final class ChatUtil {
             return;
         }
         Component line = prefixed(message);
-        client.execute(() -> client.player.sendSystemMessage(line));
+        client.execute(() -> {
+            if (client.player != null) {
+                client.player.sendSystemMessage(line);
+            }
+        });
     }
 
     /** 显示动作栏消息（纯文本重载）。 */
@@ -105,7 +121,11 @@ public final class ChatUtil {
             return;
         }
         Component line = message == null ? Component.empty() : message;
-        client.execute(() -> client.player.sendOverlayMessage(line));
+        client.execute(() -> {
+            if (client.player != null) {
+                client.player.sendOverlayMessage(line);
+            }
+        });
     }
 
     // ==================== 旧名别名（VMPing 侧调用点兼容） ====================

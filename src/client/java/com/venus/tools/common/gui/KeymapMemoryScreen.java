@@ -82,8 +82,19 @@ public final class KeymapMemoryScreen extends Screen {
     /** 匹配当前搜索词的键位 ID 集合（支持闪烁高亮定位）。 */
     private final Set<String> searchMatchedKeyIds = new LinkedHashSet<>();
 
+    private enum KeyFilterMode {
+        ALL("全部"), CONFLICT("冲突"), NOTES("备忘"), MALILIB("MaLiLib");
+        final String label;
+        KeyFilterMode(String label) { this.label = label; }
+        KeyFilterMode next() {
+            KeyFilterMode[] vals = values();
+            return vals[(ordinal() + 1) % vals.length];
+        }
+    }
+
     private String selectedKeyId = "key.keyboard.m";
     private String searchQuery = "";
+    private KeyFilterMode filterMode = KeyFilterMode.ALL;
     private SearchField searchField;
     private boolean restoreSearchFocus = false;
 
@@ -109,6 +120,8 @@ public final class KeymapMemoryScreen extends Screen {
     private int rightColX;
     private int rightColW;
 
+    private boolean bindingsScanned = false;
+
     public KeymapMemoryScreen(Screen parent) {
         super(Component.literal("全键盘键位记忆本"));
         this.parent = parent;
@@ -125,13 +138,16 @@ public final class KeymapMemoryScreen extends Screen {
         restoreSearchFocus = false;
 
         this.clearWidgets();
-        scanGameBindings();
+        if (!bindingsScanned) {
+            scanGameBindings();
+            bindingsScanned = true;
+        }
         recomputeSearchMatches();
 
-        this.panelW = Math.min(680, Math.max(300, this.width - 14));
-        this.panelH = Math.min(420, Math.max(230, this.height - 14));
-        this.panelX = Math.max(4, (this.width - panelW) / 2);
-        this.panelY = Math.max(4, (this.height - panelH) / 2);
+        this.panelW = Math.min(680, Math.max(200, this.width - 12));
+        this.panelH = Math.min(420, Math.max(150, this.height - 12));
+        this.panelX = Math.max(2, (this.width - panelW) / 2);
+        this.panelY = Math.max(2, (this.height - panelH) / 2);
 
         int innerW = panelW - PAD * 2;
 
@@ -146,28 +162,29 @@ public final class KeymapMemoryScreen extends Screen {
                 Component.literal("统一设置"),
                 b -> {
                     if (this.minecraft != null) {
+                        // 从统一设置页修改键位后返回时需重新扫描
+                        bindingsScanned = false;
                         this.minecraft.gui.setScreen(new UnifiedConfigScreen(this));
                     }
                 },
                 panelX + panelW - PAD - closeW - 4 - settingsW, panelY + 4, settingsW, 18));
 
-        // 2) 工具栏：顶部搜索框 + 清除搜索 + 统计信息
+        // 2) 工具栏：顶部搜索框 + 清除搜索 + 筛选模式切换芯片
         int toolbarY = panelY + HEADER_H + 5;
-        int clearW = 42;
-        int searchW = Math.min(260, Math.max(100, innerW - clearW - 180));
-        boolean oak = VanillaStyle.isOakTheme();
-        int sfX = oak ? panelX + PAD + 4 : panelX + PAD;
-        int sfY = oak ? toolbarY + 5 : toolbarY;
-        int sfW = oak ? Math.max(40, searchW - 8) : searchW;
-        int sfH = oak ? Math.max(10, TOOLBAR_H - 6) : TOOLBAR_H;
+        int clearW = 36;
+        int chipW = 62;
+        int searchW = Math.min(220, Math.max(88, innerW - clearW - chipW - 156));
+        BlockThemeAssets.BlockThemeStyle s = BlockThemeRenderer.style();
+        int sfX = panelX + PAD + 4;
+        int sfY = toolbarY + 5;
+        int sfW = Math.max(40, searchW - 8);
+        int sfH = Math.max(10, TOOLBAR_H - 6);
         this.searchField = new SearchField(this.font, sfX, sfY, sfW, sfH);
-        if (oak) {
-            this.searchField.getWidget().setBordered(false);
-            this.searchField.getWidget().setTextColor(OakThemeRenderer.PARCHMENT_TEXT);
-            this.searchField.getWidget().setTextShadow(false);
-        }
+        this.searchField.getWidget().setBordered(false);
+        this.searchField.getWidget().setTextColor(s.sheetText());
+        this.searchField.getWidget().setTextShadow(s.sheetTextShadow());
         this.searchField.getWidget().setHint(Component.literal("搜索键位 / 模组名 / 备忘（如: 灵魂出窍 / 箱子 / tpa）")
-                .withStyle(s -> s.withColor(oak ? OakThemeRenderer.PARCHMENT_MUTED : VanillaStyle.MUTED_COLOR)));
+                .withStyle(st -> st.withColor(s.sheetMuted())));
         this.searchField.getWidget().setValue(searchQuery);
         this.searchField.setOnSearchChanged(q -> {
             this.searchQuery = q == null ? "" : q;
@@ -187,6 +204,17 @@ public final class KeymapMemoryScreen extends Screen {
         }, panelX + PAD + searchW + 4, toolbarY, clearW, TOOLBAR_H);
         clearBtn.active = !searchQuery.isBlank();
         this.addRenderableWidget(clearBtn);
+
+        ThemedButton filterBtn = ThemedButton.create(
+                Component.literal("筛:" + filterMode.label),
+                b -> {
+                    filterMode = filterMode.next();
+                    recomputeSearchMatches();
+                    rebuildWidgets();
+                },
+                panelX + PAD + searchW + 4 + clearW + 4, toolbarY, chipW, TOOLBAR_H)
+                .withAccented(filterMode != KeyFilterMode.ALL);
+        this.addRenderableWidget(filterBtn);
 
         // 3) 可视化键盘区几何（按可用宽高自适应 unitPx）
         int kbBoxY = toolbarY + TOOLBAR_H + 6;
@@ -289,7 +317,8 @@ public final class KeymapMemoryScreen extends Screen {
 
         // 追加扫描 VMTools 模组内置快捷键（含 V + M 组合键）
         for (ToolsKeyMappings.BindingDescriptor bd : ToolsKeyMappings.describeBindings()) {
-            String sig = "vmtools:" + String.join("+", bd.keyIds());
+            // 与原版/MaLiLib 共用规范化签名（无前缀、排序），确保跨模组同键/乱序组合冲突可检测
+            String sig = MalilibKeybindBridge.buildComboSignature(bd.keyIds());
             GameBindingInfo info = new GameBindingInfo(
                     bd.actionName(),
                     "VMTools",
@@ -396,6 +425,10 @@ public final class KeymapMemoryScreen extends Screen {
                             : MalilibKeybindBridge.unbindBatch(malilibTargets);
                     int total = vanillaCount + vmtoolsCount + malilibCount;
                     if (total > 0) {
+                        bindingsScanned = false;
+                        scanGameBindings();
+                        bindingsScanned = true;
+                        recomputeSearchMatches();
                         ToastWidget.showSuccess("已解绑 " + total + " 项键位绑定");
                     } else {
                         ToastWidget.showWarning("未解绑任何键位");
@@ -429,28 +462,52 @@ public final class KeymapMemoryScreen extends Screen {
         return !findConflictingSignatures(bindings).isEmpty();
     }
 
+    private boolean isHighlightFilterActive() {
+        return !searchQuery.isBlank() || filterMode != KeyFilterMode.ALL;
+    }
+
     private void recomputeSearchMatches() {
         searchMatchedKeyIds.clear();
-        if (searchQuery == null || searchQuery.isBlank()) {
+        boolean hasQuery = searchQuery != null && !searchQuery.isBlank();
+        if (!hasQuery && filterMode == KeyFilterMode.ALL) {
             return;
         }
-        String lower = searchQuery.trim().toLowerCase(Locale.ROOT);
-        searchMatchedKeyIds.addAll(noteStore.findMatchingKeyIds(lower));
-
-        for (Map.Entry<String, List<GameBindingInfo>> e : gameBindingsByKey.entrySet()) {
-            for (GameBindingInfo info : e.getValue()) {
-                if (info.matchesQuery(lower)) {
-                    searchMatchedKeyIds.add(e.getKey());
-                    break;
+        String lower = hasQuery ? searchQuery.trim().toLowerCase(Locale.ROOT) : "";
+        if (hasQuery) {
+            searchMatchedKeyIds.addAll(noteStore.findMatchingKeyIds(lower));
+            for (Map.Entry<String, List<GameBindingInfo>> e : gameBindingsByKey.entrySet()) {
+                for (GameBindingInfo info : e.getValue()) {
+                    if (info.matchesQuery(lower)) {
+                        searchMatchedKeyIds.add(e.getKey());
+                        break;
+                    }
+                }
+            }
+            for (KeyboardLayout.KeyDef def : KeyboardLayout.keys()) {
+                if (def.label().toLowerCase(Locale.ROOT).contains(lower)
+                        || def.fullName().toLowerCase(Locale.ROOT).contains(lower)
+                        || def.keyId().contains(lower)) {
+                    searchMatchedKeyIds.add(def.keyId());
                 }
             }
         }
-        for (KeyboardLayout.KeyDef def : KeyboardLayout.keys()) {
-            if (def.label().toLowerCase(Locale.ROOT).contains(lower)
-                    || def.fullName().toLowerCase(Locale.ROOT).contains(lower)
-                    || def.keyId().contains(lower)) {
-                searchMatchedKeyIds.add(def.keyId());
+        if (filterMode != KeyFilterMode.ALL) {
+            Set<String> modeMatches = new LinkedHashSet<>();
+            for (KeyboardLayout.KeyDef def : KeyboardLayout.keys()) {
+                String kid = def.keyId();
+                List<GameBindingInfo> binds = gameBindingsByKey.getOrDefault(kid, List.of());
+                boolean match = switch (filterMode) {
+                    case CONFLICT -> hasConflict(binds);
+                    case NOTES -> !noteStore.notesForKey(kid).isEmpty();
+                    case MALILIB -> binds.stream().anyMatch(GameBindingInfo::isMalilib);
+                    case ALL -> true;
+                };
+                if (match && (!hasQuery || searchMatchedKeyIds.contains(kid))) {
+                    modeMatches.add(kid);
+                }
             }
+            searchMatchedKeyIds.clear();
+            searchMatchedKeyIds.addAll(modeMatches);
         }
     }
 
@@ -515,6 +572,11 @@ public final class KeymapMemoryScreen extends Screen {
             onClose();
             return true;
         }
+        if (event.hasControlDown() && event.key() == InputConstants.KEY_F && this.searchField != null) {
+            this.setFocused(this.searchField.getWidget());
+            this.searchField.setFocused(true);
+            return true;
+        }
         boolean searchFocused = searchField != null && searchField.getWidget().isFocused();
         if (!searchFocused) {
             InputConstants.Key pressed = InputConstants.getKey(event);
@@ -535,13 +597,13 @@ public final class KeymapMemoryScreen extends Screen {
         if (super.mouseScrolled(mouseX, mouseY, scrollX, scrollY)) {
             return true;
         }
-        int step = (int) Math.round(scrollY) * DETAIL_ROW_H;
+        int step = scrollY == 0 ? 0 : (int) Math.copySign(Math.max(1, Math.round(Math.abs(scrollY))), scrollY) * DETAIL_ROW_H;
         if (step == 0) {
             return false;
         }
         int listTop = detailY + 24;
         int viewH = detailH - 28;
-        if (mouseX >= leftColX && mouseX <= leftColX + leftColW && mouseY >= detailY && mouseY <= detailY + detailH) {
+        if (mouseX >= leftColX && mouseX <= leftColX + leftColW && mouseY >= listTop && mouseY <= detailY + detailH) {
             List<GameBindingInfo> list = gameBindingsByKey.getOrDefault(selectedKeyId, List.of());
             int max = maxScroll(list.size(), viewH);
             int next = Math.max(0, Math.min(max, detailLeftScroll - step));
@@ -573,11 +635,12 @@ public final class KeymapMemoryScreen extends Screen {
         VanillaStyle.drawText(context, this.font, "全键盘键位记忆本", panelX + PAD + 4,
                 panelY + (HEADER_H - this.font.lineHeight) / 2, VanillaStyle.textColor());
 
-        if (VanillaStyle.isOakTheme() && searchField != null) {
+        if (searchField != null) {
             int innerW = panelW - PAD * 2;
-            int clearW = 42;
-            int searchW = Math.min(260, Math.max(100, innerW - clearW - 180));
-            OakThemeRenderer.drawParchmentField(context, panelX + PAD, panelY + HEADER_H + 5,
+            int clearW = 36;
+            int chipW = 62;
+            int searchW = Math.min(220, Math.max(88, innerW - clearW - chipW - 156));
+            BlockThemeRenderer.drawSheetField(context, panelX + PAD, panelY + HEADER_H + 5,
                     searchW, TOOLBAR_H, searchField.getWidget().isFocused(), 1.0f);
         }
 
@@ -603,9 +666,7 @@ public final class KeymapMemoryScreen extends Screen {
 
         super.extractRenderState(context, mouseX, mouseY, delta);
 
-        if (VanillaStyle.isOakTheme()) {
-            OakThemeRenderer.drawKeymapDecor(context, panelX, panelY, panelW, panelH);
-        }
+        BlockThemeRenderer.drawKeymapDecor(context, panelX, panelY, panelW, panelH);
 
         if (hoveredKey != null) {
             queueKeyTooltip(context, hoveredKey, mouseX, mouseY);
@@ -626,9 +687,9 @@ public final class KeymapMemoryScreen extends Screen {
 
     private KeyboardLayout.KeyDef drawKeyboardAndMouse(GuiGraphicsExtractor context, int mouseX, int mouseY) {
         ThemePalette p = VanillaStyle.palette();
-        boolean oak = VanillaStyle.isOakTheme();
+        BlockThemeAssets.BlockThemeStyle s = BlockThemeRenderer.style();
         KeyboardLayout.KeyDef hoveredDef = null;
-        boolean searchActive = !searchQuery.isBlank();
+        boolean searchActive = isHighlightFilterActive();
         float pulse = 0.5f + 0.5f * (float) Math.sin(System.currentTimeMillis() / 160.0);
 
         for (KeyboardLayout.KeyDef def : KeyboardLayout.keys()) {
@@ -652,75 +713,41 @@ public final class KeymapMemoryScreen extends Screen {
             int bgColor;
             int borderColor;
             int textColor;
-            if (oak) {
-                if (selected) {
-                    bgColor = 0xFFFFF1C7;
-                    borderColor = 0xFFD93829;
-                } else if (hasConflict) {
-                    bgColor = 0xFFF5BDB6;
-                    borderColor = 0xFFB91C1C;
-                } else if (hasGameBind || hasNotes) {
-                    bgColor = hovered ? 0xFFFBE1D6 : 0xFFF6CFC2;
-                    borderColor = 0xFFD93829;
-                } else if (hovered) {
-                    bgColor = 0xFFF4E4BD;
-                    borderColor = 0xFFD99A26;
-                } else {
-                    bgColor = 0xFFE9D6B0;
-                    borderColor = 0xFF7B5329;
-                }
-                if (searchMatch) {
-                    borderColor = VanillaStyle.lerpColor(0xFFF3C447, 0xFFFFFFFF, pulse);
-                }
-                textColor = 0xFF3B2210;
+            if (selected) {
+                bgColor = s.keySelectedBg();
+                borderColor = s.keySelectedBorder();
+            } else if (hasConflict) {
+                bgColor = s.keyConflictBg();
+                borderColor = s.keyConflictBorder();
+            } else if (hasGameBind || hasNotes) {
+                bgColor = hovered ? s.keyBoundHoverBg() : s.keyBoundBg();
+                borderColor = s.keyBoundBorder();
+            } else if (hovered) {
+                bgColor = s.keyHoverBg();
+                borderColor = s.keyHoverBorder();
             } else {
-                if (selected) {
-                    bgColor = p.accentSoft();
-                } else if (hovered) {
-                    bgColor = p.btnHoverTop();
-                } else if (hasGameBind || hasNotes) {
-                    bgColor = p.btnBgTop();
-                } else {
-                    bgColor = p.vanillaWidgets() ? 0xFFA6A6A6 : p.btnDisabledBg();
-                }
-
-                // 键帽边框色（优先级：选中 > 搜索闪烁 > 冲突红 > 有游戏绑定主题色 > 无绑定中性灰）
-                if (selected) {
-                    borderColor = p.textPrimary();
-                } else if (searchMatch) {
-                    borderColor = VanillaStyle.lerpColor(p.accent(), 0xFFFFFFFF, pulse);
-                } else if (hasConflict) {
-                    borderColor = p.danger();
-                } else if (hasGameBind) {
-                    borderColor = p.accent();
-                } else {
-                    borderColor = p.btnBorder();
-                }
-                textColor = (hasGameBind || hasNotes || selected || hovered)
-                        ? p.textPrimary()
-                        : p.textMuted();
+                bgColor = s.keyNormalBg();
+                borderColor = s.keyNormalBorder();
             }
+            if (searchMatch) {
+                borderColor = VanillaStyle.lerpColor(s.keySearchGlow(), 0xFFFFFFFF, pulse);
+            }
+            textColor = s.keyText();
 
             if (searchActive && !searchMatch && !selected) {
                 bgColor = VanillaStyle.withAlpha(bgColor, 0.45f);
                 borderColor = VanillaStyle.withAlpha(borderColor, 0.45f);
             }
 
-            int radius = (p.vanillaWidgets() || oak) ? 0 : 2;
-            if (radius > 0) {
-                VanillaStyle.roundedFill(context, kx, ky, kw, kh, radius, bgColor);
-                VanillaStyle.roundedOutline(context, kx, ky, kw, kh, radius, borderColor, true, true);
-            } else {
-                context.fill(kx, ky, kx + kw, ky + kh, bgColor);
-                if (oak && kw > 3 && kh > 3) {
-                    context.fill(kx + 1, ky + 1, kx + kw - 1, ky + 2, 0x45FFFFFF);
-                }
-                context.outline(kx, ky, kw, kh, borderColor);
+            context.fill(kx, ky, kx + kw, ky + kh, bgColor);
+            if (kw > 3 && kh > 3) {
+                context.fill(kx + 1, ky + 1, kx + kw - 1, ky + 2, 0x35FFFFFF);
             }
+            context.outline(kx, ky, kw, kh, borderColor);
 
             if (searchMatch) {
                 int glowAlpha = Math.round((0.35f + 0.55f * pulse) * 255f);
-                int glow = (glowAlpha << 24) | ((oak ? 0xFFF3C447 : p.accent()) & 0x00FFFFFF);
+                int glow = (glowAlpha << 24) | (s.keySearchGlow() & 0x00FFFFFF);
                 context.outline(kx - 1, ky - 1, kw + 2, kh + 2, glow);
             }
 
@@ -734,7 +761,7 @@ public final class KeymapMemoryScreen extends Screen {
             }
             int tx = kx + (kw - this.font.width(label)) / 2;
             int ty = ky + (kh - this.font.lineHeight) / 2;
-            context.text(this.font, label, tx, ty, textColor, !oak && p.textShadow());
+            context.text(this.font, label, tx, ty, textColor, s.sheetTextShadow());
 
             // 自定义备忘角标点（右上角小色点）
             if (hasNotes && kw >= 8 && kh >= 8) {
@@ -762,11 +789,7 @@ public final class KeymapMemoryScreen extends Screen {
         int leftTitleMaxW = bindings.isEmpty() ? leftColW - 12 : leftColW - 68;
         VanillaStyle.drawSlotText(context, this.font, trimText(leftTitle, leftTitleMaxW),
                 leftColX + 6, detailY + 6, leftTitleColor);
-        if (VanillaStyle.isOakTheme()) {
-            context.fill(leftColX + 4, detailY + 20, leftColX + leftColW - 4, detailY + 21, OakThemeRenderer.PARCHMENT_DIVIDER);
-        } else {
-            VanillaStyle.separator(context, leftColX + 4, leftColX + leftColW - 4, detailY + 20);
-        }
+        context.fill(leftColX + 4, detailY + 20, leftColX + leftColW - 4, detailY + 21, BlockThemeRenderer.style().sheetDivider());
 
         int listTop = detailY + 24;
         int listBottom = detailY + detailH - 4;
@@ -784,14 +807,15 @@ public final class KeymapMemoryScreen extends Screen {
                     }
                     GameBindingInfo info = bindings.get(i);
                     boolean hovered = mouseX >= leftColX + 4 && mouseX <= leftColX + leftColW - 40
+                            && mouseY >= listTop && mouseY <= listBottom
                             && mouseY >= ry && mouseY <= ry + 20;
                     boolean rowConflict = conflictingSignatures.contains(info.comboSignature());
                     int indicator = rowConflict
                             ? VanillaStyle.slotDangerColor()
                             : (info.isMalilib() ? 0xFF0284C7 : VanillaStyle.slotAccentColor());
                     VanillaStyle.listRow(context, leftColX + 2, ry, leftColW - 40, 20, hovered, false, indicator);
-                    if (VanillaStyle.isOakTheme() && i > 0) {
-                        context.fill(leftColX + 6, ry, leftColX + leftColW - 42, ry + 1, OakThemeRenderer.PARCHMENT_DIVIDER);
+                    if (i > 0) {
+                        context.fill(leftColX + 6, ry, leftColX + leftColW - 42, ry + 1, BlockThemeRenderer.style().sheetDivider());
                     }
                     String line = info.displayLine();
                     VanillaStyle.drawSlotText(context, this.font, trimText(line, leftColW - 48),
@@ -823,11 +847,7 @@ public final class KeymapMemoryScreen extends Screen {
         List<KeyBindingNote> notes = noteStore.notesForKey(selectedKeyId);
         VanillaStyle.drawSlotText(context, this.font, "自定义备忘 (" + notes.size() + ")",
                 rightColX + 6, detailY + 6, VanillaStyle.slotAccentColor());
-        if (VanillaStyle.isOakTheme()) {
-            context.fill(rightColX + 4, detailY + 20, rightColX + rightColW - 4, detailY + 21, OakThemeRenderer.PARCHMENT_DIVIDER);
-        } else {
-            VanillaStyle.separator(context, rightColX + 4, rightColX + rightColW - 4, detailY + 20);
-        }
+        context.fill(rightColX + 4, detailY + 20, rightColX + rightColW - 4, detailY + 21, BlockThemeRenderer.style().sheetDivider());
 
         context.enableScissor(rightColX + 2, listTop, rightColX + rightColW - 2, listBottom);
         try {
@@ -843,11 +863,12 @@ public final class KeymapMemoryScreen extends Screen {
                     }
                     KeyBindingNote note = notes.get(i);
                     boolean hovered = mouseX >= rightColX + 4 && mouseX <= rightColX + rightColW - 66
+                            && mouseY >= listTop && mouseY <= listBottom
                             && mouseY >= ry && mouseY <= ry + 20;
                     VanillaStyle.listRow(context, rightColX + 2, ry, rightColW - 68, 20,
                             hovered, false, note.colorHex());
-                    if (VanillaStyle.isOakTheme() && i > 0) {
-                        context.fill(rightColX + 6, ry, rightColX + rightColW - 70, ry + 1, OakThemeRenderer.PARCHMENT_DIVIDER);
+                    if (i > 0) {
+                        context.fill(rightColX + 6, ry, rightColX + rightColW - 70, ry + 1, BlockThemeRenderer.style().sheetDivider());
                     }
 
                     String prefix = note.formatModifiersPrefix();

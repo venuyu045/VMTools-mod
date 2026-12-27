@@ -1,5 +1,6 @@
 package com.venus.tools.common.config;
 
+import com.venus.tools.common.gui.BlockThemeAssets;
 import com.venus.tools.common.gui.ThemePalette;
 import org.junit.jupiter.api.Test;
 
@@ -7,43 +8,55 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 
 /**
- * {@link UiTheme}、{@link ThemePalette} 与 {@link CommonSettings} 多主题配置纯逻辑单测。
+ * {@link UiTheme}、{@link ThemePalette}、{@link BlockThemeAssets} 与 {@link CommonSettings}
+ * 双方块材质主题（橡木 / 深板岩）纯逻辑单测。
  */
 class UiThemeTest {
 
     @Test
-    void byIdAndCycleShouldBeSafeAndDeterministic() {
-        assertEquals(UiTheme.MC_VANILLA, UiTheme.byId(null));
-        assertEquals(UiTheme.MC_VANILLA, UiTheme.byId(""));
-        assertEquals(UiTheme.MC_VANILLA, UiTheme.byId("unknown_theme"));
-        assertEquals(UiTheme.OAK_WOOD, UiTheme.byId("oak_wood"));
-        assertEquals(UiTheme.DARK_GREEN, UiTheme.byId("  DARK_GREEN "));
-        assertEquals(UiTheme.FROST_BLUE, UiTheme.byId("frost_blue"));
-        assertEquals(UiTheme.AMETHYST, UiTheme.byId("amethyst"));
-        assertEquals(UiTheme.GOLD_OBSIDIAN, UiTheme.byId("gold_obsidian"));
-        assertEquals(UiTheme.IVORY_LIGHT, UiTheme.byId("ivory_light"));
+    void byIdAndCycleShouldFallbackToOakAndCoverBothActiveThemes() {
+        assertEquals(2, UiTheme.values().length);
+        assertEquals(UiTheme.OAK_WOOD, UiTheme.byId(null));
+        assertEquals(UiTheme.OAK_WOOD, UiTheme.byId(""));
+        assertEquals(UiTheme.OAK_WOOD, UiTheme.byId("unknown_theme"));
 
-        UiTheme cursor = UiTheme.MC_VANILLA;
+        // 已删除或暂缓的旧主题 ID 必须平滑回退为橡木风格
+        assertEquals(UiTheme.OAK_WOOD, UiTheme.byId("mc_vanilla"));
+        assertEquals(UiTheme.OAK_WOOD, UiTheme.byId("dark_green"));
+        assertEquals(UiTheme.OAK_WOOD, UiTheme.byId("frost_blue"));
+        assertEquals(UiTheme.OAK_WOOD, UiTheme.byId("amethyst"));
+        assertEquals(UiTheme.OAK_WOOD, UiTheme.byId("gold_obsidian"));
+        assertEquals(UiTheme.OAK_WOOD, UiTheme.byId("ivory_light"));
+        assertEquals(UiTheme.OAK_WOOD, UiTheme.byId("netherrack"));
+        assertEquals(UiTheme.OAK_WOOD, UiTheme.byId("end_stone"));
+
+        // 现行 2 套满配主题解析
+        assertEquals(UiTheme.OAK_WOOD, UiTheme.byId("oak_wood"));
+        assertEquals(UiTheme.DEEPSLATE, UiTheme.byId("  DEEPSLATE "));
+
+        UiTheme cursor = UiTheme.OAK_WOOD;
         for (int i = 0; i < UiTheme.values().length; i++) {
             assertNotNull(ThemePalette.of(cursor));
             assertEquals(cursor, ThemePalette.of(cursor).theme());
+            assertNotNull(BlockThemeAssets.forTheme(cursor));
+            assertEquals(cursor, BlockThemeAssets.forTheme(cursor).theme());
             cursor = cursor.next();
         }
-        assertEquals(UiTheme.MC_VANILLA, cursor);
+        assertEquals(UiTheme.OAK_WOOD, cursor);
     }
 
     @Test
-    void commonSettingsShouldSanitizeThemeAndDefaultToMcVanilla() {
+    void commonSettingsShouldSanitizeThemeAndDefaultToOak() {
         CommonSettings settings = new CommonSettings();
-        assertEquals(UiTheme.MC_VANILLA, settings.getUiTheme());
+        assertEquals(UiTheme.OAK_WOOD, settings.getUiTheme());
 
-        settings.setUiTheme(UiTheme.FROST_BLUE);
-        assertEquals(UiTheme.FROST_BLUE, settings.getUiTheme());
+        settings.setUiTheme(UiTheme.DEEPSLATE);
+        assertEquals(UiTheme.DEEPSLATE, settings.getUiTheme());
 
         settings.setUiTheme(null);
-        assertEquals(UiTheme.MC_VANILLA, settings.getUiTheme());
+        assertEquals(UiTheme.OAK_WOOD, settings.getUiTheme());
 
         settings.sanitize();
-        assertEquals(UiTheme.MC_VANILLA, settings.getUiTheme());
+        assertEquals(UiTheme.OAK_WOOD, settings.getUiTheme());
     }
 }

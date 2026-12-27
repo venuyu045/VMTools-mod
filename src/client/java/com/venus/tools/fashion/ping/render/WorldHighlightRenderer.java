@@ -112,8 +112,12 @@ public final class WorldHighlightRenderer {
         }
 
         PingHighlightTracker.refreshFrame(mc);
-        // 生电辅助：掉落物可透视方块批量渲染（独立于标点系统开关）
+        // 生电辅助：掉落物可透视方块批量渲染、浮空放置候选框预览、方块搜索透视与仓库箱子高亮（独立于标点系统开关）
         com.venus.tools.technical.DroppedItemHighlightRenderer.submit(collector, levelRenderState, mc);
+        com.venus.tools.technical.AirPlaceService.submitPreview(collector, levelRenderState, mc);
+        com.venus.tools.blocksearch.BlockSearchRenderer.submit(collector, levelRenderState, mc);
+        com.venus.tools.containerdebug.ContainerDebugRenderer.submit(collector, levelRenderState, mc);
+        com.venus.tools.warehouse.WarehouseChestRenderer.submit(collector, levelRenderState, mc);
 
         PingSettings config = PingService.getInstance().settings();
         if (config == null || !config.isEnabled() || !config.isHighlightTargets()) {
@@ -184,6 +188,10 @@ public final class WorldHighlightRenderer {
             for (Map.Entry<UUID, Integer> entry : PingHighlightTracker.activeEntityColors().entrySet()) {
                 Entity entity = mc.level.getEntity(entry.getKey());
                 if (entity == null || !entity.isAlive() || entity.isRemoved()) {
+                    continue;
+                }
+                if (entity.equals(mc.player) && mc.options != null
+                        && mc.options.getCameraType() == net.minecraft.client.CameraType.FIRST_PERSON) {
                     continue;
                 }
                 if (camPos.distanceToSqr(entity.getX(), entity.getY(), entity.getZ()) > maxDistSq) {

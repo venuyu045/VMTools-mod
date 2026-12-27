@@ -75,10 +75,17 @@ public final class MultiBlockResolver {
                 && state.hasProperty(AbstractBedBlock.PART)) {
             Direction dir = AbstractBedBlock.getConnectedDirection(state);
             BlockPos otherPos = pos.relative(dir);
-            BlockState otherState = level.getBlockState(otherPos);
-            if (otherState.getBlock() instanceof AbstractBedBlock) {
-                VoxelShape merged = mergeShapes(baseShape, otherState.getShape(level, otherPos), dir);
-                return new ResolvedBlock(pos.immutable(), state, otherPos.immutable(), otherState, merged, true);
+            if (isLoaded(level, otherPos)) {
+                BlockState otherState = level.getBlockState(otherPos);
+                if (otherState.getBlock() instanceof AbstractBedBlock
+                        && otherState.hasProperty(AbstractBedBlock.PART)
+                        && otherState.getValue(AbstractBedBlock.PART) != state.getValue(AbstractBedBlock.PART)
+                        && (!state.hasProperty(AbstractBedBlock.FACING)
+                            || (otherState.hasProperty(AbstractBedBlock.FACING)
+                                && otherState.getValue(AbstractBedBlock.FACING) == state.getValue(AbstractBedBlock.FACING)))) {
+                    VoxelShape merged = mergeShapes(baseShape, otherState.getShape(level, otherPos), dir);
+                    return new ResolvedBlock(pos.immutable(), state, otherPos.immutable(), otherState, merged, true);
+                }
             }
         }
 
@@ -128,6 +135,13 @@ public final class MultiBlockResolver {
         }
 
         return new ResolvedBlock(pos.immutable(), state, null, null, baseShape, false);
+    }
+
+    private static boolean isLoaded(BlockGetter level, BlockPos pos) {
+        if (level instanceof net.minecraft.world.level.LevelReader reader) {
+            return reader.hasChunkAt(pos);
+        }
+        return true;
     }
 
     private static VoxelShape mergeShapes(VoxelShape anchorShape, VoxelShape partnerShape, Direction offsetDir) {

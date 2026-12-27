@@ -21,7 +21,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
  *   <li>长按标点预览期间按右键或 {@code Esc} 时，取消本次标点并阻止触发右键使用物品或弹出暂停菜单。</li>
  * </ul>
  */
-@Mixin(Minecraft.class)
+@Mixin(value = Minecraft.class, priority = 900)
 public class MinecraftPickBlockMixin {
 
     @Inject(method = "pickBlockOrEntity", at = @At("HEAD"), cancellable = true)
@@ -38,6 +38,10 @@ public class MinecraftPickBlockMixin {
 
     @Inject(method = "startUseItem", at = @At("HEAD"), cancellable = true)
     private void vmfashion$cancelPreviewOnRightClick(CallbackInfo ci) {
+        Minecraft mc = (Minecraft) (Object) this;
+        if (PingPreviewState.isPingBoundToUseKey(mc)) {
+            return;
+        }
         if (PingPreviewState.cancelFromInput()) {
             ci.cancel();
         }
@@ -50,7 +54,7 @@ public class MinecraftPickBlockMixin {
             ci.cancel();
             return;
         }
-        if (PingPreviewState.isPreviewing() && PingPreviewState.cancelFromInput()) {
+        if (PingPreviewState.isPendingOrPreviewing() && PingPreviewState.cancelFromInput()) {
             ci.cancel();
         }
     }

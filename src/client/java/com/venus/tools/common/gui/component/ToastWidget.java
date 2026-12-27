@@ -92,16 +92,18 @@ public class ToastWidget {
         addToast(message, ToastType.INFO);
     }
 
+    private static final Object TOAST_LOCK = new Object();
+
     private static void addToast(Component message, ToastType type) {
         if (message == null || !isToastEnabled()) {
             return;
         }
         Toast toast = new Toast(message, type, System.currentTimeMillis());
-        toasts.add(toast);
-
-        // 限制最大数量（多线程投递时可能同时进来，用 while 收敛）
-        while (toasts.size() > MAX_TOASTS) {
-            toasts.remove(0);
+        synchronized (TOAST_LOCK) {
+            toasts.add(toast);
+            while (toasts.size() > MAX_TOASTS) {
+                toasts.remove(0);
+            }
         }
     }
 
@@ -131,7 +133,7 @@ public class ToastWidget {
      */
     public static void render(GuiGraphicsExtractor context) {
         Minecraft client = Minecraft.getInstance();
-        if (client.getWindow() == null) return;
+        if (client == null || client.getWindow() == null) return;
         // GUI 逻辑坐标 = 实际窗口像素 / GUI 缩放比例
         int guiWidth = client.getWindow().getGuiScaledWidth();
         int guiHeight = client.getWindow().getGuiScaledHeight();
@@ -263,7 +265,8 @@ public class ToastWidget {
         }
 
         private int applyAlpha(int color, float alpha) {
-            int a = (int) (alpha * 255) & 0xFF;
+            float clamped = Math.max(0f, Math.min(1f, alpha));
+            int a = (int) (clamped * 255) & 0xFF;
             return (color & 0x00FFFFFF) | (a << 24);
         }
     }

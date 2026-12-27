@@ -41,9 +41,9 @@ class ConfigEntryAndSessionTest {
         @SuppressWarnings("unchecked")
         ConfigEntry<List<String>> mutedEntry = (ConfigEntry<List<String>>) find(entries, "ping.muted_players");
 
-        assertTrue(session.setDraft(themeEntry, UiTheme.AMETHYST));
+        assertTrue(session.setDraft(themeEntry, UiTheme.DEEPSLATE));
         assertTrue(session.setDraft(tpEntry, "/tp {player}"));
-        assertTrue(session.setDraft(voidEntry, true));
+        assertTrue(session.setDraft(voidEntry, false));
         assertTrue(session.setDraft(mutedEntry, List.of("uuid-1=BadPlayer")));
 
         assertEquals(4, session.modifiedCount());
@@ -51,13 +51,13 @@ class ConfigEntryAndSessionTest {
         assertTrue(session.isModifiedFromDefault(tpEntry));
 
         // 写回前原对象不应受影响
-        assertEquals(UiTheme.MC_VANILLA, tools.getCommon().getUiTheme());
-        assertFalse(escape.isEnabled());
+        assertEquals(UiTheme.OAK_WOOD, tools.getCommon().getUiTheme());
+        assertTrue(escape.isEnabled());
 
         assertTrue(session.applyAll());
-        assertEquals(UiTheme.AMETHYST, tools.getCommon().getUiTheme());
+        assertEquals(UiTheme.DEEPSLATE, tools.getCommon().getUiTheme());
         assertEquals("/tp {player}", tools.getWaypoint().getQuickTeleportCommand());
-        assertTrue(escape.isEnabled());
+        assertFalse(escape.isEnabled());
         assertEquals("BadPlayer", tools.getPing().getMutedPlayers().get("uuid-1"));
     }
 

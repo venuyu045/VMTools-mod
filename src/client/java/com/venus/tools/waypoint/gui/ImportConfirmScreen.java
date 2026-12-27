@@ -24,6 +24,7 @@ public class ImportConfirmScreen extends Screen {
     private static final int PADDING = 12;
 
     private final Screen parent;
+    private final String fileName;
     private final List<WaypointGroup> importGroups;
     private final int totalWaypoints;
 
@@ -32,10 +33,17 @@ public class ImportConfirmScreen extends Screen {
     private int importMode = 0; // 0 = 追加，1 = 替换
 
     public ImportConfirmScreen(Screen parent, List<WaypointGroup> importGroups) {
+        this(parent, "", importGroups);
+    }
+
+    public ImportConfirmScreen(Screen parent, String fileName, List<WaypointGroup> importGroups) {
         super(Component.literal("确认导入路径点"));
         this.parent = parent;
-        this.importGroups = importGroups;
-        this.totalWaypoints = importGroups.stream()
+        this.fileName = fileName == null ? "" : fileName;
+        this.importGroups = importGroups == null ? List.of() : importGroups.stream()
+                .filter(java.util.Objects::nonNull)
+                .toList();
+        this.totalWaypoints = this.importGroups.stream()
                 .mapToInt(WaypointGroup::getWaypointCount)
                 .sum();
     }
@@ -60,14 +68,25 @@ public class ImportConfirmScreen extends Screen {
                 },
                 startX, buttonY, btnW, 20));
 
-        // 替换全部
+        // 替换全部（二次确认防止误点清空全部路径点）
         this.addRenderableWidget(ThemedButton.create(
                 Component.literal("替换全部"),
                 button -> {
-                    importMode = 1;
-                    doImport();
+                    if (this.minecraft != null) {
+                        this.minecraft.gui.setScreen(new com.venus.tools.common.gui.ConfirmScreen(
+                                this,
+                                Component.literal("确认替换全部路径点"),
+                                Component.literal("此操作将清空现有全部路径点并替换为导入文件，确定继续吗？"),
+                                Component.literal("确认替换"),
+                                () -> {
+                                    importMode = 1;
+                                    doImport();
+                                },
+                                () -> {}
+                        ));
+                    }
                 },
-                startX + btnW + gap, buttonY, btnW, 20));
+                startX + btnW + gap, buttonY, btnW, 20).withDanger(true));
 
         // 取消
         this.addRenderableWidget(ThemedButton.create(
@@ -86,8 +105,10 @@ public class ImportConfirmScreen extends Screen {
         drawCenteredText(context, "确认导入路径点", centerX, panelY + 8, VanillaStyle.textColor());
 
         // 统计概览行
-        String summary = "共 " + importGroups.size() + " 个分组 / " + totalWaypoints + " 个路径点";
-        drawCenteredText(context, summary, centerX, panelY + 32, VanillaStyle.successColor());
+        String summary = (fileName.isEmpty() ? "" : fileName + " · ")
+                + "共 " + importGroups.size() + " 个分组 / " + totalWaypoints + " 个路径点";
+        drawCenteredText(context, trimToWidth(summary, PANEL_WIDTH - PADDING * 2),
+                centerX, panelY + 32, VanillaStyle.successColor());
 
         // 原版凹槽预览框（列出分组及示例命令，确保命令内容透明可见）
         int boxX = panelX + PADDING;
@@ -97,13 +118,15 @@ public class ImportConfirmScreen extends Screen {
         VanillaStyle.slot(context, boxX, boxY, boxW, boxH);
 
         context.enableScissor(boxX + 2, boxY + 2, boxX + boxW - 2, boxY + boxH - 2);
+        int maxContentBottom = boxY + boxH - 16;
         int rowY = boxY + 6;
         int shownRows = 0;
         for (WaypointGroup group : importGroups) {
-            if (rowY > boxY + boxH - 14) {
+            if (rowY > maxContentBottom - 10) {
                 break;
             }
-            VanillaStyle.colorBadge(context, boxX + 6, rowY + 1, 7, group.getColor().getARGB(), 1.0f);
+            VanillaStyle.colorBadge(context, boxX + 6, rowY + 1, 7,
+                    (group.getColor() != null ? group.getColor() : com.venus.tools.waypoint.WaypointColor.WHITE).getARGB(), 1.0f);
             String gText = trimToWidth(group.getName() + " (" + group.getWaypointCount() + ")", boxW - 24);
             VanillaStyle.drawText(context, this.font, gText, boxX + 17, rowY, VanillaStyle.textColor());
             rowY += 13;
@@ -111,8 +134,14 @@ public class ImportConfirmScreen extends Screen {
 
             // 每个分组展示前 2 条命令，方便玩家核对来源文件安全性
             List<Waypoint> wps = group.getWaypoints();
-            for (int wi = 0; wi < Math.min(2, wps.size()) && rowY <= boxY + boxH - 12; wi++) {
+            if (wps == null) {
+                continue;
+            }
+            for (int wi = 0; wi < Math.min(2, wps.size()) && rowY <= maxContentBottom - 8; wi++) {
                 Waypoint wp = wps.get(wi);
+                if (wp == null) {
+                    continue;
+                }
                 String sample = "  - " + wp.getName() + "  (" + wp.getDisplayCommand() + ")";
                 VanillaStyle.drawText(context, this.font, trimToWidth(sample, boxW - 18),
                         boxX + 10, rowY, VanillaStyle.mutedTextColor());
@@ -121,7 +150,7 @@ public class ImportConfirmScreen extends Screen {
         }
         if (importGroups.size() > shownRows) {
             String more = "... 另有 " + (importGroups.size() - shownRows) + " 个分组";
-            VanillaStyle.drawText(context, this.font, more, boxX + 8, boxY + boxH - 13, VanillaStyle.mutedTextColor());
+            VanillaStyle.drawText(context, this.font, more, boxX + 8, boxY + boxH - 12, VanillaStyle.mutedTextColor());
         }
         context.disableScissor();
 

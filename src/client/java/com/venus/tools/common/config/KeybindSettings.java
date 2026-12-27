@@ -15,6 +15,13 @@ public final class KeybindSettings {
     public static final String DEFAULT_OPEN_KEYMAP_MEMORY = "";
     public static final String DEFAULT_ENDERCHEST = "";
     public static final String DEFAULT_OPEN_TECHNICAL = "";
+    public static final String DEFAULT_TOGGLE_AIR_PLACE = "";
+    public static final String DEFAULT_OPEN_BLOCK_SEARCH = "";
+    public static final String DEFAULT_OPEN_WAREHOUSE_SEARCH = "";
+    public static final String DEFAULT_OPEN_CONTAINER_DEBUG = "";
+    public static final String DEFAULT_TOGGLE_CONTAINER_DEBUG = "";
+    public static final String DEFAULT_SET_CONTAINER_DEBUG_POS1 = "";
+    public static final String DEFAULT_SET_CONTAINER_DEBUG_POS2 = "";
 
     private String openSettings = DEFAULT_OPEN_SETTINGS;
     private String openWaypoints = DEFAULT_OPEN_WAYPOINTS;
@@ -24,6 +31,13 @@ public final class KeybindSettings {
     private String openKeymapMemory = DEFAULT_OPEN_KEYMAP_MEMORY;
     private String enderchest = DEFAULT_ENDERCHEST;
     private String openTechnical = DEFAULT_OPEN_TECHNICAL;
+    private String toggleAirPlace = DEFAULT_TOGGLE_AIR_PLACE;
+    private String openBlockSearch = DEFAULT_OPEN_BLOCK_SEARCH;
+    private String openWarehouseSearch = DEFAULT_OPEN_WAREHOUSE_SEARCH;
+    private String openContainerDebug = DEFAULT_OPEN_CONTAINER_DEBUG;
+    private String toggleContainerDebug = DEFAULT_TOGGLE_CONTAINER_DEBUG;
+    private String setContainerDebugPos1 = DEFAULT_SET_CONTAINER_DEBUG_POS1;
+    private String setContainerDebugPos2 = DEFAULT_SET_CONTAINER_DEBUG_POS2;
 
     public void sanitize() {
         openSettings = sanitizeOrDefault(openSettings, DEFAULT_OPEN_SETTINGS);
@@ -34,6 +48,13 @@ public final class KeybindSettings {
         openKeymapMemory = sanitizeOrDefault(openKeymapMemory, DEFAULT_OPEN_KEYMAP_MEMORY);
         enderchest = sanitizeOrDefault(enderchest, DEFAULT_ENDERCHEST);
         openTechnical = sanitizeOrDefault(openTechnical, DEFAULT_OPEN_TECHNICAL);
+        toggleAirPlace = sanitizeOrDefault(toggleAirPlace, DEFAULT_TOGGLE_AIR_PLACE);
+        openBlockSearch = sanitizeOrDefault(openBlockSearch, DEFAULT_OPEN_BLOCK_SEARCH);
+        openWarehouseSearch = sanitizeOrDefault(openWarehouseSearch, DEFAULT_OPEN_WAREHOUSE_SEARCH);
+        openContainerDebug = sanitizeOrDefault(openContainerDebug, DEFAULT_OPEN_CONTAINER_DEBUG);
+        toggleContainerDebug = sanitizeOrDefault(toggleContainerDebug, DEFAULT_TOGGLE_CONTAINER_DEBUG);
+        setContainerDebugPos1 = sanitizeOrDefault(setContainerDebugPos1, DEFAULT_SET_CONTAINER_DEBUG_POS1);
+        setContainerDebugPos2 = sanitizeOrDefault(setContainerDebugPos2, DEFAULT_SET_CONTAINER_DEBUG_POS2);
     }
 
     private static String sanitizeOrDefault(String raw, String fallback) {
@@ -109,5 +130,61 @@ public final class KeybindSettings {
 
     public void setOpenTechnical(String openTechnical) {
         this.openTechnical = ModKeybind.normalize(openTechnical);
+    }
+
+    public String getToggleAirPlace() {
+        return toggleAirPlace == null ? "" : toggleAirPlace;
+    }
+
+    public void setToggleAirPlace(String toggleAirPlace) {
+        this.toggleAirPlace = ModKeybind.normalize(toggleAirPlace);
+    }
+
+    public String getOpenBlockSearch() {
+        return openBlockSearch == null ? "" : openBlockSearch;
+    }
+
+    public void setOpenBlockSearch(String openBlockSearch) {
+        this.openBlockSearch = ModKeybind.normalize(openBlockSearch);
+    }
+
+    public String getOpenWarehouseSearch() {
+        return openWarehouseSearch == null ? "" : openWarehouseSearch;
+    }
+
+    public void setOpenWarehouseSearch(String openWarehouseSearch) {
+        this.openWarehouseSearch = ModKeybind.normalize(openWarehouseSearch);
+    }
+
+    public String getOpenContainerDebug() {
+        return openContainerDebug == null ? "" : openContainerDebug;
+    }
+
+    public void setOpenContainerDebug(String openContainerDebug) {
+        this.openContainerDebug = ModKeybind.normalize(openContainerDebug);
+    }
+
+    public String getToggleContainerDebug() {
+        return toggleContainerDebug == null ? "" : toggleContainerDebug;
+    }
+
+    public void setToggleContainerDebug(String toggleContainerDebug) {
+        this.toggleContainerDebug = ModKeybind.normalize(toggleContainerDebug);
+    }
+
+    public String getSetContainerDebugPos1() {
+        return setContainerDebugPos1 == null ? "" : setContainerDebugPos1;
+    }
+
+    public void setSetContainerDebugPos1(String setContainerDebugPos1) {
+        this.setContainerDebugPos1 = ModKeybind.normalize(setContainerDebugPos1);
+    }
+
+    public String getSetContainerDebugPos2() {
+        return setContainerDebugPos2 == null ? "" : setContainerDebugPos2;
+    }
+
+    public void setSetContainerDebugPos2(String setContainerDebugPos2) {
+        this.setContainerDebugPos2 = ModKeybind.normalize(setContainerDebugPos2);
     }
 }

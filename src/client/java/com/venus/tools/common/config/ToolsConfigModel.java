@@ -27,8 +27,12 @@ public final class ToolsConfigModel {
         default void openWardrobe() {}
         default void openTechnical() {}
         default void openCustomCommands() {}
+        default void openBlockSearch() {}
+        default void openContainerDebug() {}
+        default void openWarehouseSearch() {}
         default void openEscapeLogs() {}
         default void replayTutorial() {}
+        default void checkUpdatesNow() {}
     }
 
     public static List<ConfigEntry<?>> buildEntries(
@@ -55,8 +59,8 @@ public final class ToolsConfigModel {
         list.add(ConfigEntry.enumCycle(
                 "common.ui_theme", ConfigEntry.TabCategory.GENERAL,
                 "界面外观主题",
-                "切换全模组所有界面的配色与圆角/橡木/原版质感（共 7 套主题）。",
-                UiTheme.MC_VANILLA,
+                "切换全模组所有界面的方块材质、配色与专属生物阵容（橡木 / 深板岩）。",
+                UiTheme.OAK_WOOD,
                 common::getUiTheme, common::setUiTheme,
                 UiTheme::next,
                 ToolsConfigModel::themeDisplayName));
@@ -84,10 +88,24 @@ public final class ToolsConfigModel {
 
         list.add(ConfigEntry.boolEntry(
                 "common.custom_skin_enabled", ConfigEntry.TabCategory.GENERAL,
-                "9-Slice 皮肤贴图（预留）",
-                "启用自定义 9 宫格贴图皮肤；贴图资源不存在时自动无感回退为矢量主题绘制。",
+                "方块材质与生物贴图",
+                "启用橡木 / 深板岩主题的无缝底纹与专属生物精灵贴图；关闭时自动回退为矢量绘制。",
                 true,
                 common::isCustomSkinEnabled, common::setCustomSkinEnabled));
+
+        list.add(ConfigEntry.boolEntry(
+                "common.check_updates", ConfigEntry.TabCategory.GENERAL,
+                "自动检查模组更新",
+                "进服时后台静默检查网站是否有 VMTools 新版本，发现更新时在聊天栏提示可点击跳转的网站链接。",
+                true,
+                common::isCheckUpdates, common::setCheckUpdates));
+
+        list.add(ConfigEntry.actionLink(
+                "common.check_updates_now", ConfigEntry.TabCategory.GENERAL,
+                "检查模组新版本",
+                "立即向 VMTools 网站查询最新可用版本，发现更新后将在聊天栏提供跳转链接。",
+                "立即检查更新…",
+                nav::checkUpdatesNow));
 
         list.add(ConfigEntry.actionLink(
                 "common.keymap_memory", ConfigEntry.TabCategory.GENERAL,
@@ -160,6 +178,55 @@ public final class ToolsConfigModel {
                 KeybindSettings.DEFAULT_OPEN_TECHNICAL,
                 keybinds::getOpenTechnical, keybinds::setOpenTechnical));
 
+        list.add(ConfigEntry.keybindEntry(
+                "keybind.toggle_air_place", ConfigEntry.TabCategory.KEYBINDS,
+                "切换浮空放置",
+                "快捷开启或关闭浮空放置（凭空在空中放方块）的快捷键（默认 未绑定；支持单键或组合键）。",
+                KeybindSettings.DEFAULT_TOGGLE_AIR_PLACE,
+                keybinds::getToggleAirPlace, keybinds::setToggleAirPlace));
+
+        list.add(ConfigEntry.keybindEntry(
+                "keybind.open_block_search", ConfigEntry.TabCategory.KEYBINDS,
+                "打开方块透视搜索",
+                "打开方块模糊搜索与多选透视高亮界面的快捷键（默认 未绑定；支持单键或组合键）。",
+                KeybindSettings.DEFAULT_OPEN_BLOCK_SEARCH,
+                keybinds::getOpenBlockSearch, keybinds::setOpenBlockSearch));
+
+        list.add(ConfigEntry.keybindEntry(
+                "keybind.open_warehouse_search", ConfigEntry.TabCategory.KEYBINDS,
+                "打开仓库物品搜索",
+                "打开 VMTools 网站仓库物品搜索与箱子定位高亮界面的快捷键（默认 未绑定；支持单键或组合键）。",
+                KeybindSettings.DEFAULT_OPEN_WAREHOUSE_SEARCH,
+                keybinds::getOpenWarehouseSearch, keybinds::setOpenWarehouseSearch));
+
+        list.add(ConfigEntry.keybindEntry(
+                "keybind.open_container_debug", ConfigEntry.TabCategory.KEYBINDS,
+                "打开容器调试标记",
+                "打开生电容器调试追踪工作台（设定范围、选择合成器/容器、查看完成进度）的快捷键（默认 未绑定）。",
+                KeybindSettings.DEFAULT_OPEN_CONTAINER_DEBUG,
+                keybinds::getOpenContainerDebug, keybinds::setOpenContainerDebug));
+
+        list.add(ConfigEntry.keybindEntry(
+                "keybind.toggle_container_debug", ConfigEntry.TabCategory.KEYBINDS,
+                "切换准星容器完成状态",
+                "将准星对准的目标容器/方块在「未完成 ↔ 已完成」间手动切换的快捷键（默认 未绑定）。",
+                KeybindSettings.DEFAULT_TOGGLE_CONTAINER_DEBUG,
+                keybinds::getToggleContainerDebug, keybinds::setToggleContainerDebug));
+
+        list.add(ConfigEntry.keybindEntry(
+                "keybind.set_container_debug_pos1", ConfigEntry.TabCategory.KEYBINDS,
+                "设容器调试 Pos1（摄像机）",
+                "按当前渲染摄像机所在方块坐标设置选区 Pos1，支持灵魂出窍/自由相机定位（默认 未绑定）。",
+                KeybindSettings.DEFAULT_SET_CONTAINER_DEBUG_POS1,
+                keybinds::getSetContainerDebugPos1, keybinds::setSetContainerDebugPos1));
+
+        list.add(ConfigEntry.keybindEntry(
+                "keybind.set_container_debug_pos2", ConfigEntry.TabCategory.KEYBINDS,
+                "设容器调试 Pos2（摄像机）",
+                "按当前渲染摄像机所在方块坐标设置选区 Pos2，支持灵魂出窍/自由相机定位（默认 未绑定）。",
+                KeybindSettings.DEFAULT_SET_CONTAINER_DEBUG_POS2,
+                keybinds::getSetContainerDebugPos2, keybinds::setSetContainerDebugPos2));
+
         // ==================== 2. 路径点与传送 ====================
         list.add(ConfigEntry.boolEntry(
                 "waypoint.auto_confirm", ConfigEntry.TabCategory.WAYPOINT,
@@ -186,9 +253,16 @@ public final class ToolsConfigModel {
         list.add(ConfigEntry.boolEntry(
                 "waypoint.freeze_enabled", ConfigEntry.TabCategory.WAYPOINT,
                 "绕过传送移动检测",
-                "执行 /res tp 或 /home 时短暂冻结移动发包，防止误判移动取消传送。",
+                "执行传送命令时短暂冻结移动发包，防止误判移动取消传送（收到传送回包会立即解除）。",
                 true,
                 waypoint::isFreezeEnabled, waypoint::setFreezeEnabled));
+
+        list.add(ConfigEntry.intSlider(
+                "waypoint.freeze_duration_ms", ConfigEntry.TabCategory.WAYPOINT,
+                "冻结最长安全时长",
+                "覆盖网络延迟、自动确认与服务端 TPS 抖动的安全上限（2000 ~ 10000 ms，默认 4000 ms；传送完成会自动提前解除）。",
+                4000, 2000, 10000, 250, " ms",
+                waypoint::getFreezeDurationMs, waypoint::setFreezeDurationMs));
 
         list.add(ConfigEntry.stringEntry(
                 "waypoint.quick_tp_command", ConfigEntry.TabCategory.WAYPOINT,
@@ -464,7 +538,7 @@ public final class ToolsConfigModel {
                 "escape.void.enabled", ConfigEntry.TabCategory.ESCAPE,
                 "启用虚空自动逃逸",
                 "当玩家 Y 坐标低于设定阈值时自动执行逃逸命令。",
-                false,
+                true,
                 escapeCfg::isEnabled, escapeCfg::setEnabled));
 
         list.add(ConfigEntry.stringEntry(
@@ -510,7 +584,7 @@ public final class ToolsConfigModel {
                 "escape.health.enabled", ConfigEntry.TabCategory.ESCAPE,
                 "启用低血量自动逃逸",
                 "当玩家当前生命值低于阈值时自动执行逃逸命令。",
-                false,
+                true,
                 healthCfg::isEnabled, healthCfg::setEnabled));
 
         list.add(ConfigEntry.floatSlider(
@@ -729,6 +803,38 @@ public final class ToolsConfigModel {
                 false,
                 technical::isNoFluidPush, technical::setNoFluidPush));
 
+        list.add(ConfigEntry.boolEntry(
+                "technical.no_soul_sand_slow", ConfigEntry.TabCategory.TECHNICAL,
+                "禁用灵魂沙减速",
+                "踩在灵魂沙上不受减速影响，同时保留灵魂疾行附魔加速、粒子音效与气泡柱（不改动碰撞箱高度；严格反作弊服可能出现回拉）。",
+                false,
+                technical::isNoSoulSandSlow, technical::setNoSoulSandSlow));
+
+        list.add(ConfigEntry.boolEntry(
+                "technical.air_place_enabled", ConfigEntry.TabCategory.TECHNICAL,
+                "启用浮空放置",
+                "开启后准星对着空气也会渲染候选框，手持方块右键即可凭空放置（严格反作弊服可能拦截）。",
+                false,
+                technical::isAirPlaceEnabled, technical::setAirPlaceEnabled));
+
+        list.add(ConfigEntry.floatSlider(
+                "technical.air_place_distance", ConfigEntry.TabCategory.TECHNICAL,
+                "浮空放置距离",
+                "候选框与放置位置距眼点的距离（1.0 ~ 6.0 格，默认 3.0 格）。",
+                TechnicalSettings.DEFAULT_AIR_PLACE_DISTANCE,
+                TechnicalSettings.MIN_AIR_PLACE_DISTANCE,
+                TechnicalSettings.MAX_AIR_PLACE_DISTANCE,
+                0.5f, 1, " 格",
+                technical::getAirPlaceDistance, technical::setAirPlaceDistance));
+
+        list.add(ConfigEntry.stringEntry(
+                "technical.air_place_color", ConfigEntry.TabCategory.TECHNICAL,
+                "浮空候选框颜色",
+                "十六进制 RGB 颜色（默认天青蓝 #38BDF8；目标格被占用时自动显示红色）。",
+                TechnicalSettings.DEFAULT_AIR_PLACE_COLOR, 7,
+                TechnicalSettings::isValidHexColor,
+                technical::getAirPlaceColorHex, technical::setAirPlaceColorHex));
+
         list.add(ConfigEntry.actionLink(
                 "technical.open_panel", ConfigEntry.TabCategory.TECHNICAL,
                 "生电辅助快捷面板",
@@ -743,21 +849,154 @@ public final class ToolsConfigModel {
                 "管理自定义命令…",
                 nav::openCustomCommands));
 
+        list.add(ConfigEntry.intSlider(
+                "technical.block_search_radius", ConfigEntry.TabCategory.TECHNICAL,
+                "方块透视扫描半径",
+                "方块搜索透视扫描已加载区块的球形半径（16 ~ 160 格，默认 64 格）。",
+                TechnicalSettings.DEFAULT_BLOCK_SEARCH_RADIUS,
+                TechnicalSettings.MIN_BLOCK_SEARCH_RADIUS,
+                TechnicalSettings.MAX_BLOCK_SEARCH_RADIUS,
+                8, " 格",
+                technical::getBlockSearchRadius, technical::setBlockSearchRadius));
+
+        list.add(ConfigEntry.intSlider(
+                "technical.block_search_max_results", ConfigEntry.TabCategory.TECHNICAL,
+                "方块透视最大数量",
+                "同时透视高亮渲染的最大方块数（32 ~ 1024，超上限时优先保留距玩家最近的方块）。",
+                TechnicalSettings.DEFAULT_BLOCK_SEARCH_MAX_RESULTS,
+                TechnicalSettings.MIN_BLOCK_SEARCH_MAX_RESULTS,
+                TechnicalSettings.MAX_BLOCK_SEARCH_MAX_RESULTS,
+                32, " 个",
+                technical::getBlockSearchMaxResults, technical::setBlockSearchMaxResults));
+
+        list.add(ConfigEntry.intSlider(
+                "technical.block_search_alpha", ConfigEntry.TabCategory.TECHNICAL,
+                "方块透视填充不透明度",
+                "调节方块搜索透视内部填充颜色的透明度（5% ~ 90%）。",
+                Math.round(TechnicalSettings.DEFAULT_BLOCK_SEARCH_ALPHA * 100f), 5, 90, 5, "%",
+                () -> Math.round(technical.getBlockSearchFillAlpha() * 100f),
+                v -> technical.setBlockSearchFillAlpha(v / 100f)));
+
+        list.add(ConfigEntry.enumCycle(
+                "technical.block_search_render_mode", ConfigEntry.TabCategory.TECHNICAL,
+                "方块透视渲染样式",
+                "切换方块搜索透视的外观：「填充+线框」或「仅线框」。",
+                TechnicalSettings.HighlightRenderMode.FILLED_AND_OUTLINE,
+                technical::getBlockSearchRenderMode, technical::setBlockSearchRenderMode,
+                TechnicalSettings.HighlightRenderMode::next,
+                TechnicalSettings.HighlightRenderMode::displayName));
+
+        list.add(ConfigEntry.boolEntry(
+                "technical.warehouse_auto_report", ConfigEntry.TabCategory.TECHNICAL,
+                "开箱自动同步仓库库存",
+                "在主世界打开并关闭已登记仓库内的容器时，自动将最新快照增量上报至 VMTools 网站（不影响野外箱子）。",
+                true,
+                technical::isWarehouseAutoReportEnabled, technical::setWarehouseAutoReportEnabled));
+
+        list.add(ConfigEntry.stringEntry(
+                "technical.warehouse_api_base_url", ConfigEntry.TabCategory.TECHNICAL,
+                "仓库搜索 API 地址覆盖",
+                "留空时自动跟随时装后端地址推导 /api/warehouses；仅自建独立仓库服务时填写。",
+                "", 128,
+                s -> s == null || s.isBlank() || s.startsWith("http://") || s.startsWith("https://"),
+                technical::getWarehouseApiBaseUrl, technical::setWarehouseApiBaseUrl));
+
+        list.add(ConfigEntry.actionLink(
+                "technical.open_block_search", ConfigEntry.TabCategory.TECHNICAL,
+                "方块透视搜索",
+                "模糊搜索方块名称或 ID，多选勾选并在世界中穿墙透视高亮。",
+                "打开方块搜索…",
+                nav::openBlockSearch));
+
+        list.add(ConfigEntry.boolEntry(
+                "technical.container_debug_enabled", ConfigEntry.TabCategory.TECHNICAL,
+                "启用容器调试标记",
+                "在设定范围（半径或 Pos1/Pos2 选区）内穿墙标记待调试容器（未完成红框 / 已完成绿框）。",
+                false,
+                technical::isContainerDebugEnabled, technical::setContainerDebugEnabled));
+
+        list.add(ConfigEntry.boolEntry(
+                "technical.container_debug_auto_complete", ConfigEntry.TabCategory.TECHNICAL,
+                "关箱自动标为完成",
+                "打开并关闭目标容器界面后自动将其标记为已完成；也可使用准星快捷键手动切换。",
+                true,
+                technical::isContainerDebugAutoCompleteOnClose, technical::setContainerDebugAutoCompleteOnClose));
+
+        list.add(ConfigEntry.boolEntry(
+                "technical.container_debug_sync_enabled", ConfigEntry.TabCategory.TECHNICAL,
+                "容器调试多端云同步",
+                "将选区范围（Pos1/Pos2/模式）与已完成进度实时同步到 VMTools 后端（同服房间共享，单机自动回退本地）。",
+                true,
+                technical::isContainerDebugSyncEnabled, technical::setContainerDebugSyncEnabled));
+
+        list.add(ConfigEntry.intSlider(
+                "technical.container_debug_radius", ConfigEntry.TabCategory.TECHNICAL,
+                "容器调试扫描半径",
+                "半径模式下扫描已加载区块的球形半径（8 ~ 128 格，默认 32 格）。",
+                TechnicalSettings.DEFAULT_CONTAINER_DEBUG_RADIUS,
+                TechnicalSettings.MIN_CONTAINER_DEBUG_RADIUS,
+                TechnicalSettings.MAX_CONTAINER_DEBUG_RADIUS,
+                8, " 格",
+                technical::getContainerDebugRadius, technical::setContainerDebugRadius));
+
+        list.add(ConfigEntry.enumCycle(
+                "technical.container_debug_filter", ConfigEntry.TabCategory.TECHNICAL,
+                "容器调试显示过滤",
+                "控制世界中渲染哪些状态的容器：「全部」「仅未完成」「仅已完成」。",
+                com.venus.tools.containerdebug.ContainerDebugState.DisplayFilter.ALL,
+                technical::getContainerDebugFilter, technical::setContainerDebugFilter,
+                com.venus.tools.containerdebug.ContainerDebugState.DisplayFilter::next,
+                com.venus.tools.containerdebug.ContainerDebugState.DisplayFilter::displayName));
+
+        list.add(ConfigEntry.enumCycle(
+                "technical.container_debug_render_mode", ConfigEntry.TabCategory.TECHNICAL,
+                "容器调试渲染样式",
+                "切换容器调试透视高亮外观：「填充+线框」或「仅线框」。",
+                TechnicalSettings.HighlightRenderMode.FILLED_AND_OUTLINE,
+                technical::getContainerDebugRenderMode, technical::setContainerDebugRenderMode,
+                TechnicalSettings.HighlightRenderMode::next,
+                TechnicalSettings.HighlightRenderMode::displayName));
+
+        list.add(ConfigEntry.stringEntry(
+                "technical.container_debug_incomplete_color", ConfigEntry.TabCategory.TECHNICAL,
+                "未完成容器颜色",
+                "未完成调试容器的高亮颜色（6 位十六进制，如 #F43F5E）。",
+                TechnicalSettings.DEFAULT_CONTAINER_DEBUG_INCOMPLETE_COLOR, 7,
+                TechnicalSettings::isValidHexColor,
+                technical::getContainerDebugIncompleteColorHex, technical::setContainerDebugIncompleteColorHex));
+
+        list.add(ConfigEntry.stringEntry(
+                "technical.container_debug_completed_color", ConfigEntry.TabCategory.TECHNICAL,
+                "已完成容器颜色",
+                "已完成调试容器的高亮颜色（6 位十六进制，如 #4ADE80）。",
+                TechnicalSettings.DEFAULT_CONTAINER_DEBUG_COMPLETED_COLOR, 7,
+                TechnicalSettings::isValidHexColor,
+                technical::getContainerDebugCompletedColorHex, technical::setContainerDebugCompletedColorHex));
+
+        list.add(ConfigEntry.actionLink(
+                "technical.open_container_debug", ConfigEntry.TabCategory.TECHNICAL,
+                "容器调试标记",
+                "设定扫描范围（半径/选区），勾选合成器等容器并追踪调试完成进度。",
+                "打开容器调试…",
+                nav::openContainerDebug));
+
+        list.add(ConfigEntry.actionLink(
+                "technical.open_warehouse_search", ConfigEntry.TabCategory.TECHNICAL,
+                "仓库物品搜索",
+                "从 VMTools 网站模糊查询物品所在仓库与箱子坐标，点击即可透视箱子。",
+                "打开仓库搜索…",
+                nav::openWarehouseSearch));
+
         return list;
     }
 
     private static String themeDisplayName(UiTheme theme) {
         if (theme == null) {
-            return "MC 原版";
+            return "橡木风格";
         }
         return switch (theme) {
-            case MC_VANILLA -> "MC 原版";
             case OAK_WOOD -> "橡木风格";
-            case DARK_GREEN -> "深绿风格";
-            case FROST_BLUE -> "冰川极光";
-            case AMETHYST -> "紫晶幻夜";
-            case GOLD_OBSIDIAN -> "鎏金黑曜";
-            case IVORY_LIGHT -> "极简云白";
+            case DEEPSLATE -> "深板岩风格";
         };
     }
 

@@ -85,10 +85,10 @@ public class ToolsClient implements ClientModInitializer {
     /** 全模组共用日志器。 */
     public static final Logger LOGGER = LoggerFactory.getLogger(MOD_ID);
 
-    private static ToolsClient instance;
+    private static volatile ToolsClient instance;
 
     /** 模组版本（HTTP User-Agent / 诊断用），来自 fabric.mod.json 的 version 字段。 */
-    private static String cachedVersion = "0.0.0";
+    private static volatile String cachedVersion = "0.0.0";
 
     /** 主配置实例。 */
     private volatile ToolsConfig config;
@@ -203,13 +203,14 @@ public class ToolsClient implements ClientModInitializer {
         // ---- 步骤 12：生命周期事件 ----
         registerLifecycleEvents();
 
-        LOGGER.info("[{}] 初始化完成：快捷键 设置 {} / 路径点 {} / 末影箱 {} / 衣柜 {} / 生电 {} / 标点 {} / 表情 {}",
+        LOGGER.info("[{}] 初始化完成：快捷键 设置 {} / 路径点 {} / 末影箱 {} / 衣柜 {} / 生电 {} / 浮空放置 {} / 标点 {} / 表情 {}",
                 MOD_NAME,
                 ToolsKeyMappings.settingsKeyName(),
                 ToolsKeyMappings.waypointKeyName(),
                 ToolsKeyMappings.enderchestKeyName(),
                 ToolsKeyMappings.wardrobeKeyName(),
                 ToolsKeyMappings.technicalKeyName(),
+                ToolsKeyMappings.airPlaceToggleKeyName(),
                 ToolsKeyMappings.pingKeyName(),
                 ToolsKeyMappings.emoteWheelKeyName());
     }
@@ -319,6 +320,14 @@ public class ToolsClient implements ClientModInitializer {
             }
         });
         ToolsKeyMappings.setTechnicalAction(com.venus.tools.technical.TechnicalAssistService::openScreen);
+        ToolsKeyMappings.setAirPlaceToggleAction(com.venus.tools.technical.TechnicalAssistService::toggleAirPlace);
+        ToolsKeyMappings.setBlockSearchAction(com.venus.tools.blocksearch.BlockSearchService::openScreen);
+        ToolsKeyMappings.setContainerDebugAction(com.venus.tools.containerdebug.ContainerDebugService::openScreen);
+        ToolsKeyMappings.setContainerDebugToggleAction(com.venus.tools.containerdebug.ContainerDebugService::toggleAtCrosshair);
+        ToolsKeyMappings.setContainerDebugPos1Action(com.venus.tools.containerdebug.ContainerDebugService::setPos1Shortcut);
+        ToolsKeyMappings.setContainerDebugPos2Action(com.venus.tools.containerdebug.ContainerDebugService::setPos2Shortcut);
+        ToolsKeyMappings.setWarehouseSearchAction(() ->
+                com.venus.tools.warehouse.gui.WarehouseSearchScreen.open(null));
         ToolsKeyMappings.setPingAction(() -> {
             Minecraft minecraft = Minecraft.getInstance();
             if (minecraft != null && minecraft.gui.screen() == null && minecraft.player != null
@@ -338,6 +347,15 @@ public class ToolsClient implements ClientModInitializer {
             runQuietly("进服标点", () -> PingService.getInstance().onJoin());
             runQuietly("进服玩家状态", () -> PresenceService.getInstance().onJoin());
             runQuietly("进服表情", () -> EmoteService.getInstance().onJoin());
+            runQuietly("进服检查更新", () -> com.venus.tools.common.update.ModUpdateChecker.getInstance().checkOnJoin());
+            runQuietly("进服重置逃逸状态", () -> {
+                if (autoEscapeManager != null) {
+                    autoEscapeManager.resetTriggerState();
+                }
+                if (healthMonitorManager != null) {
+                    healthMonitorManager.resetTriggerState();
+                }
+            });
             if (!tutorialShownThisSession && config != null && config.getCommon().shouldShowTutorial()) {
                 tutorialDelayTicks = 20;
             }
@@ -353,12 +371,19 @@ public class ToolsClient implements ClientModInitializer {
             runQuietly("退服表情", () -> EmoteService.getInstance().onDisconnect());
             runQuietly("重置 Tab 交互", TabInteractionState::onDisconnect);
             runQuietly("清空 Tab 缓存", EnhancedTabOverlay::invalidateCaches);
+            runQuietly("重置冻结状态", () -> com.venus.tools.waypoint.freeze.FreezeManager.getInstance().deactivate());
+            runQuietly("清空标点渲染缓存", com.venus.tools.fashion.ping.render.PingRenderer::invalidateCaches);
             runQuietly("清空 3D 高亮缓存", () -> {
                 PingHighlightTracker.invalidate();
                 WorldHighlightRenderer.invalidate();
+                com.venus.tools.blocksearch.BlockSearchService.onDisconnect();
+                com.venus.tools.containerdebug.ContainerDebugService.onDisconnect();
+                com.venus.tools.warehouse.WarehouseHighlightStore.getInstance().clear();
+                com.venus.tools.warehouse.WarehouseContainerReporter.reset();
             });
             // triggered 为 true 时不会再次触发，不重置会让切服后逃逸功能一直失效
             runQuietly("重置逃逸状态", () -> {
+                com.venus.tools.waypoint.gui.WaypointScreen.cancelPendingConfirm();
                 if (autoEscapeManager != null) {
                     autoEscapeManager.resetTriggerState();
                 }
@@ -376,6 +401,9 @@ public class ToolsClient implements ClientModInitializer {
             runQuietly("玩家状态 tick", () -> PresenceService.getInstance().tick());
             runQuietly("表情 tick", () -> EmoteService.getInstance().tick());
             runQuietly("Tab 交互 tick", () -> TabInteractionState.tick(client));
+            runQuietly("方块透视扫描 tick", () -> com.venus.tools.blocksearch.BlockSearchService.tick(client));
+            runQuietly("容器调试扫描 tick", () -> com.venus.tools.containerdebug.ContainerDebugService.tick(client));
+            runQuietly("更新提示 tick", () -> com.venus.tools.common.update.ModUpdateChecker.getInstance().tick(client));
             // 旧 mod 残留检测 / 迁移结果提示放在 tick 里：
             // 进世界后玩家才看得到聊天栏，且只提示一次
             if (client.player != null) {
@@ -385,8 +413,7 @@ public class ToolsClient implements ClientModInitializer {
                 if (!migrationNoticeSent && migrationSummary != null) {
                     migrationNoticeSent = true;
                     runQuietly("迁移结果提示", () -> ChatUtil.showLocalMessage(
-                            Component.literal("[VMTools] " + migrationSummary
-                                    + "（旧文件已保留在 config/ 下）")));
+                            Component.literal(migrationSummary + "（旧文件已保留在 config/ 下）")));
                 }
                 if (tutorialDelayTicks >= 0 && !tutorialShownThisSession
                         && client.level != null && client.gui.screen() == null && !client.isPaused()) {
@@ -483,6 +510,9 @@ public class ToolsClient implements ClientModInitializer {
         runQuietly("关闭玩家状态子系统", () -> PresenceService.getInstance().shutdown());
         runQuietly("关闭时装同步层", () -> SyncService.getInstance().shutdown());
         runQuietly("关闭时装包自动下发", () -> AssetSyncService.getInstance().shutdown());
+        runQuietly("关闭仓库搜索客户端", () -> com.venus.tools.warehouse.WarehouseSearchClient.getInstance().close());
+        runQuietly("关闭容器调试同步客户端", () -> com.venus.tools.containerdebug.ContainerDebugSyncClient.getInstance().shutdown());
+        runQuietly("关闭更新检查客户端", () -> com.venus.tools.common.update.ModUpdateChecker.getInstance().close());
 
         // 2) 落盘
         runQuietly("保存配置", () -> {
@@ -497,6 +527,7 @@ public class ToolsClient implements ClientModInitializer {
         });
         // 必须在 LoadoutStore.shutdown() 之前，别丢 debounce 中的变更
         runQuietly("保存本地穿戴", LoadoutStore::saveNow);
+        runQuietly("保存容器调试进度", com.venus.tools.containerdebug.ContainerDebugService::saveNow);
         runQuietly("保存衣柜收藏", () -> WardrobeCollection.getInstance().saveNow());
 
         // 3) 关 debounce 线程

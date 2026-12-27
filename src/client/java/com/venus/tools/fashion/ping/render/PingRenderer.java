@@ -349,7 +349,7 @@ public final class PingRenderer {
                 marker.playerName = ping.playerName();
                 marker.own = own;
                 marker.icon = resolvedIcon;
-            } else if (config.isShowEdgeIndicator()) {
+            } else if (config.isShowEdgeIndicator() && distance <= maxIconDistance + distanceFadeBand) {
                 float directionX = projected.edgeDirectionX(width);
                 float directionY = projected.edgeDirectionY(height);
                 EdgeItem item = edge(edgeCount++);

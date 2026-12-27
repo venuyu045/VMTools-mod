@@ -166,8 +166,8 @@ public final class PackLoader {
                     }
                     packs.add(pack);
                 }
-            } catch (Exception e) {
-                warnings.add("加载包 " + dir.getFileName() + " 失败: " + e.getMessage());
+            } catch (Throwable t) {
+                warnings.add("加载包 " + dir.getFileName() + " 失败: " + t.getMessage());
             }
         }
 
@@ -207,7 +207,8 @@ public final class PackLoader {
                     + " 高于本 mod 支持的 " + FORMAT_VERSION + "，可能有字段无法识别");
         }
 
-        String packId = optString(manifest, "id", dir.getFileName().toString());
+        String rawPackId = optString(manifest, "id", "").trim();
+        String packId = rawPackId.isEmpty() ? dir.getFileName().toString() : rawPackId;
         String packName = optString(manifest, "name", packId);
         String version = optString(manifest, "version", "1.0.0");
         String author = optString(manifest, "author", "unknown");
@@ -224,7 +225,12 @@ public final class PackLoader {
 
         // ① 先按 pack.json 的声明顺序建时装（保证 registry 顺序稳定、显式声明优先）
         for (Map.Entry<String, JsonObject> entry : declared.entrySet()) {
-            String declaredId = entry.getKey();
+            JsonObject declaredMeta = entry.getValue();
+            // 保留 pack.json 中的原始 id 大小写用于定位目录（Linux 大小写敏感文件系统）
+            String declaredId = optString(declaredMeta, "id", entry.getKey()).trim();
+            if (declaredId.isEmpty()) {
+                declaredId = entry.getKey();
+            }
             Path entryDir = findEntryDir(dir, declaredId);
             // meta.json 比 pack.json 的声明项优先级更高（局部覆盖全局）
             JsonObject meta = mergeMeta(entry.getValue(), readMeta(entryDir, packId, warnings));

@@ -19,7 +19,7 @@ import com.venus.tools.fashion.render.CosmeticAssets;
 import com.venus.tools.fashion.render.CosmeticThumbnailRenderer;
 import com.venus.tools.fashion.sync.AssetSyncService;
 import com.venus.tools.fashion.sync.SyncService;
-import com.venus.tools.common.gui.OakThemeRenderer;
+import com.venus.tools.common.gui.BlockThemeRenderer;
 import com.venus.tools.common.gui.UIState;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
@@ -406,7 +406,7 @@ public final class WardrobeScreen extends Screen {
         this.tabWidth = Math.max(54, Math.round(BASE_TAB_WIDTH * scale));
         this.previewWidth = Math.max(104, Math.round(BASE_PREVIEW_WIDTH * scale));
         this.buttonHeight = Math.max(14, Math.round(UiStyle.BUTTON_HEIGHT * scale));
-        this.cardGap = Math.max(4, Math.round(BASE_CARD_GAP * scale));
+        this.cardGap = Math.max(2, Math.round(BASE_CARD_GAP * scale));
         this.cardWidth = Math.max(40, Math.round(BASE_CARD_WIDTH * scale));
         this.cardHeight = Math.max(52, Math.round(BASE_CARD_HEIGHT * scale));
 
@@ -621,6 +621,57 @@ public final class WardrobeScreen extends Screen {
         } else {
             this.unequipAllButton = null;
         }
+
+        // 手动刷新（重载本地包 + 刷新收藏）与收藏/全部快捷切换
+        int refreshW = Math.max(20, Math.round(24 * uiScale));
+        int refreshX = (this.unequipAllButton != null ? unequipAllX : settingsX) - Math.max(3, padding / 2) - refreshW;
+        if (refreshX > panelX + padding + 50) {
+            this.addRenderableWidget(ThemedButton.create(Component.literal("↻"),
+                    button -> refreshWardrobeAndPacks(),
+                    refreshX, headerButtonY, refreshW, buttonHeight));
+        }
+        int filterW = Math.max(36, Math.round(42 * uiScale));
+        int filterX = refreshX - Math.max(3, padding / 2) - filterW;
+        if (filterX > panelX + padding + 55) {
+            boolean onlyCol = isFilterEnabled();
+            this.addRenderableWidget(ThemedButton.create(
+                    Component.literal(onlyCol ? "收藏" : "全部"),
+                    button -> toggleWardrobeFilter(),
+                    filterX, headerButtonY, filterW, buttonHeight).withAccented(onlyCol));
+        }
+    }
+
+    private void refreshWardrobeAndPacks() {
+        try {
+            com.venus.tools.fashion.cosmetic.PackLoader.LoadResult res =
+                    com.venus.tools.fashion.cosmetic.PackLoader.reload();
+            CosmeticAssets.invalidate();
+            this.thumbnails.clear();
+            this.thumbFailures.clear();
+            this.previewRenderedId = null;
+            this.previewRenderedTex = null;
+            this.previewRenderedYaw = Double.NaN;
+            SyncService.getInstance().refreshWardrobeIfStale(0L);
+            filteredDirty = true;
+            ToastWidget.showSuccess("已刷新时装包（" + res.cosmeticCount() + " 件）并请求最新收藏");
+        } catch (Throwable t) {
+            ToolsClient.LOGGER.warn("手动刷新衣柜失败: {}", t.toString());
+            ToastWidget.showError("刷新失败：" + t.getMessage());
+        }
+    }
+
+    private void toggleWardrobeFilter() {
+        ToolsConfig cfg = configOrNull();
+        if (cfg == null) {
+            return;
+        }
+        boolean next = !cfg.getFashion().isWardrobeFilterEnabled();
+        cfg.getFashion().setWardrobeFilterEnabled(next);
+        cfg.save();
+        this.scroll = 0;
+        filteredDirty = true;
+        rebuildWidgets();
+        ToastWidget.showInfo(next ? "已切换为：仅显示衣柜收藏" : "已切换为：显示全部本地时装");
     }
 
     /** 打开统一设置页并定位到「时装与同步」（返回时回到衣柜）。 */
@@ -679,9 +730,7 @@ public final class WardrobeScreen extends Screen {
         // 控件（搜索框 / 三个按钮）由 Screen 统一绘制
         super.extractRenderState(context, mouseX, mouseY, delta);
 
-        if (com.venus.tools.common.gui.VanillaStyle.isOakTheme()) {
-            OakThemeRenderer.drawWardrobeDecor(context, panelX, panelY, panelWidth, panelHeight);
-        }
+        BlockThemeRenderer.drawWardrobeDecor(context, panelX, panelY, panelWidth, panelHeight);
 
         // 全局 Toast：换装 / 脱下的反馈（ToastWidget 内部按 toastEnabled 决定是否显示）
         ToastWidget.render(context);
@@ -707,19 +756,18 @@ public final class WardrobeScreen extends Screen {
     }
 
     private void drawTabs(GuiGraphicsExtractor context, int mouseX, int mouseY, float alpha) {
-        boolean oak = com.venus.tools.common.gui.VanillaStyle.isOakTheme();
+        var s = BlockThemeRenderer.style();
         for (TabEntry tab : tabs) {
             boolean active = tab.category() == selectedCategory;
             boolean hovered = isInside(mouseX, mouseY, tab.x(), tab.y(), tab.width(), tab.height());
             VanillaStyle.tabItem(context, tab.x(), tab.y(), tab.width(), tab.height(), active, hovered, alpha);
-            int labelColor = (oak && active)
-                    ? OakThemeRenderer.PARCHMENT_TEXT
-                    : (active ? VanillaStyle.textColor()
-                    : (hovered ? VanillaStyle.textColor() : VanillaStyle.mutedTextColor()));
+            int labelColor = active
+                    ? s.tabActiveText()
+                    : (hovered ? VanillaStyle.textColor() : VanillaStyle.mutedTextColor());
             String plain = tab.label().getString();
             int cx = tab.x() + tab.width() / 2;
             int ty = tab.y() + (tab.height() - this.font.lineHeight) / 2;
-            boolean shadow = !(oak && active) && VanillaStyle.useTextShadow();
+            boolean shadow = active ? s.sheetTextShadow() : VanillaStyle.useTextShadow();
             context.text(this.font, plain, cx - this.font.width(plain) / 2, ty, withAlpha(labelColor, alpha), shadow);
         }
     }
@@ -830,7 +878,8 @@ public final class WardrobeScreen extends Screen {
     private void drawCard(GuiGraphicsExtractor context, WardrobeEntry entry,
                           int x, int y, int mouseX, int mouseY, float alpha) {
         boolean worn = isWorn(entry);
-        boolean hovered = isInside(mouseX, mouseY, x, y, cardWidth, cardHeight);
+        boolean hovered = isInside(mouseX, mouseY, gridX, gridY, gridWidth, gridHeight)
+                && isInside(mouseX, mouseY, x, y, cardWidth, cardHeight);
         boolean chosen = entry == this.selected;
         boolean missing = entry.missing();
 
@@ -1306,9 +1355,15 @@ public final class WardrobeScreen extends Screen {
             }
         }
 
-        // 右侧 3D 展示槽拖拽旋转
+        // 右侧 3D 展示槽拖拽旋转（双击复位角度）
         if (!previewHidden && previewBoxSize > 0
                 && isInside(mouseX, mouseY, previewBoxX, previewBoxY, previewBoxSize, previewBoxSize)) {
+            if (doubleClick && selected != null && selected.definition() != null) {
+                previewYaw = CosmeticThumbnailRenderer.defaultYawFor(selected.definition());
+                previewRenderedYaw = Double.NaN;
+                ToastWidget.showInfo("已复位预览角度");
+                return true;
+            }
             draggingPreview = true;
             previewDragLastX = mouseX;
             return true;
@@ -1321,8 +1376,14 @@ public final class WardrobeScreen extends Screen {
                 long now = System.currentTimeMillis();
                 boolean isDouble = doubleClick
                         || (entry.id().equals(lastClickEntryId) && (now - lastClickMs) <= 350L);
-                lastClickEntryId = entry.id();
-                lastClickMs = now;
+                if (isDouble) {
+                    // 触发双击后清空记录，防止快速三连击第 3 击立刻反切脱下
+                    lastClickEntryId = null;
+                    lastClickMs = 0L;
+                } else {
+                    lastClickEntryId = entry.id();
+                    lastClickMs = now;
+                }
                 this.selected = entry;
 
                 if (isDouble) {
@@ -1331,8 +1392,6 @@ public final class WardrobeScreen extends Screen {
                     } else {
                         equipEntry(entry);
                     }
-                } else if (entry.equipable() && !entry.installed() && !isWorn(entry)) {
-                    equipEntry(entry);
                 }
                 refreshButtons();
                 return true;
@@ -1367,9 +1426,16 @@ public final class WardrobeScreen extends Screen {
             onClose();
             return true;
         }
-        // 搜索框没有输入焦点时，支持方向键导航与 Enter/Space 快速穿脱
+        // 搜索框与按钮都没有输入焦点时，支持 Ctrl+F 搜索、方向键导航与 Enter/Space 快速穿脱
+        if (event.hasControlDown() && event.key() == InputConstants.KEY_F && searchField != null) {
+            this.setFocused(searchField.getWidget());
+            searchField.getWidget().setFocused(true);
+            return true;
+        }
         boolean searchFocused = searchField != null && searchField.getWidget().isFocused();
-        if (!searchFocused && !filtered.isEmpty()) {
+        boolean otherControlFocused = this.getFocused() != null
+                && (searchField == null || this.getFocused() != searchField.getWidget());
+        if (!searchFocused && !otherControlFocused && !filtered.isEmpty()) {
             int key = event.key();
             if (key == InputConstants.KEY_LEFT || key == InputConstants.KEY_RIGHT
                     || key == InputConstants.KEY_UP || key == InputConstants.KEY_DOWN) {
@@ -1529,7 +1595,12 @@ public final class WardrobeScreen extends Screen {
     /** 请求下发某件未安装时装的包；参数非法 / 同步层抛异常都不能让界面崩。 */
     private static void requestMissingPack(WardrobeEntry entry) {
         try {
-            AssetSyncService.getInstance().requestMissing(entry.id());
+            String target = entry.id();
+            // 兼容服务端返回短 cosmeticId（无冒号）+ 独立 packId 的收藏条目
+            if (target != null && target.indexOf(':') < 0 && entry.packId() != null && !entry.packId().isBlank()) {
+                target = entry.packId() + ":" + target;
+            }
+            AssetSyncService.getInstance().requestMissing(target);
         } catch (Throwable t) {
             ToolsClient.LOGGER.warn("请求时装包下发失败 {}: {}", entry.id(), t.toString());
         }
@@ -1575,10 +1646,21 @@ public final class WardrobeScreen extends Screen {
         if (count == 0) {
             return;
         }
-        LocalLoadout.getInstance().clear();
-        SyncService.getInstance().uploadLocalLoadout();
-        ToastWidget.showSuccess(Component.translatable("vmfashion.gui.toast.unequipped_all", count));
-        refreshButtons();
+        if (this.minecraft != null) {
+            this.minecraft.gui.setScreen(new com.venus.tools.common.gui.ConfirmScreen(
+                    this,
+                    Component.literal("全部脱下时装"),
+                    Component.literal("确定要脱下当前全部 " + count + " 件已穿戴时装吗？"),
+                    Component.literal("全部脱下"),
+                    () -> {
+                        LocalLoadout.getInstance().clear();
+                        SyncService.getInstance().uploadLocalLoadout();
+                        ToastWidget.showSuccess(Component.translatable("vmfashion.gui.toast.unequipped_all", count));
+                        refreshButtons();
+                    },
+                    () -> {}
+            ));
+        }
     }
 
     private static String resolveDisplayName(String cosmeticId, WardrobeEntry hintEntry) {
@@ -1717,6 +1799,13 @@ public final class WardrobeScreen extends Screen {
         if (entriesRef != sourceEntriesRef || linked != sourceLinked
                 || loaded != sourceLoaded || filterEnabled != sourceFilterEnabled
                 || packsRef != sourcePacksRef) {
+            if (packsRef != sourcePacksRef) {
+                this.thumbnails.clear();
+                this.thumbFailures.clear();
+                this.previewRenderedId = null;
+                this.previewRenderedTex = null;
+                this.previewRenderedYaw = Double.NaN;
+            }
             sourceEntriesRef = entriesRef;
             sourceLinked = linked;
             sourceLoaded = loaded;
@@ -1943,7 +2032,7 @@ public final class WardrobeScreen extends Screen {
         return Float.isFinite(scale) && scale > 0.0f ? scale : 1.0f;
     }
 
-    /** 打开动画进度 0..1；最低保底 0.95f，避免浅色主题首帧透暗或闪烁。 */
+    /** 打开动画进度 0..1（平滑淡入）。 */
     private float animationAlpha() {
         ToolsConfig config = configOrNull();
         int duration = config == null ? 0 : config.getAnimationDuration();
@@ -1952,13 +2041,14 @@ public final class WardrobeScreen extends Screen {
         }
         long elapsed = System.currentTimeMillis() - openedAtMs;
         if (elapsed <= 0) {
-            return 0.95f;
+            return 0.25f;
         }
         if (elapsed >= duration) {
             return 1.0f;
         }
         float t = (float) elapsed / (float) duration;
-        return 0.95f + 0.05f * t;
+        float eased = 1.0f - (1.0f - t) * (1.0f - t);
+        return 0.25f + 0.75f * eased;
     }
 
     // ==================== 绘制工具 ====================

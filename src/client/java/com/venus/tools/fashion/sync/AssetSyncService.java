@@ -257,8 +257,12 @@ public final class AssetSyncService {
             catalog = new PackCatalog(catalogCacheFile());
         }
         if (shouldClearCatalogFor(lastBaseUrl, baseUrl)) {
-            // 换了后端：旧清单与旧包的哈希都对不上了，重新来
+            // 换了后端：旧清单与旧包的哈希都对不上了，递增代数中止旧下载并重新来
             ToolsClient.LOGGER.info("时装后端地址已变化（{} → {}），已清空包清单缓存", lastBaseUrl, baseUrl);
+            epoch++;
+            abortActiveStreams();
+            failedUntil.clear();
+            catalogMisses.clear();
             catalog.clear();
             catalogUnsupported = false;
             lastCatalogAttemptAt = 0L;
@@ -409,7 +413,8 @@ public final class AssetSyncService {
         http = null;
         if (client != null) {
             try {
-                client.close();
+                // 使用 shutdownNow() 而非阻塞的 close()，避免退出游戏时被挂起的下载卡死主线程
+                client.shutdownNow();
             } catch (Throwable ignored) {
                 // 同上
             }
@@ -709,7 +714,10 @@ public final class AssetSyncService {
                 queued.remove(key);
                 continue;
             }
-            inFlight.add(key);
+            if (!inFlight.add(key)) {
+                // 旧任务仍在收尾中：不并发启动同一包安装，避免流/目录互相销毁
+                continue;
+            }
             long submittedEpoch = epoch;
             CompletableFuture.runAsync(() -> installPack(key, submittedEpoch), executor)
                     .whenComplete((ignored, error) -> {
@@ -975,9 +983,14 @@ public final class AssetSyncService {
             return;
         }
         lastCatalogAttemptAt = now;
+        long reqEpoch = epoch;
         String baseUrl = currentConfig.getApiBaseUrl();
         currentCatalog.fetch(http, baseUrl, currentToken(), executor).whenComplete((packs, error) -> {
             catalogInFlight.set(false);
+            if (reqEpoch != epoch || !baseUrl.equals(lastBaseUrl) || currentCatalog != catalog) {
+                // 切后端或清理缓存后，丢弃旧后端清单回调，避免覆盖新清单或误置 catalogUnsupported
+                return;
+            }
             if (error != null) {
                 Throwable cause = unwrap(error);
                 if (cause instanceof FashionApi.ApiException api
@@ -1303,22 +1316,26 @@ public final class AssetSyncService {
                         break;
                     }
                     String key = pack.packId().toLowerCase(Locale.ROOT);
-                    if (!isEvictable(installed.get(key), pack, inFlight)) {
-                        // 正在安装/更新，或记录已被新版本替换：这轮跳过，否则会删掉刚装好的目录，
-                        // 留下"installed 有记录、磁盘没目录"的不可自愈状态（audit v1.2 N04）。
+                    if (!inFlight.add(key)) {
                         continue;
                     }
-                    if (!deleteRecursively(PackLoader.serverPacksDir().resolve(pack.packId()))) {
-                        continue;
+                    try {
+                        if (!isEvictable(installed.get(key), pack, java.util.Set.of())) {
+                            continue;
+                        }
+                        if (!deleteRecursively(PackLoader.serverPacksDir().resolve(pack.packId()))) {
+                            continue;
+                        }
+                        if (!installed.remove(key, pack)) {
+                            continue;
+                        }
+                        cachedBytes.accumulateAndGet(pack.bytes(), (cur, delta) -> Math.max(0L, cur - delta));
+                        reloadPending.set(true);
+                        ToolsClient.LOGGER.info("缓存超过 {}MB，淘汰最久未用的包 {}",
+                                budgetMb, pack.packId());
+                    } finally {
+                        inFlight.remove(key);
                     }
-                    if (!installed.remove(key, pack)) {
-                        // 值在这两步之间被替换（极端并发）：目录已删但记录是新的，交给下一轮扫描修正
-                        continue;
-                    }
-                    cachedBytes.addAndGet(-pack.bytes());
-                    reloadPending.set(true);
-                    ToolsClient.LOGGER.info("缓存超过 {}MB，淘汰最久未用的包 {}",
-                            budgetMb, pack.packId());
                 }
             } finally {
                 evicting.set(false);

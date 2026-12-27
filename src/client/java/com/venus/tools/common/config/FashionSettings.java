@@ -147,6 +147,9 @@ public final class FashionSettings {
     }
 
     public void setRenderDistance(double renderDistance) {
+        if (!Double.isFinite(renderDistance)) {
+            return;
+        }
         this.renderDistance = renderDistance <= 0 ? 0 : Math.min(512, renderDistance);
     }
 
@@ -155,6 +158,9 @@ public final class FashionSettings {
     }
 
     public void setScale(float scale) {
+        if (!Float.isFinite(scale)) {
+            return;
+        }
         this.scale = Math.max(0.05f, Math.min(8.0f, scale));
     }
 

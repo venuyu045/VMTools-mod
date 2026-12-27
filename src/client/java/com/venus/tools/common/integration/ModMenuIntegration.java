@@ -16,8 +16,8 @@ import net.minecraft.client.gui.screens.Screen;
  * <p>同理，{@code fabric.mod.json} 里用 {@code suggests} 声明而不是 {@code depends}。
  *
  * <p><b>合并说明</b>：原 VMTools 完全没有 ModMenu 集成（玩家在模组列表里看不到它的配置入口），
- * 原 VMFashion 的入口直接跳衣柜。5.0 起统一指向 {@link ToolsSettingsScreen} 导航页 ——
- * 因为现在一个 mod 里有五个子系统的设置，直接跳衣柜会让路径点/标点/逃逸的设置"看起来不存在"。
+ * 原 VMFashion 的入口直接跳衣柜。统一指向 {@link UnifiedConfigScreen} 设置页 ——
+ * 因为现在一个 mod 里有多个子系统的设置，直接跳衣柜会让路径点/标点/逃逸/生电的设置"看起来不存在"。
  */
 public final class ModMenuIntegration implements ModMenuApi {
 

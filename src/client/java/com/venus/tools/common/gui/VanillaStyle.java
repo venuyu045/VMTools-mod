@@ -44,9 +44,9 @@ public final class VanillaStyle {
         try {
             ToolsClient client = ToolsClient.getInstance();
             ToolsConfig cfg = client == null ? null : client.getConfig();
-            return cfg == null ? UiTheme.MC_VANILLA : cfg.getUiTheme();
+            return cfg == null ? UiTheme.OAK_WOOD : cfg.getUiTheme();
         } catch (Throwable ignored) {
-            return UiTheme.MC_VANILLA;
+            return UiTheme.OAK_WOOD;
         }
     }
 
@@ -55,16 +55,16 @@ public final class VanillaStyle {
     }
 
     public static boolean isCustomTheme() {
-        return !palette().vanillaWidgets();
+        return true;
     }
 
     public static boolean isOakTheme() {
-        return currentTheme() == UiTheme.OAK_WOOD;
+        return true;
     }
 
-    /** 兼容旧调用点：非原版风格均走现代圆角主题。 */
+    /** 兼容旧调用点：全部 4 套主题均走方块材质风格。 */
     public static boolean isDarkGreen() {
-        return isCustomTheme();
+        return true;
     }
 
     public static int overlayColor() {
@@ -124,43 +124,37 @@ public final class VanillaStyle {
     }
 
     public static int slotTextColor() {
-        return isOakTheme() ? OakThemeRenderer.PARCHMENT_TEXT : textColor();
+        return BlockThemeRenderer.style().sheetText();
     }
 
     public static int slotMutedTextColor() {
-        return isOakTheme() ? OakThemeRenderer.PARCHMENT_MUTED : mutedTextColor();
+        return BlockThemeRenderer.style().sheetMuted();
     }
 
     public static int slotAccentColor() {
-        return isOakTheme() ? OakThemeRenderer.PARCHMENT_ACCENT : accentColor();
+        return BlockThemeRenderer.style().sheetAccent();
     }
 
     public static int slotDangerColor() {
-        return isOakTheme() ? OakThemeRenderer.PARCHMENT_DANGER : dangerColor();
+        return BlockThemeRenderer.style().sheetDanger();
     }
 
     public static void drawSlotText(GuiGraphicsExtractor context, Font font, String text, int x, int y, int color) {
         if (text == null || text.isEmpty()) {
             return;
         }
-        boolean shadow = !isOakTheme() && useTextShadow();
-        context.text(font, text, x, y, color, shadow);
+        context.text(font, text, x, y, color, BlockThemeRenderer.style().sheetTextShadow());
     }
 
     public static void drawSlotCenteredText(GuiGraphicsExtractor context, Font font, String text, int centerX, int y, int color) {
         if (text == null || text.isEmpty()) {
             return;
         }
-        boolean shadow = !isOakTheme() && useTextShadow();
-        context.text(font, text, centerX - font.width(text) / 2, y, color, shadow);
+        context.text(font, text, centerX - font.width(text) / 2, y, color, BlockThemeRenderer.style().sheetTextShadow());
     }
 
     public static void parchmentPanel(GuiGraphicsExtractor context, int x, int y, int w, int h, float alpha) {
-        if (isOakTheme()) {
-            OakThemeRenderer.drawParchmentPanel(context, x, y, w, h, alpha);
-            return;
-        }
-        NineSliceRenderer.drawSlot(context, x, y, w, h, alpha);
+        BlockThemeRenderer.drawSheetPanel(context, x, y, w, h, alpha);
     }
 
     // ==================== 文本工具 ====================
@@ -407,40 +401,7 @@ public final class VanillaStyle {
     }
 
     public static void panel(GuiGraphicsExtractor context, int x, int y, int w, int h, float alpha) {
-        if (w <= 4 || h <= 4) {
-            return;
-        }
-        if (isOakTheme()) {
-            OakThemeRenderer.drawOakPanel(context, x, y, w, h, alpha);
-            return;
-        }
-        ThemePalette p = palette();
-        dropShadow(context, x, y, w, h, alpha);
-
-        if (!p.vanillaWidgets()) {
-            roundedGradient(context, x, y, w, h, RADIUS_PANEL,
-                    withAlpha(p.panelBgTop(), alpha), withAlpha(p.panelBgBottom(), alpha));
-            roundedOutline(context, x, y, w, h, RADIUS_PANEL, withAlpha(p.innerBorder(), alpha), true, true);
-            // 顶部细微玻璃受光缘（去两角留白）
-            context.fill(x + RADIUS_PANEL, y + 1, x + w - RADIUS_PANEL, y + 2,
-                    withAlpha(p.topCatchlight(), alpha * 0.65f));
-            return;
-        }
-
-        // MC 原版立体灰框容器
-        context.fillGradient(x + 1, y + 1, x + w - 1, y + h - 1,
-                withAlpha(p.panelBgTop(), alpha), withAlpha(p.panelBgBottom(), alpha));
-        int hi = withAlpha(PANEL_HIGHLIGHT, alpha);
-        int sh = withAlpha(PANEL_SHADOW, alpha);
-        context.fill(x + 1, y + 1, x + w - 1, y + 3, hi);
-        context.fill(x + 1, y + 1, x + 3, y + h - 1, hi);
-        context.fill(x + 1, y + h - 3, x + w - 1, y + h - 1, sh);
-        context.fill(x + w - 3, y + 1, x + w - 1, y + h - 1, sh);
-        int border = withAlpha(PANEL_BORDER, alpha);
-        context.fill(x + 1, y, x + w - 1, y + 1, border);
-        context.fill(x + 1, y + h - 1, x + w - 1, y + h, border);
-        context.fill(x, y + 1, x + 1, y + h - 1, border);
-        context.fill(x + w - 1, y + 1, x + w, y + h - 1, border);
+        BlockThemeRenderer.drawPanel(context, x, y, w, h, alpha);
     }
 
     public static void headerBanner(GuiGraphicsExtractor context, int x, int y, int w, int h, float alpha) {
@@ -449,55 +410,16 @@ public final class VanillaStyle {
 
     public static void headerBanner(GuiGraphicsExtractor context, int x, int y, int w, int h,
                                     float alpha, boolean showAccentBar) {
-        if (w <= 8 || h <= 6) {
-            return;
-        }
-        if (isOakTheme()) {
-            OakThemeRenderer.drawOakHeader(context, x, y, w, h, alpha, showAccentBar);
-            return;
-        }
-        ThemePalette p = palette();
-        if (!p.vanillaWidgets()) {
-            roundedGradient(context, x + 1, y + 1, w - 2, h - 1, RADIUS_PANEL - 1,
-                    withAlpha(p.headerBgTop(), alpha), withAlpha(p.headerBgBottom(), alpha), true, false);
-            context.fill(x + RADIUS_PANEL, y + 1, x + w - RADIUS_PANEL, y + 2,
-                    withAlpha(p.topCatchlight(), alpha * 0.7f));
-            if (showAccentBar) {
-                int barH = Math.max(8, h - 10);
-                int barY = y + (h - barH) / 2;
-                roundedFill(context, x + 7, barY, 2, barH, 1, withAlpha(p.accent(), alpha));
-            }
-            context.fill(x + 2, y + h, x + w - 2, y + h + 1, withAlpha(p.separatorDark(), alpha));
-            return;
-        }
-        context.fillGradient(x + 2, y + 2, x + w - 2, y + h,
-                withAlpha(p.headerBgTop(), alpha), withAlpha(p.headerBgBottom(), alpha));
-        if (showAccentBar) {
-            int barH = Math.max(8, h - 8);
-            int barY = y + (h - barH) / 2 + 1;
-            context.fill(x + 5, barY, x + 7, barY + barH, withAlpha(p.accent(), alpha));
-        }
-        separator(context, x + 2, x + w - 2, y + h, alpha);
+        BlockThemeRenderer.drawHeader(context, x, y, w, h, alpha, showAccentBar);
     }
 
     public static void sectionCard(GuiGraphicsExtractor context, int x, int y, int w, int h, float alpha) {
         if (w <= 4 || h <= 4) {
             return;
         }
-        if (isOakTheme()) {
-            context.fill(x, y, x + w, y + h, withAlpha(0xB836200E, alpha));
-            context.outline(x, y, w, h, withAlpha(0xFF7A502B, alpha));
-            return;
-        }
-        ThemePalette p = palette();
-        if (!p.vanillaWidgets()) {
-            roundedGradient(context, x, y, w, h, RADIUS_CARD,
-                    withAlpha(p.slotBgTop(), alpha), withAlpha(p.slotBgBottom(), alpha));
-            roundedOutline(context, x, y, w, h, RADIUS_CARD, withAlpha(p.slotBorder(), alpha), true, true);
-            return;
-        }
-        context.fill(x, y, x + w, y + h, withAlpha(0x22000000, alpha));
-        context.outline(x, y, w, h, withAlpha(0x38000000, alpha));
+        BlockThemeAssets.BlockThemeStyle s = BlockThemeRenderer.style();
+        context.fill(x, y, x + w, y + h, withAlpha(s.sectionCardBg(), alpha));
+        context.outline(x, y, w, h, withAlpha(s.sectionCardBorder(), alpha));
     }
 
     // ==================== 物品格 / 内容槽 ====================
@@ -507,103 +429,33 @@ public final class VanillaStyle {
     }
 
     public static void slot(GuiGraphicsExtractor context, int x, int y, int w, int h, float alpha) {
-        if (w <= 2 || h <= 2) {
-            return;
-        }
-        if (isOakTheme()) {
-            OakThemeRenderer.drawWoodSlot(context, x, y, w, h, alpha);
-            return;
-        }
-        ThemePalette p = palette();
-        if (!p.vanillaWidgets()) {
-            roundedGradient(context, x, y, w, h, RADIUS_CARD,
-                    withAlpha(p.slotBgTop(), alpha), withAlpha(p.slotBgBottom(), alpha));
-            roundedOutline(context, x, y, w, h, RADIUS_CARD, withAlpha(p.slotBorder(), alpha), true, true);
-            return;
-        }
-        context.fill(x, y, x + w, y + h, withAlpha(SLOT_BORDER, alpha));
-        context.fillGradient(x + 1, y + 1, x + w - 1, y + h - 1,
-                withAlpha(p.slotBgTop(), alpha), withAlpha(p.slotBgBottom(), alpha));
-        int highlight = withAlpha(PANEL_HIGHLIGHT, alpha);
-        context.fill(x + w - 2, y + 1, x + w - 1, y + h - 1, highlight);
-        context.fill(x + 1, y + h - 2, x + w - 1, y + h - 1, highlight);
+        BlockThemeRenderer.drawSlot(context, x, y, w, h, alpha);
     }
 
     // ==================== 左侧导航标签页与列表行 ====================
 
-    /**
-     * 侧边栏分类标签页：现代无框导航，未选中只呈现通透表面，选中时亮起圆角胶囊 + 左侧竖条。
-     */
     public static void tabItem(GuiGraphicsExtractor context, int x, int y, int w, int h,
                                boolean active, boolean hovered, float alpha) {
-        if (w <= 4 || h <= 4) {
-            return;
-        }
-        if (isOakTheme()) {
-            OakThemeRenderer.drawOakTab(context, x, y, w, h, active, hovered, alpha);
-            return;
-        }
-        ThemePalette p = palette();
-        if (!p.vanillaWidgets()) {
-            if (active) {
-                roundedFill(context, x, y, w, h, RADIUS_CARD, withAlpha(p.accentSoft(), alpha));
-                roundedOutline(context, x, y, w, h, RADIUS_CARD, withAlpha(p.accent(), alpha * 0.45f), true, true);
-                roundedFill(context, x + 2, y + 3, 2, Math.max(4, h - 6), 1, withAlpha(p.accent(), alpha));
-            } else if (hovered) {
-                roundedFill(context, x, y, w, h, RADIUS_CARD, withAlpha(p.accentHover(), alpha));
-            }
-            return;
-        }
-        int fill = active ? p.slotBgTop() : (hovered ? p.btnHoverTop() : PANEL_COLOR);
-        bevel(context, x, y, w, h, fill, active, alpha);
-        if (active) {
-            context.fill(x + 1, y + 2, x + 3, y + h - 2, withAlpha(p.accent(), alpha));
-        }
+        BlockThemeRenderer.drawTab(context, x, y, w, h, active, hovered, alpha);
     }
 
-    /**
-     * 列表行圆角药丸高亮（左右缩进 2px 留出呼吸感，去掉硬满格填色）。
-     */
     public static void listRow(GuiGraphicsExtractor context, int x, int y, int w, int h,
                                boolean hovered, boolean highlighted, int indicatorColor) {
         if (w <= 4 || h <= 2) {
             return;
         }
-        ThemePalette p = palette();
-        if (isOakTheme()) {
-            int px = x + 2;
-            int pw = w - 4;
-            int py = y + 1;
-            int ph = Math.max(2, h - 2);
-            if (highlighted) {
-                context.fill(px, py, px + pw, py + ph, 0x262FA14A);
-                if (indicatorColor != 0) {
-                    context.fill(px + 1, py + 2, px + 3, py + ph - 2, indicatorColor);
-                }
-            } else if (hovered) {
-                context.fill(px, py, px + pw, py + ph, 0x2BD99A26);
-                if (indicatorColor != 0) {
-                    context.fill(px + 1, py + 2, px + 3, py + ph - 2, indicatorColor);
-                }
-            }
-            return;
-        }
-        int px = p.vanillaWidgets() ? x : x + 2;
-        int pw = p.vanillaWidgets() ? w : w - 4;
-        int py = p.vanillaWidgets() ? y : y + 1;
-        int ph = p.vanillaWidgets() ? h : Math.max(2, h - 2);
-        int r = p.vanillaWidgets() ? 0 : RADIUS_PILL;
-
+        BlockThemeAssets.BlockThemeStyle s = BlockThemeRenderer.style();
+        int px = x + 2;
+        int pw = w - 4;
+        int py = y + 1;
+        int ph = Math.max(2, h - 2);
         if (highlighted) {
-            roundedFill(context, px, py, pw, ph, r, p.accentSoft());
-            if (indicatorColor != 0) {
-                roundedFill(context, px + 1, py + 2, 2, Math.max(3, ph - 4), 1, indicatorColor);
-            }
+            context.fill(px, py, px + pw, py + ph, s.listHighlightBg());
         } else if (hovered) {
-            roundedFill(context, px, py, pw, ph, r, p.accentHover());
-            if (indicatorColor != 0) {
-                roundedFill(context, px + 1, py + 2, 2, Math.max(3, ph - 4), 1, indicatorColor);
-            }
+            context.fill(px, py, px + pw, py + ph, s.listHoverBg());
+        }
+        if (indicatorColor != 0) {
+            context.fill(px + 1, py + 2, px + 3, py + ph - 2, indicatorColor);
         }
     }
 
@@ -663,60 +515,15 @@ public final class VanillaStyle {
 
     public static void windowHeader(GuiGraphicsExtractor context, int x, int y, int w, int h,
                                     boolean hovered, boolean expanded) {
-        if (w <= 2 || h <= 2) {
-            return;
-        }
-        if (isOakTheme()) {
-            OakThemeRenderer.drawOakWindowHeader(context, x, y, w, h, hovered, expanded);
-            return;
-        }
-        ThemePalette p = palette();
-        if (!p.vanillaWidgets()) {
-            if (!expanded) {
-                roundedFill(context, x + 1, y + 2, w, h, RADIUS_CARD, 0x2A000000);
-            } else {
-                roundedFill(context, x + 2, y + 2, w, h, RADIUS_CARD, 0x26000000);
-            }
-            int bgTop = hovered ? p.headerHoverTop() : p.headerBgTop();
-            int bgBot = hovered ? p.headerHoverBottom() : p.headerBgBottom();
-            roundedGradient(context, x, y, w, h, RADIUS_CARD, bgTop, bgBot, true, !expanded);
-            roundedOutline(context, x, y, w, h, RADIUS_CARD,
-                    hovered ? p.btnHoverBorder() : p.innerBorder(), true, !expanded);
-            context.fill(x + RADIUS_CARD, y + 1, x + w - RADIUS_CARD, y + 2,
-                    withAlpha(p.topCatchlight(), hovered ? 0.85f : 0.50f));
-            return;
-        }
-
-        dropShadow(context, x, y, w, h, expanded ? 0.55f : 0.85f);
-        int bgTop = hovered ? p.headerHoverTop() : p.headerBgTop();
-        int bgBot = hovered ? p.headerHoverBottom() : p.headerBgBottom();
-        context.fillGradient(x + 1, y + 1, x + w - 1, y + h - 1, bgTop, bgBot);
-        context.outline(x, y, w, h, p.outerBorder());
-        context.fill(x + 1, y + 1, x + w - 1, y + 2, PANEL_HIGHLIGHT);
-        context.fill(x + 1, y + h - 1, x + w - 1, y + h, PANEL_SHADOW);
+        BlockThemeRenderer.drawWindowHeader(context, x, y, w, h, hovered, expanded);
     }
 
     public static void windowBody(GuiGraphicsExtractor context, int x, int y, int w, int h) {
         if (w <= 2 || h <= 2) {
             return;
         }
-        if (isOakTheme()) {
-            context.fill(x + 2, y + 2, x + w + 2, y + h + 2, 0x32000000);
-            OakThemeRenderer.drawParchmentPanel(context, x, y, w, h, 1.0f);
-            return;
-        }
-        ThemePalette p = palette();
-        if (!p.vanillaWidgets()) {
-            // 柔和下部圆角阴影 + 磨砂暗底 + 轻发丝边（无顶部边框以无缝连接标题条）
-            roundedFill(context, x + 2, y + 2, w, h, RADIUS_CARD, 0x28000000);
-            roundedGradient(context, x, y, w, h, RADIUS_CARD, p.panelBgTop(), p.panelBgBottom(), false, true);
-            roundedOutline(context, x, y, w, h, RADIUS_CARD, p.innerBorder(), false, true);
-            context.fill(x + 1, y, x + w - 1, y + 1, 0x35000000);
-            return;
-        }
-        context.fill(x + 2, y + h, x + w + 2, y + h + 2, 0x30000000);
-        context.fill(x + w, y, x + w + 2, y + h, 0x30000000);
-        slot(context, x, y, w, h);
+        context.fill(x + 2, y + 2, x + w + 2, y + h + 2, 0x32000000);
+        BlockThemeRenderer.drawSheetPanel(context, x, y, w, h, 1.0f);
     }
 
     /** 纯像素绘制 5×3 展开/收起三角箭头（0 豆腐块风险）。 */
@@ -734,28 +541,9 @@ public final class VanillaStyle {
 
     // ==================== 像素控件与徽章 ====================
 
-    /** 3D 展示台凹槽（圆角微渐变暗底舞台，让 3D 时装模型清晰跃现）。 */
+    /** 3D 展示台凹槽（深底纹 + 底座 + 角铁 + 动态星芒）。 */
     public static void displayWell(GuiGraphicsExtractor context, int x, int y, int w, int h, float alpha) {
-        if (w <= 4 || h <= 4) {
-            return;
-        }
-        if (isOakTheme()) {
-            OakThemeRenderer.drawOakDisplayWell(context, x, y, w, h, alpha);
-            return;
-        }
-        ThemePalette p = palette();
-        if (!p.vanillaWidgets()) {
-            roundedGradient(context, x, y, w, h, RADIUS_CARD,
-                    withAlpha(p.wellBgTop(), alpha), withAlpha(p.wellBgBottom(), alpha));
-            roundedOutline(context, x, y, w, h, RADIUS_CARD, withAlpha(p.wellBorder(), alpha), true, true);
-            return;
-        }
-        context.fill(x, y, x + w, y + h, withAlpha(SLOT_BORDER, alpha));
-        int highlight = withAlpha(PANEL_HIGHLIGHT, alpha);
-        context.fill(x + w - 1, y + 1, x + w, y + h, highlight);
-        context.fill(x + 1, y + h - 1, x + w, y + h, highlight);
-        context.fillGradient(x + 1, y + 1, x + w - 1, y + h - 1,
-                withAlpha(p.wellBgTop(), alpha), withAlpha(p.wellBgBottom(), alpha));
+        BlockThemeRenderer.drawDisplayWell(context, x, y, w, h, alpha);
     }
 
     /** 为卡片（支持圆角）叠加柔和色层。 */
@@ -790,6 +578,7 @@ public final class VanillaStyle {
         ThemePalette p = palette();
         if (!p.vanillaWidgets() && size >= 5) {
             roundedFill(context, x, y, size, size, 1, withAlpha(argb, alpha));
+            roundedOutline(context, x, y, size, size, 1, withAlpha(0x66000000, alpha), true, true);
             context.fill(x + 1, y, x + size - 1, y + 1, withAlpha(0x38FFFFFF, alpha));
             return;
         }

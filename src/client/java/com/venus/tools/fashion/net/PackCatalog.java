@@ -215,7 +215,7 @@ public final class PackCatalog {
     }
 
     /** 清空（{@code /vmfashion cache clear} 或切换后端地址时调用）。 */
-    public void clear() {
+    public synchronized void clear() {
         packs = Map.of();
         fetchedAtMs = 0L;
         loadedFromDisk = true;
@@ -387,9 +387,15 @@ public final class PackCatalog {
         if (".".equals(trimmed) || "..".equals(trimmed)) {
             return false;
         }
-        // 以 "." 开头的名字（尤其 ".tmp-"）会和 AssetSyncService 的临时目录前缀撞车 ——
-        // rescanDisk 会把 ".tmp-*" 当崩溃残留删掉，导致这个包每次初始化都被删、永不持久。
-        if (trimmed.startsWith(".")) {
+        // 以 "." 开头的名字（尤其 ".tmp-"）会和 AssetSyncService 的临时目录前缀撞车
+        if (trimmed.startsWith(".") || trimmed.endsWith(".")) {
+            return false;
+        }
+        // 拦截 Windows 保留设备名（CON/PRN/AUX/NUL/COM1-9/LPT1-9，含 CON.foo）
+        int dot = trimmed.indexOf('.');
+        String stem = (dot >= 0 ? trimmed.substring(0, dot) : trimmed).toUpperCase(Locale.ROOT);
+        if (stem.equals("CON") || stem.equals("PRN") || stem.equals("AUX") || stem.equals("NUL")
+                || stem.matches("COM[1-9]|LPT[1-9]")) {
             return false;
         }
         // "server" 是自动下发命名空间目录名，不能当 packId（否则磁盘结构冲突）

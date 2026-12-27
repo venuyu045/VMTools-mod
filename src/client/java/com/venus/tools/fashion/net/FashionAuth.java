@@ -64,6 +64,8 @@ public final class FashionAuth {
             .build();
 
     private volatile Session session;
+    private final Object sessionLock = new Object();
+    private final java.util.concurrent.atomic.AtomicLong authEpoch = new java.util.concurrent.atomic.AtomicLong();
     /**
      * 在飞认证去重器（纯逻辑类，可单测）。
      *
@@ -158,8 +160,12 @@ public final class FashionAuth {
         ToolsClient.LOGGER.info("开始时装后端认证：{} ({}) authServer={}", name, uuid,
                 authServer.isBlank() ? "mojang" : authServer);
 
+        long epoch = authEpoch.get();
         return api.challenge(uuid.toString(), name, authServer)
                 .thenCompose(challenge -> {
+                    if (epoch != authEpoch.get()) {
+                        throw new CompletionException(new FashionApi.ApiException(-1, "no_session", "认证已取消"));
+                    }
                     String serverId = optString(challenge, "serverId", "");
                     if (serverId.isBlank()) {
                         throw new CompletionException(new FashionApi.ApiException(-1, "bad_challenge",
@@ -167,12 +173,17 @@ public final class FashionAuth {
                     }
                     String challengeAuthType = optString(challenge, "authType", "mojang");
                     return joinSession(authServer, accessToken, uuid, serverId)
-                            .thenCompose(ignored -> api.verify(uuid.toString(), name, authServer, serverId))
-                            .thenApply(verify -> buildSession(verify, uuid.toString(), name, challengeAuthType));
+                            .thenCompose(ignored -> {
+                                if (epoch != authEpoch.get()) {
+                                    throw new CompletionException(new FashionApi.ApiException(-1, "no_session", "认证已取消"));
+                                }
+                                return api.verify(uuid.toString(), name, authServer, serverId);
+                            })
+                            .thenApply(verify -> buildSession(verify, uuid.toString(), name, challengeAuthType, epoch));
                 });
     }
 
-    private Session buildSession(JsonObject verify, String uuid, String name, String fallbackAuthType) {
+    private Session buildSession(JsonObject verify, String uuid, String name, String fallbackAuthType, long epoch) {
         String token = optString(verify, "token", "");
         if (token.isBlank()) {
             throw new CompletionException(new FashionApi.ApiException(-1, "bad_verify",
@@ -205,17 +216,23 @@ public final class FashionAuth {
         // clearSession() 已 cancelInFlight()，但 cancel 可能晚于本回调，这里再复核一次 profileId。
         // 复用既有错误码 no_session（已有玩家文案映射），不新增 lang key。
         UUID now = currentProfileId();
-        if (now != null && !now.toString().equalsIgnoreCase(uuid)) {
+        if (now == null || !now.toString().equalsIgnoreCase(uuid)) {
             throw new CompletionException(new FashionApi.ApiException(-1, "no_session",
-                    "认证期间 Minecraft 账号已切换，丢弃旧账号的会话"));
+                    "认证期间 Minecraft 账号已切换或登出，丢弃旧账号的会话"));
         }
 
         Session result = new Session(token, uuid, name, verified, authType,
                 System.currentTimeMillis() + expiresIn * 1000L, api.baseUrl());
 
-        api.setToken(token);
-        this.session = result;
-        saveSession(result);
+        synchronized (sessionLock) {
+            if (epoch != authEpoch.get()) {
+                throw new CompletionException(new FashionApi.ApiException(-1, "no_session",
+                        "认证期间会话已被清空，丢弃过期 token"));
+            }
+            api.setToken(token);
+            this.session = result;
+            saveSession(result);
+        }
         ToolsClient.LOGGER.info("时装后端认证成功：{}（{}）", name, authType);
         return result;
     }
@@ -480,12 +497,14 @@ public final class FashionAuth {
 
     /** 退出登录 / 切换账号时调用。 */
     public void clearSession() {
-        // 切号时取消还在飞的旧认证：否则旧账号的 verify 回调随后会把 token 写回新账号。
-        // buildSession 里还有一道 profileId 复核，两道保险缺一不可。
-        inFlight.cancelInFlight();
-        this.session = null;
-        api.setToken(null);
-        deleteSessionFile();
+        // 递增代数使仍在飞的旧认证子链（join/verify/buildSession）无法回写过期 token
+        synchronized (sessionLock) {
+            authEpoch.incrementAndGet();
+            inFlight.cancelInFlight();
+            this.session = null;
+            api.setToken(null);
+            deleteSessionFile();
+        }
     }
 
     // ==================== 工具 ====================

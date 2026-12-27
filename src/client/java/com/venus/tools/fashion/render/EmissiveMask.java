@@ -126,19 +126,19 @@ public final class EmissiveMask {
 
     private static EmissiveMask build(BakedGeoModel model, Path file, String cosmeticId) {
         NativeImage image = null;
-        try (InputStream stream = Files.newInputStream(file)) {
-            image = NativeImage.read(stream);
+        try {
+            int[] dims = CosmeticAssets.readPngDimensions(file);
+            if (dims != null && (long) dims[0] * dims[1] > MAX_PIXELS) {
+                if (OVERSIZED_WARNED.add(cosmeticId)) {
+                    ToolsClient.LOGGER.warn("时装 {} 的 emissive 贴图过大（{}×{}，上限 {} 像素），"
+                            + "本次不做发光遮罩（不发光）", cosmeticId, dims[0], dims[1], MAX_PIXELS);
+                }
+                return EMPTY;
+            }
+            image = CosmeticAssets.readValidatedPng(file, MAX_PIXELS);
             int width = image.getWidth();
             int height = image.getHeight();
             if (width <= 0 || height <= 0) {
-                return EMPTY;
-            }
-            if ((long) width * height > MAX_PIXELS) {
-                // 见 MAX_PIXELS 注释：宁可这一件不发光，也不要在渲染线程上做几千万次像素读
-                if (OVERSIZED_WARNED.add(cosmeticId)) {
-                    ToolsClient.LOGGER.warn("时装 {} 的 emissive 贴图过大（{}×{}，上限 {} 像素），"
-                            + "本次不做发光遮罩（不发光）", cosmeticId, width, height, MAX_PIXELS);
-                }
                 return EMPTY;
             }
             boolean[] opaque = new boolean[width * height];
@@ -234,10 +234,16 @@ public final class EmissiveMask {
         float minV = Float.MAX_VALUE;
         float maxV = -Float.MAX_VALUE;
         for (GeoVertex vertex : vertices) {
+            if (vertex == null || !Float.isFinite(vertex.texU()) || !Float.isFinite(vertex.texV())) {
+                return false;
+            }
             minU = Math.min(minU, vertex.texU());
             maxU = Math.max(maxU, vertex.texU());
             minV = Math.min(minV, vertex.texV());
             maxV = Math.max(maxV, vertex.texV());
+        }
+        if (minU > maxU || minV > maxV) {
+            return false;
         }
         // UV 是归一化的（GeckoLib 烘焙时已经除以 texture_width/height），这里再乘回去
         int x0 = clamp((int) Math.floor(minU * width), 0, width - 1);

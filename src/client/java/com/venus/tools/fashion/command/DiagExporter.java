@@ -478,7 +478,8 @@ public final class DiagExporter {
 
     /** 只留和本模组有关的行：日志里其它模组 / 原版的内容会把关键信息淹掉。 */
     private static boolean isRelevant(String line) {
-        return line.contains("vmfashion") || line.contains("VMFashion") || line.contains("时装");
+        return line.contains("vmtools") || line.contains("VMTools")
+                || line.contains("vmfashion") || line.contains("VMFashion") || line.contains("时装");
     }
 
     /**

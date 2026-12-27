@@ -83,9 +83,18 @@ public final class PingCodec {
 
     // ==================== 拉取 ====================
 
+    private static final int MAX_POLL_BATCH = 512;
+    private static final double MAX_WORLD_HORIZ = 3.2e7;
+    private static final double MAX_WORLD_Y = 1.0e5;
+    private static final long MAX_PING_FUTURE_TTL_MS = 10 * 60 * 1000L;
+
     /** 一次长轮询响应的解析结果。 */
-    public record PollResult(long seq, long serverTime, List<PingData> pings) {
-        public static final PollResult EMPTY = new PollResult(0L, 0L, List.of());
+    public record PollResult(long seq, long serverTime, List<PingData> pings, boolean hasSeq) {
+        public static final PollResult EMPTY = new PollResult(-1L, 0L, List.of(), false);
+
+        public PollResult(long seq, long serverTime, List<PingData> pings) {
+            this(seq, serverTime, pings, seq >= 0L);
+        }
     }
 
     /**
@@ -98,13 +107,19 @@ public final class PingCodec {
         if (response == null) {
             return PollResult.EMPTY;
         }
-        long seq = optLong(response, "seq", 0L);
-        long serverTime = optLong(response, "serverTime", 0L);
+        boolean hasSeq = response.has("seq") && response.get("seq").isJsonPrimitive();
+        long seq = hasSeq ? optLong(response, "seq", -1L) : -1L;
+        if (seq < 0L) {
+            hasSeq = false;
+        }
+        long serverTime = Math.max(0L, optLong(response, "serverTime", 0L));
         List<PingData> pings = new ArrayList<>();
         JsonElement element = response.get("pings");
         if (element != null && element.isJsonArray()) {
             JsonArray array = element.getAsJsonArray();
-            for (JsonElement item : array) {
+            int limit = Math.min(array.size(), MAX_POLL_BATCH);
+            for (int i = 0; i < limit; i++) {
+                JsonElement item = array.get(i);
                 if (item == null || !item.isJsonObject()) {
                     continue;
                 }
@@ -114,45 +129,78 @@ public final class PingCodec {
                 }
             }
         }
-        return new PollResult(seq, serverTime, pings);
+        return new PollResult(seq, serverTime, pings, hasSeq);
     }
 
     /**
-     * 解析单条标点；坐标非法（NaN/Inf）时返回 {@code null}（丢弃这条，而不是整批失败）。
+     * 解析单条标点；坐标非法（NaN/Inf/越界）时返回 {@code null}（丢弃这条，而不是整批失败）。
      */
     public static PingData decodePing(JsonObject object) {
         if (object == null) {
             return null;
         }
-        String id = optString(object, "id", "");
+        String id = sanitizeText(optString(object, "id", ""), 128);
         if (id.isBlank()) {
             return null;
         }
         double x = optDouble(object, "x", Double.NaN);
         double y = optDouble(object, "y", Double.NaN);
         double z = optDouble(object, "z", Double.NaN);
-        if (!Double.isFinite(x) || !Double.isFinite(y) || !Double.isFinite(z)) {
+        if (!Double.isFinite(x) || !Double.isFinite(y) || !Double.isFinite(z)
+                || Math.abs(x) > MAX_WORLD_HORIZ || Math.abs(z) > MAX_WORLD_HORIZ || Math.abs(y) > MAX_WORLD_Y) {
             return null;
         }
         JsonObject player = object.has("player") && object.get("player").isJsonObject()
                 ? object.getAsJsonObject("player") : null;
         UUID playerUuid = parseUuid(player == null ? null : optString(player, "uuid", ""));
-        String playerName = player == null ? "" : optString(player, "name", "");
+        String playerName = player == null ? "" : sanitizeText(optString(player, "name", ""), 32);
+
+        long nowMs = System.currentTimeMillis();
+        long serverTime = Math.max(0L, optLong(object, "serverTime", 0L));
+        long rawExpiresAt = optLong(object, "expiresAt", 0L);
+        long maxExpiresAt = nowMs + MAX_PING_FUTURE_TTL_MS;
+        long expiresAt = rawExpiresAt <= 0L ? 0L : Math.min(rawExpiresAt, maxExpiresAt);
 
         return new PingData(
                 id,
                 optLong(object, "seq", 0L),
                 playerUuid,
                 playerName,
-                optString(object, "dimension", ""),
+                sanitizeText(optString(object, "dimension", ""), 128),
                 x, y, z,
                 PingKind.fromId(optString(object, "kind", "default")),
                 parseUuid(optString(object, "targetUuid", "")),
-                optString(object, "targetName", ""),
-                optString(object, "targetType", ""),
-                optLong(object, "serverTime", 0L),
-                optLong(object, "expiresAt", 0L),
+                sanitizeText(optString(object, "targetName", ""), 64),
+                sanitizeText(optString(object, "targetType", ""), 128),
+                serverTime,
+                expiresAt,
                 false);
+    }
+
+    /** 过滤控制字符并按码点边界安全截断，防止孤立 UTF-16 代理项。 */
+    private static String sanitizeText(String raw, int maxChars) {
+        if (raw == null || raw.isEmpty()) {
+            return "";
+        }
+        StringBuilder sb = new StringBuilder(Math.min(raw.length(), maxChars));
+        for (int i = 0; i < raw.length() && sb.length() < maxChars; i++) {
+            char c = raw.charAt(i);
+            if (c < 0x20 || c == 0x7F) {
+                continue;
+            }
+            if (Character.isHighSurrogate(c)) {
+                if (i + 1 < raw.length() && Character.isLowSurrogate(raw.charAt(i + 1)) && sb.length() + 2 <= maxChars) {
+                    sb.append(c).append(raw.charAt(i + 1));
+                    i++;
+                }
+                continue;
+            }
+            if (Character.isLowSurrogate(c)) {
+                continue;
+            }
+            sb.append(c);
+        }
+        return sb.toString();
     }
 
     // ==================== 小工具 ====================

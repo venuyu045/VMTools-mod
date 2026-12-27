@@ -3,17 +3,19 @@ package com.venus.tools.common.config;
 import java.util.Locale;
 
 /**
- * 模组全局界面外观主题（包含 7 套精心调校的配色与材质质感）。
+ * 模组全局界面外观主题（现阶段开放 2 套 100% 满配生图方块材质风格）。
+ *
+ * <ul>
+ *   <li>{@link #OAK_WOOD}：橡木风格（默认）—— 主世界地表 · 友好生物（15/15）；</li>
+ *   <li>{@link #DEEPSLATE}：深板岩风格 —— 主世界深层 · 敌对生物（15/15）。</li>
+ * </ul>
+ *
+ * <p>地狱岩与末地石主题暂缓上线（设计与已迁入贴图保留，待后续补齐贴图后再开放）。
  */
 public enum UiTheme {
 
-    MC_VANILLA("mc_vanilla", "vmtools.ui.theme.mc_vanilla"),
     OAK_WOOD("oak_wood", "vmtools.ui.theme.oak_wood"),
-    DARK_GREEN("dark_green", "vmtools.ui.theme.dark_green"),
-    FROST_BLUE("frost_blue", "vmtools.ui.theme.frost_blue"),
-    AMETHYST("amethyst", "vmtools.ui.theme.amethyst"),
-    GOLD_OBSIDIAN("gold_obsidian", "vmtools.ui.theme.gold_obsidian"),
-    IVORY_LIGHT("ivory_light", "vmtools.ui.theme.ivory_light");
+    DEEPSLATE("deepslate", "vmtools.ui.theme.deepslate");
 
     private final String id;
     private final String translationKey;
@@ -37,10 +39,10 @@ public enum UiTheme {
         return all[(ordinal() + 1) % all.length];
     }
 
-    /** 按配置 ID 解析主题；未知值或空值安全回退为原版风格。 */
+    /** 按配置 ID 解析主题；未知值、已移除/暂缓主题 ID 或空值安全回退为橡木风格。 */
     public static UiTheme byId(String raw) {
         if (raw == null || raw.isBlank()) {
-            return MC_VANILLA;
+            return OAK_WOOD;
         }
         String normalized = raw.trim().toLowerCase(Locale.ROOT);
         for (UiTheme theme : values()) {
@@ -48,6 +50,6 @@ public enum UiTheme {
                 return theme;
             }
         }
-        return MC_VANILLA;
+        return OAK_WOOD;
     }
 }

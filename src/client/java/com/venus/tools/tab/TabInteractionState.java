@@ -30,6 +30,21 @@ public final class TabInteractionState {
         return cfg == null || cfg.getCommon().isEnhancedTabEnabled();
     }
 
+    /** 与原版 {@code Hud#extractTabList} 保持一致，避免单人无计分板时进入“隐形锁鼠”态。 */
+    private static boolean canShowTabList(Minecraft mc) {
+        if (mc == null || mc.player == null || mc.level == null) {
+            return false;
+        }
+        if (!mc.isLocalServer()) {
+            return true;
+        }
+        var conn = mc.getConnection();
+        if (conn != null && conn.getListedOnlinePlayers().size() > 1) {
+            return true;
+        }
+        return mc.level.getScoreboard().getDisplayObjective(net.minecraft.world.scores.DisplaySlot.LIST) != null;
+    }
+
     /** 每客户端 tick 检查：打开其他界面 / 断开连接 / 关闭功能时立即恢复鼠标捕获。 */
     public static void tick(Minecraft mc) {
         if (!interactive) {
@@ -37,7 +52,8 @@ public final class TabInteractionState {
         }
         if (mc == null || mc.player == null || mc.level == null
                 || mc.gui.screen() != null
-                || !isEnhancedTabEnabled()) {
+                || !isEnhancedTabEnabled()
+                || !canShowTabList(mc)) {
             deactivate(mc);
         }
     }
@@ -79,22 +95,27 @@ public final class TabInteractionState {
         }
         if (!interactive) {
             if (mc.options != null && mc.options.keyPlayerList.isDown()
-                    && button == InputConstants.MOUSE_BUTTON_RIGHT && action == InputConstants.PRESS) {
+                    && button == InputConstants.MOUSE_BUTTON_RIGHT && action == InputConstants.PRESS
+                    && canShowTabList(mc)) {
                 activate(mc);
                 return true;
             }
             return false;
         }
 
-        // 交互模式已展开固定：再次右键直接关闭，左键交由 Tab 列表控件处理，其余点击一律拦截防误触
+        // 交互模式已展开固定：先交由 Tab 列表尝试处理右键（如关闭详情卡），未命中时关闭列表；其余点击拦截防误触
         if (action == InputConstants.PRESS) {
+            if (mc.mouseHandler != null && mc.getWindow() != null) {
+                double scaledX = mc.mouseHandler.getScaledXPos(mc.getWindow());
+                double scaledY = mc.mouseHandler.getScaledYPos(mc.getWindow());
+                if (EnhancedTabOverlay.handleMouseClick(mc, scaledX, scaledY, button)) {
+                    return true;
+                }
+            }
             if (button == InputConstants.MOUSE_BUTTON_RIGHT) {
                 deactivate(mc);
                 return true;
             }
-            double scaledX = mc.mouseHandler.getScaledXPos(mc.getWindow());
-            double scaledY = mc.mouseHandler.getScaledYPos(mc.getWindow());
-            EnhancedTabOverlay.handleMouseClick(mc, scaledX, scaledY, button);
         }
         return true;
     }

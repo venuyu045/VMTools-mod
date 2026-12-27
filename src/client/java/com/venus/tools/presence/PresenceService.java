@@ -53,6 +53,7 @@ public final class PresenceService {
     private volatile String activePlayersUrl = "";
     private volatile Snapshot snapshot = Snapshot.EMPTY;
     private final AtomicLong snapshotVersion = new AtomicLong(0L);
+    private final AtomicLong generation = new AtomicLong(0L);
     private volatile long lastAttemptMs = 0L;
     private volatile long lastFailureLogMs = 0L;
     private final AtomicBoolean inFlight = new AtomicBoolean(false);
@@ -82,13 +83,18 @@ public final class PresenceService {
     }
 
     public void onJoin() {
+        generation.incrementAndGet();
         this.snapshot = Snapshot.EMPTY;
         this.snapshotVersion.incrementAndGet();
         this.lastAttemptMs = 0L;
-        pollIfDue(true);
+        Minecraft mc = Minecraft.getInstance();
+        if (mc != null && !mc.isLocalServer()) {
+            pollIfDue(true);
+        }
     }
 
     public void onDisconnect() {
+        generation.incrementAndGet();
         this.snapshot = Snapshot.EMPTY;
         this.snapshotVersion.incrementAndGet();
         this.lastAttemptMs = 0L;
@@ -115,6 +121,10 @@ public final class PresenceService {
     public void onTabViewed() {
         Minecraft mc = Minecraft.getInstance();
         if (mc == null || mc.player == null || mc.getConnection() == null || mc.isLocalServer()) {
+            return;
+        }
+        ToolsConfig cfg = currentConfig();
+        if (cfg == null || !cfg.getCommon().isEnhancedTabEnabled() || !cfg.getCommon().isTabShowAfkStatus()) {
             return;
         }
         long now = System.currentTimeMillis();
@@ -175,6 +185,7 @@ public final class PresenceService {
         if (!inFlight.compareAndSet(false, true)) {
             return;
         }
+        final long reqGen = generation.get();
         lastAttemptMs = now;
         try {
             HttpClient client = ensureClient();
@@ -192,6 +203,9 @@ public final class PresenceService {
             client.sendAsync(req.build(), HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8))
                     .whenComplete((resp, err) -> {
                         try {
+                            if (generation.get() != reqGen) {
+                                return;
+                            }
                             if (err != null) {
                                 logFailureThrottled(err.toString());
                                 return;
@@ -201,7 +215,7 @@ public final class PresenceService {
                                 return;
                             }
                             Snapshot parsed = parsePresenceResponse(resp.body(), System.currentTimeMillis());
-                            if (parsed != null) {
+                            if (parsed != null && generation.get() == reqGen) {
                                 this.snapshot = parsed;
                                 this.snapshotVersion.incrementAndGet();
                             }

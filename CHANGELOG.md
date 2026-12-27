@@ -3,6 +3,294 @@
 本文件格式遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本号遵循[语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [5.25.0] — 2026-12-27
+
+### 新增
+
+- **容器调试标记升级为「摄像机位置定位（支持灵魂出窍）」+「多端云同步」**：
+  - `设 Pos1 / 设 Pos2` 改为直接读取 `CameraCapture` 每帧渲染摄像机坐标并向下取整（相机未就绪时回退脚下坐标），原生支持 Freecam / 灵魂出窍飞到机器角落直接定位；
+  - 新增两个可选内置快捷键：`设容器调试 Pos1（摄像机）` 与 `设容器调试 Pos2（摄像机）`（默认未绑定，可在统一设置页绑定，灵魂出窍时无需开界面即可设点）；
+  - 新增 `ContainerDebugSyncClient`：复用 `PingAuthBridge`（时装/标点 JWT 与房间键），通过后端持久化接口 `/api/ping/rooms/{roomId}/container-debug` 实时同步选区范围（`scopeMode / Pos1 / Pos2`）与已完成进度，增量 op 提交避免多端互相覆盖；
+  - 工作台与统一设置页新增「多端云同步」开关（默认开启，单机/离线自动回退本地持久化），并实时展示同步状态（`已同步 vN` / `同步中…` / `纯本地`）。
+  - 补充 `ContainerDebugStateAndStoreTest` 对摄像机坐标取整与远端快照覆盖的单测。
+
+## [5.24.1] — 2026-12-27
+
+### 优化
+
+- **重做「生电辅助」主界面为统一分组滚动大列表**：
+  - 移除原先混合的三列窄卡片与底部挤成一排的纯文字按钮，按「透视与定位 / 物理与建造辅助 / 快捷指令」分组呈现为等宽卡片列表（支持滚轮浏览与 `enableScissor` 精准裁剪）；
+  - 全部 9 项功能（物品/船/矿车透视、方块透视搜索、容器调试标记、仓库物品搜索、禁实体推动、禁流体推动、禁灵魂沙减速、浮空放置、自定义快捷命令）均配备左侧状态指示条、详细说明、实时状态/参数/快捷键/反作弊提示及右侧开关或直达按钮；
+  - 容器调试标记卡片新增行内一键开关，不用进子页面也能快速开启或关闭透视框；放宽「掉落物 / 船·竹筏 / 矿车」子开关宽度解决文字拥挤。
+
+## [5.24.0] — 2026-12-27
+
+### 新增
+
+- **生电辅助新增「容器调试标记」工作台（追踪大型机器中未完成/已完成的容器）**：
+  - 在「生电辅助」快捷栏（`方块透视搜索` ｜ `容器调试标记` ｜ `仓库物品搜索`）及「方块透视搜索」工具栏均新增直达入口，支持在统一设置页绑定「打开容器调试标记」与「切换准星容器完成状态」快捷键；
+  - 支持两种范围模式：**半径模式**（默认以玩家为中心 32 格，可调 8~128 格）与 **两点选区模式**（`设 Pos1` / `设 Pos2` 精确框选机器区域，世界中渲染天青蓝选区边框与单点角标）；
+  - 内置 10 种常用生电调试容器预设芯片（**默认勾选合成器**，含漏斗、发射器、投掷器、箱子、陷阱箱、木桶、熔炉、高炉、烟熏炉），并支持从全部方块目录模糊搜索添加任意方块（含无 GUI 方块如中继器、比较器）；
+  - 双模式状态切换：**关箱自动标完成**（默认开启，可一键开关；大箱子双格自动联动）+ **准星快捷键手动切换**（未完成 ↔ 已完成）；
+  - 3D 穿墙透视高亮：未完成目标为醒目玫红框（`#F43F5E`），已完成目标为柔和翠绿细框（`#4ADE80`），支持 `全部 / 仅未完成 / 仅已完成` 过滤与 `填充+线框 / 仅线框` 样式切换，颜色与半径均可在统一设置页自定义；
+  - 调试进度与选区按「世界 + 维度」隔离并原子持久化至 `config/toolsmod/container_debug.json`（下线重进不丢，单维度上限 4096 条），支持一键全标完成、重置本区与清空本维度记录；
+  - 新增 `ContainerDebugStateAndStoreTest` 单元测试。
+
+## [5.23.1] — 2026-12-27
+
+### 修复
+
+- **全量审查修复（仓库 / 时装渲染与资源）**：
+  - 修复 `WarehouseContainerReporter` 过期 `pending` 导致的跨容器误报污染仓库数据库问题（缩短 TTL 至 15s、右键非托管方块即清空 `pending`、校验 `menu` 类型与目标方块匹配、`ContainerInteractMixin` 改为 `RETURN` 检查 `consumesAction()`、同种箱子配对校验及 `itemId` 判空）；
+  - 修复 `CosmeticAssets` / `EmissiveMask` / `CosmeticThumbnailRenderer` 在 `NativeImage.read` 前未校验 PNG `IHDR` 像素上限导致的潜在堆外 OOM，修复 `load()` 中途失败主贴图孤儿显存泄漏；
+  - 修复 `CosmeticRenderDispatcher.applyHideParts` 隐藏头部后 `model.head.visible` 永不恢复的问题，补全 `computeHiddenMask` 空值防护，并在 `CosmeticAssets.invalidate()` 中联动释放 `RenderCache` 与逐项 `try/catch` 释放纹理；
+  - 修复 `GeoModelRenderer` 骨骼空数组防护、`frameSnapshot` 还原与 `drawCubes` `try/finally`，修复 `AnimationCache` 首次异常负缓存失效、`AnimationTrack` 超长关键帧循环桥接乱序与 `wrap(Infinity)`、`Easing.apply(NaN)`、`EmissiveMask.anyOpaque` 空顶点/NaN UV、`PackLoader` 原始 ID 大小写定位与深嵌套 JSON 异常捕获、`FirstPersonRenderer` 按需重置手臂姿态；
+- **全量审查修复（网络 / 同步 / 标点并发）**：
+  - 修复 `FashionAuth` 取消在飞认证后旧回调仍回写过期 token 的竞态（增加 `authEpoch` 与 `sessionLock`）；
+  - 修复 `SyncService` 401 重试无冷却风暴、并发 401 穿透冷却返回 `false`、以及切号/换后端/在飞换装覆盖引起的跨账号串号；
+  - 修复 `AssetSyncService` 同包并发安装、`clearCache`/`evictIfOverBudget` 互斥与 `cachedBytes` 负数问题、切后端递增 `epoch` 丢弃旧清单，并将 `shutdown()` 的阻塞式 `client.close()` 改为 `shutdownNow()`；
+  - 修复 `PingRelay` 房间重置误判（改用请求快照 `since` 与 `hasSeq`）、`start`/`stop` 异步回调竞态、`retryToken` 重复重试、`sendPing` 原子 `replaceIfPresent`、401 清除旧 token 与入库前过滤已屏蔽玩家；
+  - 增强 `PingCodec` 字符串长度/控制字符/代理项/条数/坐标范围/`expiresAt` 上限校验，修复 `PingData.local` ID 碰撞、`PingService.onDisconnect` 漏清 `PingRenderer` 缓存、`WorldProjector`/`EdgeIndicator` `NaN` 防护、`WorldHighlightRenderer` 第一人称自身线框与 `PingPreviewState` 失焦/天空去重及右键自取消防护；
+  - 修复 `WardrobeScreen` 短 ID 收藏无法触发下载及三连击反切脱下、`WardrobeCollection` 裸文件名保存 NPE、`PackCatalog` 保留设备名校验与 `synchronized clear()`、`FashionCommand` `Locale.ROOT`；
+- **全量审查修复（核心 / 路径点 / 表情 / 生电 / Tab / 更新）**：
+  - 修复 `TabInteractionState` 单人无计分板“隐形锁鼠”与右键关闭详情死代码，`EnhancedTabOverlay` 裁剪区悬停与挂机文案重复；
+  - 修复 `AirPlaceService` 跳过 `isDestroying()` / `isHandsBusy()` / `hitResult == null` 守卫，`BlockSearchService.markDirty()` 中断旧扫描；
+  - 修复 `WaypointScreen` 自动确认任务跨实例并发与断连取消、复制命令截断、右键顶部误触发、`color == null` NPE、`openEnderchest` 判空、`WaypointManager` 加载过滤 `null` 与冗余双写、`WaypointIO` 日期解析容错、`ImportConfirmScreen` 与 `EditWaypointScreen` 边界、`FreezeManager` 原子同步、`TeleportService` 可见性与判空、以及路径点与自动逃逸互跳循环 `parent` 栈；
+  - 修复 `EmoteRegistry` `stagedAtlas` 无锁并发释放、未知回退贴图重复上传、缩小 PNG 越界，以及 `EmoteWheelScreen` `page` 未夹紧崩溃；
+  - 修复 `KeymapMemoryScreen` 解绑/返回不刷新与 VMTools 跨模组冲突签名失效、`ToolsConfig.save()` 原子唯一临时文件与并发锁、`ConfigSession.applyAll()` 两趟校验、`LegacyConfigMerger` 漏迁 `configVersion`、`ModUpdateChecker` 重复 Toast、`VersionComparator` `long` 解析/预发布数字排序/严格截断词/JSON 类型保护，`CommonSettings`/`FashionSettings`/`ConfigEntry` `NaN` 防护、`FuzzyMatcher` 静态正则与代理对安全、`FileUtil`/`ChatUtil`/`ToolsClient`/`TutorialScreen`/`LocalPlayerMixin` 细节。
+
+## [5.23.0] — 2026-12-27
+
+### 新增
+
+- **更新提醒新增跨版本重要更新差异摘要**：
+  - `ModUpdateChecker` 检测到新版本后自动拉取网站 `GET /api/community/mod-announcements?mod_id=...`，筛选 `当前版本 < 公告版本 <= 最新版本` 区间的更新公告（新版本在前）；
+  - `VersionComparator#extractDiffSummary` 自动过滤「近期重要更新」「前置依赖」等非当期段落并精简每条核心文案（每个版本最多展示 2 条、总计最多 5 条，超出时提示点击网站查看完整公告）；
+  - 公告接口请求失败时自动优雅降级为原有更新提醒与网站跳转链接。
+  - 补充 `VersionComparatorTest` 跨版本差异摘要解析单测。
+
+## [5.22.0] — 2026-12-27
+
+### 新增
+
+- **新增模组自动更新检查与游戏内网站跳转提示**：
+  - 新增 `VersionComparator` 与 `ModUpdateChecker`：进服后后台静默请求网站公开接口 `GET /api/community/mods`（每次游戏启动最多自动检查一次，纯本地离线模式或关闭开关时自动跳过）；
+  - 检测到更高版本后，在聊天栏推送含新旧版本号、MC 版本与文件大小的提示，并附带可点击的 `[点击前往网站更新]`（跳转 `https://www.venusyu045.cn/mods`）及 `[GitHub]` 链接与轻量 Toast 通知；
+  - 统一设置页「通用与外观」新增「自动检查模组更新」开关（默认开启）与「立即检查更新…」手动检查按钮；
+  - 新增 `VersionComparatorTest` 单元测试。
+
+## [5.21.0] — 2026-12-27
+
+### 新增
+
+- **生电辅助新增「禁用灵魂沙减速」（默认关闭）**：
+  - 新增 `EntitySoulSandMixin`：拦截 `Entity#getBlockSpeedFactor()` 内两处 `Block#getSpeedFactor()` 调用（覆盖脚部与下方支撑方块），仅在目标方块为 `Blocks.SOUL_SAND` 且实体为本地玩家时返回 `1.0f`；
+  - 完整保留灵魂疾行附魔加速（服务端基于真实 `SOUL_SAND` 下发的 `Attributes.MOVEMENT_SPEED` 增益与粒子/音效）与气泡柱功能，不修改碰撞箱高度（14/16），不影响蜂蜜块、蜘蛛网等其他方块；
+  - 在 `TechnicalSettings` / `TechnicalAssistService` / 统一设置页（`technical.no_soul_sand_slow`）与 `TechnicalAssistScreen` 同步接入开关；
+  - 优化 `TechnicalAssistScreen` 布局：将「禁实体推动 / 禁流体推动 / 禁灵魂沙减速」合并为三列紧凑卡片行，面板高度反而降低 36px，避免低分辨率/大 GUI 缩放下溢出。
+
+## [5.20.2] — 2026-12-27
+
+### 优化
+
+- **全面瘦身 JAR 体积（不损失任何功能、分辨率与崩溃行号堆栈）**：
+  - 移除已暂缓且无任何代码引用的旧主题贴图 `assets/vmtools/textures/gui/end_stone/end_stone_enderman_book.png` 及空的 `end_stone/`、`netherrack/` 目录；
+  - 对橡木与深板岩主题全部 22 张生物精灵与 `dragon_wings/texture.png` 进行透明像素 RGB 归零、元数据剥离与 256 色 RGBA 调色板量化（保留完整 Alpha 通道与原分辨率，可见 PSNR 35.9~40.9 dB），对 8 张 256×256 无缝底纹进行 16/32 色调色板量化与 zlib 策略优选（PSNR 46.1~52.2 dB），贴图总体积由 1,181.5 KB 降至 353.5 KB（减少约 70%）；
+  - 压缩官方时装包 `dragon_wings` 的 `model.geo.json`、`anim.json` 与 `pack.json` 冗余空白字符（语义完全等价）；
+  - `JavaCompile` 改为 `-g:source,lines`（保留 `SourceFile` 与 `LineNumberTable` 以保障崩溃定位，剔除运行时无用的 `LocalVariableTable` / `LocalVariableTypeTable`），`jar` 任务关闭空目录条目（`includeEmptyDirs = false`）。
+
+## [5.20.1] — 2026-12-27
+
+### 修复
+
+- **修复传送移动检测绕过（`FreezeManager`）在传送前一瞬间提前失效、导致传送取消的问题**：
+  - 将默认冻结安全时长从写死的 `3000ms` 提升至 `4000ms`（统一设置页新增 `waypoint.freeze_duration_ms`，支持 `2000~10000ms` 调节），覆盖 `client.execute` 排队、网络 RTT 与服务端 TPS 抖动；
+  - 新增 `FreezeManager.extendAtLeast()`：带自动确认（如 `res tpconfirm`）的路径点传送会将冻结窗口覆盖至 `confirmDelay + freezeDuration`，并在确认命令实际发出时续期，避免在确认倒计时结束前提前解冻；
+  - 新增 `ClientPacketListenerTeleportMixin`：监听服务端传送回包（位移 ≥ 2 格）或跨维度重生回包，落地瞬间立即提前解除冻结，避免到达后粘滞；
+  - 修复 `WaypointScreen.sendPresetCommand("/back")` 绕过 `TeleportService` 导致不冻结的问题，并扩展 `shouldFreezeCommand` 覆盖 `res tp`、`res tpconfirm`、`residence tp`、`home`、`back`、`warp`、`spawn`（不含需对方接受的 `tpa`）；
+  - 新增 `FreezeManagerTest`。
+
+## [5.20.0] — 2026-12-26
+
+### 新增
+
+- **仓库动态增量同步（Plan A 客户端侧，配合后端 Plan B 自动过期重扫）**：
+  - 新增 `ContainerInteractMixin`、`ContainerScreenCloseMixin` 与 `WarehouseContainerReporter`：玩家在主世界打开并关闭箱子 / 陷阱箱 / 木桶 / 潜影盒 / 漏斗 / 发射器 / 投掷器 / 熔炉时，自动排除玩家背包槽位、递归展开潜影盒，并将单箱内容快照异步上报至 `POST /api/warehouses/containers/report`（复用 `SyncService` 登录态，仅对已登记仓库范围内生效）；
+  - 大箱子坐标按字典序规范化为统一主格并携带 `partner` 坐标，避免双半格重复计数；
+  - `WarehouseSearchModels.ContainerLoc` 解析并展示数据时效标签（`刚刚` / `Xm前` / `Xh前` / `Xd前`）；
+  - 统一设置页新增 `technical.warehouse_auto_report`（开箱自动同步仓库库存，默认开启）开关。
+
+## [5.19.1] — 2026-12-26
+
+### 修复
+
+- 修复 `BlockSearchScreen`（方块透视搜索）与 `WarehouseSearchScreen`（仓库物品搜索）列表项左键点击无响应、无法勾选方块 / 展开仓库 / 高亮箱子的 Bug：MC 26.3 SDL3 下鼠标左键编号不再是 `0`，统一改为 `InputConstants.MOUSE_BUTTON_LEFT`。
+
+## [5.19.0] — 2026-12-26
+
+### 新增
+
+- **通用模糊匹配引擎（`FuzzyMatcher`）**：支持精确/前缀/子串、多词空格跨字段 AND、中文与英文有序子序列（如「钻块」→「钻石块」、「dore」→「diamond_ore」）及短词单字符拼写容错，统一服务于方块搜索与仓库查物。
+- **方块搜索与透视高亮（`com.venus.tools.blocksearch`）**：
+  - 枚举客户端全部注册方块，支持中文名 / 英文名 / 注册 ID 模糊搜索与**多选同时透视**；
+  - 每个选中方块自动分配高对比度配色，支持一键切换「填充+线框 / 仅线框」、快捷增减扫描半径（16~160 格）、重扫与一键清空；
+  - 采用 `LevelChunkSection.maybeHas` 调色板级快速跳过 + 每 tick 2.5ms 时间预算分片扫描，避免卡帧。
+- **仓库物品模糊搜索与箱子透视（`com.venus.tools.warehouse`）**：
+  - 直连 VMTools 网站公开接口 `/api/warehouses/items/search`（默认自动从时装后端推导，亦可在设置页覆盖 `warehouseApiBaseUrl`）；
+  - 当跨字模糊词导致后端连续 `LIKE` 返回空时，自动提取锚点关键词回退请求并在客户端用 `FuzzyMatcher` 过滤排序；
+  - 结果按「物品 → 仓库 → 箱子坐标与数量」树形展开，显示距玩家实时距离；**点击任意箱子坐标**即可在世界中穿墙呼吸透视高亮该箱子位置。
+- **统一入口、快捷键与命令**：
+  - `KeybindSettings` 新增 `keybind.open_block_search` 与 `keybind.open_warehouse_search`（默认未绑定，支持组合键）；
+  - 新增聊天命令 `/vmtools find [clear|<关键词>]` 与 `/vmtools wh [clear|<关键词>]`；
+  - 在 `TechnicalAssistScreen`（生电辅助面板）、`WaypointScreen` 顶栏（`找块` / `查仓`）及统一设置页补齐快捷入口与参数调节。
+
+### 测试
+
+- 新增 `FuzzyMatcherTest`、`BlockSearchAndWarehouseTest`、`WarehouseSearchModelsTest`，覆盖模糊匹配评分/锚点提取、方块多选配色/参数收敛、仓库响应解析与箱子高亮状态切换。
+
+## [5.18.0] — 2026-12-26
+
+### 新增与改进
+
+- **衣柜与主题体验升级**：
+  - `ThemePalette.OAK_WOOD` 主强调色 `accent` 由绿色调整为暖金（`#D99A26`），清晰区分「选中态（暖金）」与「已穿态（翠绿）」；
+  - `WardrobeScreen` 顶栏新增 **`↻` 手动刷新**（重载本地时装包并请求最新收藏）与 **`收藏 / 全部`** 快捷切换按钮；右侧 3D 展示窗支持**双击复位视角**。
+- **自定义快捷命令（`CustomCommandsScreen`）升级**：
+  - 每行新增 **`启 / 停`** 开关与 **`▶`** 一键试运行按钮；
+  - 录制快捷键时点击其他按钮自动取消录制（不再误绑左键），按 **`Esc`** 改为非破坏性取消（保留原绑定，右键清空）。
+- **自动逃逸监控面板（`AutoEscapeScreen`）升级**：
+  - 两张卡片内直接补齐「确认命令」与「确认延迟 (ms)」输入框（仅改内存，保存/离开时统一落盘），无需再跳转统一设置页调节。
+- **键位记忆本（`KeymapMemoryScreen`）升级**：
+  - 工具栏新增 **`筛:全部 / 冲突 / 备忘 / MaLiLib`** 快捷筛选芯片，快速定位冲突键与模组绑定。
+- **Tab 列表与标点边缘指示器**：
+  - `EnhancedTabOverlay` 适度加宽双栏模式列宽（交互 254 / 全功能 292），给玩家名留出更充足空间；
+  - `EdgeIndicator` 改为沿屏幕真实边框轴堆叠（上下边水平错开、左右边垂直错开），消除 45° 角落被推入屏幕内或夹回原位的问题；
+  - `common.custom_skin_enabled` 正名为「方块材质与生物贴图」并更新准确说明。
+
+### 清理
+
+- 移除 7 个经全仓引用核验无活调用的冗余旧类：`ToolsSettingsScreen`、`WaypointSettingsScreen`、`ColorPicker`、`fashion/gui/SettingsScreen`、`fashion/gui/PingSettingsScreen`、`fashion/gui/SettingsLayout`、`fashion/gui/KeyBindings`，并更新 `ModMenuIntegration` 与 `ThemePalette` 过期注释。
+
+## [5.17.0] — 2026-12-26
+
+### 修复与优化
+
+- **核心配置、输入与统一界面**：
+  - 修复 `UnifiedConfigScreen` 跳转键位记忆本、生电辅助或自定义命令等子面板后返回时，旧草稿反向覆盖新配置的 Bug（改为按分类同步刷新）；
+  - 修复切换标签页双重 `rebuildWidgets` 并抢回搜索框焦点、字符串输入框聚焦态不显示高亮边框、Alt+Tab 失焦残留录制按键的问题；新增 `Ctrl+F` 聚焦搜索、`Ctrl+S` 保存及未保存关闭二次确认；
+  - 修复 `VanillaStyle.listRow` 未悬停时隐藏左侧状态指示条的缺陷，并给橡木主题浅色路径点圆标补充细深色描边；
+  - 修复 `ToolsKeyMappings` 同键组合冲突连发两帧动作及缺少 `minecraft.gui` 判空；修复 `ToolsClient` 双重 `[VMTools]` 前缀、`ChatUtil` 异步 lambda 断线 NPE、`ToastWidget` 并发裁剪与 `alpha` 越界；
+  - 移除 `UnifiedConfigScreen`、`MutedPlayersScreen`、`StringListConfigScreen`、`KeymapMemoryScreen`、`KeymapNoteEditScreen`、`TutorialScreen`、`AutoEscapeScreen` 在小窗口/高 GUI 缩放下强制溢出的硬下限，并给 `BlockThemeRenderer` 外挂装饰精灵补充矮屏/窄屏避让；
+  - 修复 `ConfirmScreen` 长消息溢出与 `Esc` 未触发 `onCancel`，支持 `Enter` 确认；`KeymapMemoryScreen` 缓存键位扫描结果避免输入/滚动卡顿并补齐 `Ctrl+F` 与视口悬停裁剪；`KeymapNoteEditScreen` 切换修饰键保留焦点；`MutedPlayersScreen` 移除硬编码 `§a`/`§c`；补齐缺失语言键 `vmtools.config.tab.technical`。
+- **路径点与自动逃逸**：
+  - 修复 `WaypointScreen` 拖拽浮窗期间每帧触发原子写盘的卡顿 Bug（改为松手/关闭/离散操作时保存）；新增 `Ctrl+Z` 撤回布局、右键菜单「复制命令」，修复搜索时上移/下移跳位、预设命令与自动确认未规范化/未取消旧定时任务，顶栏「逃逸」直达实时监控面板 `AutoEscapeScreen`；补充 `parent` 返回栈与 `pack-catalog.json` / `keymap_notes*.json` 排除；
+  - `TeleportService` 异步执行前二次判空、剥离 `/` 后 trim、上限对齐 `64` 字符并读取 `FreezeManager` 配置时长；`FreezeManager` 改为单调时钟 `System.nanoTime()` 并在断开连接时强制解除；
+  - `WaypointIO` 捕获畸形 JSON 异常、使用临时文件原子写入、保留 `autoConfirm` 并修复空指针；`WaypointManager` 原子写入与空安全；`ImportConfirmScreen` 展示来源文件名、修复行数重叠并为「替换全部」增加二次确认；`EditWaypointScreen` / `EditGroupScreen` 支持 `commandField` 与小键盘回车直接保存；
+  - `AutoEscapeManager` / `HealthMonitorManager` 跳过死亡/创造/旁观状态、加入阈值回差防刷屏并改用共享守护线程池；`AutoEscapeScreen` 修复非法阈值仍提示保存成功、日志框越界与窄屏顶栏重叠，新增「清空日志」按钮与 `Enter` 保存并如实显示启用/触发状态。
+- **生电辅助、Tab、在线状态与表情**：
+  - `AirPlaceService` 补充旁观/冒险模式、未加载区块及玩家自身碰撞箱重叠检查，主手手持可用非方块物品（食物/弓/烟花/末影珍珠/药水/盾牌等）时不再劫持副手方块，生存模式下距离钳制到交互距离；`CustomCommandBind` 拒绝裸 `/`；`TechnicalAssistService` 改用 `System.nanoTime()` 并清理过期冷却键；
+  - `TechnicalAssistScreen` 修复子开关色块与状态宝石重叠，并在浮空放置卡片内新增 `-` / `+` 快捷距离微调按钮；`CustomCommandsScreen` 滚动时取消捕获并支持小键盘回车；
+  - `EnhancedTabOverlay` 修复滚动出视口行仍注册可点击热区的严重 Bug、补齐滚动条与底部消息半透明衬底、滚轮步进提升为 2 行；
+  - `PresenceService` 加入请求代数防止切服脏数据覆盖，补齐 `onTabViewed` 开关判断与单机跳过；
+  - `EmoteWheelScreen` 修复「重载表情」越界与 Toast 未渲染、点击圈外改为取消、空槽数字键不关闭、松手实时重算槽位；`EmoteRelay` 修复已过期表情被强行续命 500ms 的 Bug；`EmoteRegistry` 补充自定义 ID 去重与 `stagedAtlas` 无锁快路径。
+- **时装模块**：
+  - 修复 `WardrobeScreen` 双击未安装时装导致“先穿又脱”的 Bug、裁剪区外卡片悬停/Tooltip 泄漏、重载包后缩略图与预览不刷新、`keyPressed` 抢占按钮回车焦点；为「全部脱下」增加二次确认，修复 `animationAlpha()` 与 `cardGap` 下限，新增 `Ctrl+F` 搜索；
+  - `CosmeticThumbnailRenderer` 补齐主贴图 `2048×2048` 像素上限；`CosmeticAssets.invalidate()` 加锁保护；`ConfigReloader` 移除重复 `AssetSyncService.onJoin()`；`DiagExporter` 补充识别 `vmtools` 日志行。
+- **标点系统**：
+  - 修复 `/vmtools ping clear` 重置长轮询游标导致标点立刻重现的 Bug（新增 `clearKeepCursor()`）；修复失焦（Alt+Tab）及打开界面期间按住标点键误触发、`AirPlaceMixin` 与 `MinecraftPickBlockMixin` 在 `PENDING_PRESS` 期间的优先级冲突，以及绑定右键时自我取消；
+  - `PingPreviewState.refreshInRenderFrame()` 按相机快照代数节流为每帧最多 1 次射线检测；`PingRenderer` 同步边缘箭头的距离上限消除超距可见性反转；`PingHighlightTracker` 在显式 `blockPos` 已破坏时不再吸附邻块；`MultiBlockResolver` 校验床的 `PART`/`FACING` 与区块加载；
+  - `PingRelay` 防止异步回包复活已删/已清空标点、使用实时维度并过滤自身回声提示音；`PingApi` 增加 `closed` 标记阻止关闭后继续重试；`PingCommand` 增加类型补全、严格校验未知参数并禁止屏蔽自己；`StatusOverlay` 上移避让原版字幕。
+
+## [5.16.0] — 2026-12-26
+
+### 完善与修复
+
+- **新手指引（TutorialScreen / TutorialSteps）全面完善，教程版本升级至 `v2`**：
+  - **扩充至 10 步并修正过时文案**：新增「生电辅助 & 浮空放置」（掉落物/船/矿车透视、防推动、浮空放置候选框、自定义快捷命令）与「自动逃逸与血量监控」（明确提醒现已默认开启及关闭方式）两个核心步骤；修正欢迎页/设置页中“7 套主题”的旧表述为当前 100% 满配的「橡木 / 深板岩」双主题，补全末影箱独立快捷键、多级布局撤回、Tab 右键展开/收起及 MaLiLib 热键识别说明；
+  - **修复深板岩主题硬编码暖色残留**：移除 `TutorialScreen` 中对 `isOakTheme()` 的暖色分支硬编码，徽标、计数、键位胶囊、箭头、进度圆点与聚光灯示意窗格全面接入 `BlockThemeRenderer.style()` 与 `ThemePalette` 动态令牌；
+  - **新增聚光灯示意图与实时键帽**：新增 `TECHNICAL_ASSIST`、`AUTO_ESCAPE` 两张轻量示意图，`TAB_AND_KEYMAP` 示意区键帽改为实时读取玩家真实快捷键配置；
+  - **交互与排版升级**：底部进度圆点支持左键点击直达任意步骤并附带悬停标题 Tooltip；各功能步骤内置「立即体验 →」快捷跳转按钮（首次引导跳转前自动标记完成，重播模式支持返回教程）；新增 `Home` / `End` 键盘直达；正文与小贴士加入自动折行与小窗口重叠保护；
+  - **`CommonSettings.CURRENT_TUTORIAL_VERSION` 递增至 `2`**：旧版本玩家升级后进服将自动展示一次新版引导（跳过或完成后不再弹出）；
+  - 扩充 `TutorialStepsTest`，覆盖 10 步完整性/唯一性、自定义与未绑定快捷键联动、`keyCapLabels` 动态映射以及 `v1 → v2` 升级重触发逻辑。
+
+## [5.15.1] — 2026-12-26
+
+### 调整
+
+- **自动逃逸与血量监控默认改为开启**：
+  - `AutoEscapeConfig` 与 `HealthMonitorConfig` 的 `enabled` 默认值由 `false` 调整为 `true`，并在 `ToolsConfigModel` 中同步更新 `escape.void.enabled` 与 `escape.health.enabled` 的默认值；
+  - 避免初次使用或配置文件缺失/损坏回退默认时因开关未开启而漏触发；玩家仍可在「全部设置 → 自动逃逸」或逃逸监控面板中随时手动关闭；
+  - 同步更新 `ConfigEntryAndSessionTest` 与 `AutoEscapeLogicTest` 中的相关断言。
+
+## [5.15.0] — 2026-12-26
+
+### 新增
+
+- **生电辅助模块新增「浮空放置」功能（Air Place）**：
+  - 开启后，当准星指向空气（未命中方块或实体）时，在视线前方指定距离（默认 **3.0 格**，可在 `1.0 ~ 6.0` 格以 `0.5` 步长调节）渲染 1×1×1 半透明填充 + 亮色边框候选框（目标格可替换时显示自定义颜色，默认天青蓝 `#38BDF8`，被占用时自动变红）；
+  - 手持任意方块（主手优先，副手兜底）对着空气点击右键即可凭空放置，保持原版 `rightClickDelay = 4` 连放节奏与挥手预测，并避免影响正常方块/实体交互及标点长按预览取消；
+  - 新增独立开关快捷键 **`keybind.toggle_air_place`（切换浮空放置，默认未绑定）**，支持单键或组合键，在「全部设置 → 按键绑定」配置，按压切换即时落盘并在 ActionBar / Toast 提示当前状态与距离；
+  - 在 `TechnicalAssistScreen` 生电辅助快捷面板中新增「浮空放置」卡片（含颜色徽标、当前距离与快捷键提示），同步紧凑化面板高度以兼容小尺寸窗口；
+  - 扩充 `TechnicalSettingsTest`，覆盖配置默认值/越界收敛、设置模型与快捷键条目及坐标/朝向/命中点纯数学计算。
+
+## [5.14.4] — 2026-12-26
+
+### 修复
+
+- **修复自动逃逸与血量监控多处导致“不生效”或配置丢失的问题**：
+  - **统一配置路径并支持旧目录兼容与原子写入**：`AutoEscapeConfig` / `HealthMonitorConfig` 从硬编码旧路径 `config/vmtools/` 迁移至统一的 `ToolsPaths`（`config/toolsmod/`）；新路径不存在时自动回退读取旧文件，写入改为临时文件原子替换，并兜底捕获损坏 JSON 异常与收敛越界数值（非有限阈值、负延迟等）；
+  - **修复统一设置页与逃逸监控面板之间的状态覆盖**：从 `UnifiedConfigScreen` 点「查看触发日志…」进入 `AutoEscapeScreen` 前自动校验并同步逃逸分类修改，返回时局部刷新 `ESCAPE` 分类草稿（`ConfigSession.reloadCategory`），避免切回后点「保存并生效」把已开启的逃逸开关覆盖回关闭；
+  - **强化命令规范化与触发健壮性**：主逃逸命令与确认命令均自动 `trim()`、剥离前导 `/` 并拦截控制字符；发送前校验 `client.getConnection() != null`，仅在命令实际发送成功时才锁定 `triggered`，防止空/非法命令或瞬时异常导致后续永久不触发，并在进服（`JOIN`）时同步重置触发状态；
+  - **改善可观测性与交互细节**：`AutoEscapeScreen` 命令输入上限从 `50` 对齐为 `64` 字符，切换监控开关时弹出 Toast 提示，并在保存配置与触发命令时输出完整状态日志便于排查；
+  - 新增 `AutoEscapeLogicTest` 覆盖命令规范化、延迟钳制、触发/重置判定、旧目录回退与损坏 JSON 容错、以及 `ConfigSession` 分类同步逻辑。
+
+## [5.14.3] — 2026-12-26
+
+### 调整
+
+- **现阶段聚焦开放两套 100% 满配生图主题（橡木 + 深板岩）**：
+  - 暂缓尚未补齐贴图的地狱岩与末地石主题（从 `UiTheme` 枚举、`ThemePalette`、`BlockThemeAssets` 及中英文语言文件中移出；已迁入的 `end_stone/end_stone_enderman_book.png` 与设计文档仍保留以便后续恢复）；
+  - 若历史配置曾写入 `netherrack` / `end_stone` / 其他旧主题 ID，自动平滑回退为 `OAK_WOOD`（橡木风格）；
+  - 强化 `BlockThemeAssetsTest`：严格断言两套现行主题的全部 **30 / 30 张贴图（8 底纹 + 22 精灵）均真实存在于磁盘且 PNG 宽高精确匹配**。
+
+## [5.14.2] — 2026-12-26
+
+### 新增
+
+- **橡木（15/15）与深板岩（15/15）双主题全满配**（总进度 **31 / 60** 张真实 PNG，全部回写精确宽高并通过单测校验）：
+  - 橡木新补：`oak_wolf.png`（144×148，保留眼白并精准镂空腿间缝隙）、`oak_bee.png`（132×140，保留眼睛高光）、`oak_frog.png`（156×131）；
+  - 深板岩收尾：`deepslate_slime.png`（150×116）、`deepslate_vex.png`（148×111）、`deepslate_stray.png`（111×176，精准镂空弓弦内洞）；
+- *待补齐：地狱岩（0/15）与末地石（1/15），共剩 29 张贴图。*
+
+## [5.14.1] — 2026-12-26
+
+### 新增
+
+- **落地深板岩主题首批 10 张生图贴图**（含色键内洞穿透与边缘去溢色处理，全部回写精确 PNG 宽高并通过单测校验）：
+  - 4 张 `256×256` 无缝底纹：`deepslate_bricks.png`、`deepslate_mid.png`、`deepslate_dark.png`、`deepslate_sheet.png`；
+  - 6 张像素风敌对生物精灵：`deepslate_skeleton.png`（156×160）、`deepslate_silverfish.png`（148×102）、`deepslate_warden.png`（166×160）、`deepslate_spider.png`（159×124）、`deepslate_witch.png`（107×176）、`deepslate_phantom.png`（172×92）；
+  - 叠加已迁入的 `deepslate_creeper.png` 与 `deepslate_zombie.png`，深板岩主题已完成 **12/15** 张资产。
+- *剩余 35 张贴图（深板岩 3 + 橡木 3 + 地狱岩 15 + 末地石 14）待生图模型 `gemini-nano-banana-3` 配额重置（HTTP 429，约 4h45m 后）继续串行补齐。*
+
+## [5.14.0] — 2026-12-26
+
+### 重构与新增
+
+- **主题精简与四套方块材质维度体系**：
+  - 删除除 `OAK_WOOD`（橡木风格）以外的其余 6 套主题（含 `MC_VANILLA` / `DARK_GREEN` / `FROST_BLUE` / `AMETHYST` / `GOLD_OBSIDIAN` / `IVORY_LIGHT`），默认主题切换为 `OAK_WOOD`；历史配置中的旧主题 ID 在 `UiTheme.byId()` 中自动平滑回退为 `OAK_WOOD`。
+  - 新增 3 套方块材质主题：
+    - **深板岩风格（`DEEPSLATE`）**：深色古城石板内页配浅灰白字 + 幽匿青强调，专属 **主世界敌对生物** 阵容；
+    - **地狱岩风格（`NETHERRACK`）**：暗红地狱岩 + 焦褐羊皮纸 + 下界金/烈焰橙强调，专属 **下界生物** 阵容；
+    - **末地石风格（`END_STONE`）**：淡黄末地石 + 浅紫米羊皮纸 + 紫珀金边/末影紫强调，专属 **末地生物** 阵容。
+- **数据驱动材质渲染架构**：
+  - 新增 `BlockThemeAssets`（4 套主题 × 4 张底纹 + 11 个槽位精灵 + 装饰物品与完整语义色表）和 `BlockThemeRenderer`，全面取代仅服务橡木的 `OakThemeRenderer`；
+  - 统一重构 `VanillaStyle`、`ThemedButton`、`ValueSlider`、`EnhancedTabOverlay`、`UnifiedConfigScreen`、`KeymapMemoryScreen`、`WaypointScreen`、`WardrobeScreen`、`TutorialScreen`、`TechnicalAssistScreen`、`CustomCommandsScreen` 共 11 个类，彻底移除硬编码 `isOakTheme()` 分支；
+  - 欢迎页快捷按钮升级为循环切换全部 4 套方块主题；底层保留矢量回退与缺失贴图无感跳过逻辑。
+- **资产迁移与校验**：
+  - 将现有 `oak_zombie.png`、`oak_creeper.png` 迁入 `deepslate/`，将 `oak_enderman.png` 迁入 `end_stone/end_stone_enderman_book.png`；
+  - 更新 `UiThemeTest`、`ConfigEntryAndSessionTest` 并新增 `BlockThemeAssetsTest`（自动校验 60 张贴图描述完整性、唯一性与已落地 PNG 真实宽高匹配）。
+  - *说明：45 张新增生图贴图（12 张底纹 + 33 张精灵）因远端生图服务暂时返回 `HTTP 503 No capacity`，待服务恢复后补齐生成并发布下一版本。*
+
 ## [5.13.1] — 2026-12-19
 
 ### 修复

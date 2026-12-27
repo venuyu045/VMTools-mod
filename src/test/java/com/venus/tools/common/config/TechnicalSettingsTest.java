@@ -22,6 +22,7 @@ class TechnicalSettingsTest {
         assertTrue(s.isHighlightMinecarts());
         assertFalse(s.isNoEntityPush());
         assertFalse(s.isNoFluidPush());
+        assertFalse(s.isNoSoulSandSlow());
         assertEquals("#FFAA00", s.getDroppedItemColorHex());
         assertEquals(0x00FFAA00, s.resolveDroppedItemRgb());
         assertEquals("#38BDF8", s.getBoatColorHex());
@@ -101,6 +102,66 @@ class TechnicalSettingsTest {
                 e.category() == ConfigEntry.TabCategory.TECHNICAL && e.id().equals("technical.no_entity_push")));
         assertTrue(entries.stream().anyMatch(e ->
                 e.category() == ConfigEntry.TabCategory.TECHNICAL && e.id().equals("technical.no_fluid_push")));
+        assertTrue(entries.stream().anyMatch(e ->
+                e.category() == ConfigEntry.TabCategory.TECHNICAL && e.id().equals("technical.no_soul_sand_slow")));
+        assertTrue(entries.stream().anyMatch(e ->
+                e.category() == ConfigEntry.TabCategory.TECHNICAL && e.id().equals("technical.air_place_enabled")));
+        assertTrue(entries.stream().anyMatch(e ->
+                e.category() == ConfigEntry.TabCategory.TECHNICAL && e.id().equals("technical.air_place_distance")));
+        assertTrue(entries.stream().anyMatch(e ->
+                e.category() == ConfigEntry.TabCategory.TECHNICAL && e.id().equals("technical.air_place_color")));
+        assertTrue(entries.stream().anyMatch(e -> e.id().equals("keybind.toggle_air_place")));
+    }
+
+    @Test
+    void airPlaceSettingsAndMathHelpersBehaveCorrectly() {
+        TechnicalSettings s = new TechnicalSettings();
+        assertFalse(s.isAirPlaceEnabled());
+        assertEquals(3.0f, s.getAirPlaceDistance(), 1e-5f);
+        assertEquals("#38BDF8", s.getAirPlaceColorHex());
+        assertEquals(0x0038BDF8, s.resolveAirPlaceRgb());
+
+        s.setAirPlaceDistance(99.0f);
+        assertEquals(6.0f, s.getAirPlaceDistance(), 1e-5f);
+        s.setAirPlaceDistance(0.1f);
+        assertEquals(1.0f, s.getAirPlaceDistance(), 1e-5f);
+        s.setAirPlaceDistance(Float.NaN);
+        assertEquals(3.0f, s.getAirPlaceDistance(), 1e-5f);
+        s.setAirPlaceColorHex("bad");
+        assertEquals("#38BDF8", s.getAirPlaceColorHex());
+        s.setAirPlaceColorHex("ff5500");
+        assertEquals("#FF5500", s.getAirPlaceColorHex());
+
+        KeybindSettings kb = new KeybindSettings();
+        assertEquals("", kb.getToggleAirPlace());
+        kb.setToggleAirPlace("key.keyboard.r");
+        kb.sanitize();
+        assertEquals("key.keyboard.r", kb.getToggleAirPlace());
+
+        // 浮空放置坐标与朝向纯数学校验
+        assertEquals(3.0d, com.venus.tools.technical.AirPlaceService.clampDistance(3.0d));
+        assertEquals(6.0d, com.venus.tools.technical.AirPlaceService.clampDistance(20.0d));
+        assertEquals(1.0d, com.venus.tools.technical.AirPlaceService.clampDistance(-5.0d));
+        assertEquals(3.0d, com.venus.tools.technical.AirPlaceService.clampDistance(Double.NaN));
+
+        net.minecraft.core.BlockPos pos = com.venus.tools.technical.AirPlaceService.computeTargetPos(
+                0.5, 65.6, 0.5, 0.0, 0.0, 1.0, 3.0);
+        assertEquals(new net.minecraft.core.BlockPos(0, 65, 3), pos);
+
+        assertEquals(net.minecraft.core.Direction.DOWN,
+                com.venus.tools.technical.AirPlaceService.pickHitFace(0.0, 1.0, 0.0));
+        assertEquals(net.minecraft.core.Direction.UP,
+                com.venus.tools.technical.AirPlaceService.pickHitFace(0.1, -0.9, 0.1));
+        assertEquals(net.minecraft.core.Direction.WEST,
+                com.venus.tools.technical.AirPlaceService.pickHitFace(1.0, 0.0, 0.0));
+        assertEquals(net.minecraft.core.Direction.NORTH,
+                com.venus.tools.technical.AirPlaceService.pickHitFace(0.0, 0.0, 1.0));
+
+        net.minecraft.world.phys.Vec3 hit = com.venus.tools.technical.AirPlaceService.computeFaceHitPoint(
+                new net.minecraft.core.BlockPos(0, 65, 3), net.minecraft.core.Direction.NORTH);
+        assertEquals(0.5, hit.x, 1e-6);
+        assertEquals(65.5, hit.y, 1e-6);
+        assertEquals(3.0, hit.z, 1e-6);
     }
 
     @Test

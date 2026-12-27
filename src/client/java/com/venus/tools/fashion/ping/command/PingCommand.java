@@ -57,9 +57,11 @@ public final class PingCommand {
     public static void attach(LiteralArgumentBuilder<FabricClientCommandSource> parent) {
         parent.then(ClientCommands.literal("ping")
                 .executes(ctx -> ping(null))
-                .then(ClientCommands.argument("kind", StringArgumentType.word())
-                        .executes(ctx -> ping(PingKind.fromId(
-                                StringArgumentType.getString(ctx, "kind")))))
+                .then(ClientCommands.literal("send")
+                        .then(ClientCommands.argument("kind", StringArgumentType.word())
+                                .suggests((ctx, builder) -> SharedSuggestionProvider.suggest(
+                                        java.util.Arrays.stream(PingKind.values()).map(PingKind::id), builder))
+                                .executes(ctx -> pingByStrictKind(StringArgumentType.getString(ctx, "kind")))))
                 .then(ClientCommands.literal("status").executes(ctx -> status()))
                 .then(ClientCommands.literal("open").executes(ctx -> ping(null)))
                 .then(ClientCommands.literal("clear").executes(ctx -> clear()))
@@ -76,7 +78,25 @@ public final class PingCommand {
                                 .executes(ctx -> unmute(StringArgumentType.getString(ctx, "name")))))
                 .then(ClientCommands.literal("muted").executes(ctx -> muted()))
                 .then(ClientCommands.literal("config")
-                        .then(ClientCommands.literal("reload").executes(ctx -> configReload()))));
+                        .then(ClientCommands.literal("reload").executes(ctx -> configReload())))
+                .then(ClientCommands.argument("kind", StringArgumentType.word())
+                        .suggests((ctx, builder) -> SharedSuggestionProvider.suggest(
+                                java.util.Arrays.stream(PingKind.values()).map(PingKind::id), builder))
+                        .executes(ctx -> pingByStrictKind(StringArgumentType.getString(ctx, "kind")))));
+    }
+
+    private static int pingByStrictKind(String rawKind) {
+        if (rawKind == null || rawKind.isBlank()) {
+            return ping(null);
+        }
+        String lower = rawKind.trim().toLowerCase(java.util.Locale.ROOT);
+        for (PingKind k : PingKind.values()) {
+            if (k.id().equals(lower)) {
+                return ping(k);
+            }
+        }
+        ChatUtil.showLocalMessage(Component.literal("未知的标点子命令或类型: " + rawKind + "（输入 /vmtools ping help 查看帮助）"));
+        return 0;
     }
 
     // ==================== 子命令 ====================
@@ -105,6 +125,12 @@ public final class PingCommand {
         UUID onlineUuid = null;
         String exactName = trimmed;
         Minecraft mc = Minecraft.getInstance();
+        UUID selfUuid = com.venus.tools.fashion.ping.core.ClientContext.selfUuid();
+        String selfName = mc != null && mc.player != null ? mc.player.getScoreboardName() : "";
+        if (!selfName.isEmpty() && selfName.equalsIgnoreCase(trimmed)) {
+            ChatUtil.showLocalMessage(Component.literal("不能屏蔽自己的标点"));
+            return 0;
+        }
         ClientPacketListener conn = mc == null ? null : mc.getConnection();
         if (conn != null) {
             for (PlayerInfo info : conn.getOnlinePlayers()) {
@@ -115,6 +141,10 @@ public final class PingCommand {
                     break;
                 }
             }
+        }
+        if (selfUuid != null && selfUuid.equals(onlineUuid)) {
+            ChatUtil.showLocalMessage(Component.literal("不能屏蔽自己的标点"));
+            return 0;
         }
         settings.mutePlayer(onlineUuid, exactName);
         saveToolsConfigQuietly();
@@ -216,7 +246,7 @@ public final class PingCommand {
     private static int clear() {
         PingRelay relay = PingService.getInstance().relay();
         int count = relay.store().size();
-        relay.store().clear();
+        relay.store().clearKeepCursor();
         ChatUtil.showLocalMessage(Component.translatable("vmfashion.ping.command.cleared", count));
         return 1;
     }

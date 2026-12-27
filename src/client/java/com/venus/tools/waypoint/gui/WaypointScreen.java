@@ -3,7 +3,7 @@ package com.venus.tools.waypoint.gui;
 import com.venus.tools.ToolsClient;
 import com.venus.tools.common.config.ToolsConfig;
 import com.venus.tools.common.gui.ConfirmScreen;
-import com.venus.tools.common.gui.OakThemeRenderer;
+import com.venus.tools.common.gui.BlockThemeRenderer;
 import com.venus.tools.common.gui.UIState;
 import com.venus.tools.common.gui.VanillaStyle;
 import com.venus.tools.common.gui.component.ThemedButton;
@@ -68,9 +68,11 @@ public class WaypointScreen extends Screen {
 
     private static final String WINDOW_KEY_PREFIX = "wp_";
     private static final Set<String> BUILTIN_CONFIG_JSON_NAMES = Set.of(
-            "config.json", "waypoints.json", "auto_escape.json", "health_monitor.json",
+            "config.json", "waypoints.json", "waypoints.backup.json",
+            "auto_escape.json", "health_monitor.json",
             "tool_windows.json", "ui_state.json", "session.json", "loadout.json",
-            "wardrobe.json", "trusted_keys.json", "pack_catalog.json", "vmtools.json"
+            "wardrobe.json", "trusted_keys.json", "pack_catalog.json", "pack-catalog.json",
+            "keymap_notes.json", "keymap_notes.backup.json", "vmtools.json"
     );
 
     private static final ScheduledExecutorService CONFIRM_EXECUTOR =
@@ -81,9 +83,20 @@ public class WaypointScreen extends Screen {
             });
 
     // ---- 管理器与状态 ----
+    private final Screen parent;
     private final WaypointManager manager;
     private final UIState uiState;
     private final List<GroupWindow> windows = new ArrayList<>();
+    private static java.util.concurrent.ScheduledFuture<?> pendingConfirmFuture = null;
+
+    /** 断开连接/退服时取消尚未发出的自动确认传送任务。 */
+    public static void cancelPendingConfirm() {
+        java.util.concurrent.ScheduledFuture<?> f = pendingConfirmFuture;
+        pendingConfirmFuture = null;
+        if (f != null && !f.isDone()) {
+            f.cancel(false);
+        }
+    }
 
     private EditBox searchField;
     private Button clearSearchBtn;
@@ -132,23 +145,37 @@ public class WaypointScreen extends Screen {
     private boolean uiStateDirty = false;
 
     public WaypointScreen() {
+        this(null);
+    }
+
+    public WaypointScreen(Screen parent) {
         super(Component.literal("路径点管理"));
+        this.parent = parent;
         this.manager = ToolsClient.getInstance().getWaypointManager();
         this.uiState = UIState.load();
     }
 
     @Override
+    public void onClose() {
+        saveUIStateIfNeeded();
+        if (this.minecraft != null) {
+            this.minecraft.gui.setScreen(parent);
+        }
+    }
+
+    @Override
     protected void init() {
-        boolean singleRow = this.width >= 520;
+        boolean singleRow = this.width >= 580;
         int topPad = 6;
         int btnH = 18;
         this.topBarHeight = singleRow ? 26 : 48;
         this.workTop = topPad + topBarHeight + 4;
         this.workBottom = this.height - 30;
 
-        // 1) 构建顶栏悬浮操作条（删除发光按钮，重排旁新增多级撤回按钮）
+        // 1) 构建顶栏悬浮操作条（新增「找块」「查仓」快捷入口）
         int row1Y = topPad + 3;
-        int presetTotalW = 46 + 3 + 36; // 85（末影箱 + Back）
+        boolean compact = this.width < 360;
+        int presetTotalW = compact ? (40 + 2 + 30 + 2 + 28 + 2 + 28) : (46 + 3 + 36 + 3 + 32 + 3 + 32);
         int navBtnW = singleRow ? 38 : (this.width < 340 ? 30 : 34);
         int navGap = singleRow ? 3 : 2;
         int navTotalW = navBtnW * 5 + navGap * 4; // 撤回 + 重排 + 逃逸 + 设置 + 关闭
@@ -168,8 +195,8 @@ public class WaypointScreen extends Screen {
             x = addSearchWidgets(x, row1Y + 1, searchW, 16) + 8;
             addTopNavButtons(x, row1Y, btnH, navBtnW, navGap);
         } else {
-            int barW = Math.max(240, this.width - 16);
-            int barX = Math.max(4, (this.width - barW) / 2);
+            int barW = Math.max(180, this.width - 12);
+            int barX = Math.max(2, (this.width - barW) / 2);
             this.topBarBgX = barX;
             this.topBarBgY = topPad;
             this.topBarBgW = barW;
@@ -209,21 +236,41 @@ public class WaypointScreen extends Screen {
 
     private int addPresetButtons(int startX, int y, int h) {
         int x = startX;
+        boolean compact = this.width < 360;
+        int gap = compact ? 2 : 3;
+        int ecW = compact ? 40 : 46;
+        int backW = compact ? 30 : 36;
+        int toolW = compact ? 28 : 32;
+
         this.enderchestBtn = ThemedButton.create(Component.literal("末影箱"), b -> openEnderchest(),
-                x, y, 46, h);
+                x, y, ecW, h);
         this.addRenderableWidget(this.enderchestBtn);
-        x += 46 + 3;
+        x += ecW + gap;
 
         this.backBtn = ThemedButton.create(Component.literal("Back"), b -> sendPresetCommand("/back"),
-                x, y, 36, h);
+                x, y, backW, h);
         this.addRenderableWidget(this.backBtn);
-        return x + 36;
+        x += backW + gap;
+
+        this.addRenderableWidget(ThemedButton.create(Component.literal("找块"), b -> {
+            if (this.minecraft != null) {
+                this.minecraft.gui.setScreen(new com.venus.tools.blocksearch.gui.BlockSearchScreen(this, null));
+            }
+        }, x, y, toolW, h));
+        x += toolW + gap;
+
+        this.addRenderableWidget(ThemedButton.create(Component.literal("查仓"), b -> {
+            if (this.minecraft != null) {
+                this.minecraft.gui.setScreen(new com.venus.tools.warehouse.gui.WarehouseSearchScreen(this, null));
+            }
+        }, x, y, toolW, h));
+        return x + toolW;
     }
 
     private int addSearchWidgets(int x, int y, int searchW, int h) {
         this.searchField = new EditBox(this.font, x, y, searchW, h, Component.translatable("vmtools.search.hint"));
         this.searchField.setHint(Component.translatable("vmtools.search.hint")
-                .withStyle(s -> s.withColor(VanillaStyle.MUTED_COLOR)));
+                .withStyle(s -> s.withColor(0xFF9E9E9E)));
         this.searchField.setMaxLength(48);
         this.searchField.setValue(searchKeyword);
         this.searchField.setResponder(this::onSearchChanged);
@@ -534,34 +581,30 @@ public class WaypointScreen extends Screen {
             drawGroupWindow(context, win, mouseX, mouseY);
         }
 
-        // 3.5) 橡木主题（野外探索）：首个浮窗顶缘苦力怕探头 + 第二浮窗顶缘睡着狐狸（避开顶栏工具坞）
-        if (VanillaStyle.isOakTheme() && !windows.isEmpty()) {
+        // 3.5) 主题装饰（野外探索）：首个浮窗顶缘 + 第二浮窗顶缘专属生物（避开顶栏工具坞）
+        if (!windows.isEmpty()) {
             GroupWindow first = windows.get(0);
+            GroupWindow second = windows.size() >= 2 ? windows.get(1) : first;
             int minY = topBarBgY + topBarBgH + 14;
-            if (first.y >= minY) {
-                OakThemeRenderer.drawCreeper(context, Math.max(0, first.x - 4), first.y - 29, 32, 33, 1.0f);
-            }
-            GroupWindow foxWin = windows.size() >= 2 ? windows.get(1) : first;
-            if (foxWin.y >= minY && foxWin.width >= 60) {
-                OakThemeRenderer.drawFox(context, foxWin.x + foxWin.width - 42, foxWin.y - 22, 40, 26, 1.0f);
-            }
+            BlockThemeRenderer.drawWaypointGroupDecor(context,
+                    first.x, first.y,
+                    second.x, second.y, second.width,
+                    minY);
         }
 
         // 4) 底栏操作提示（左端，根据可用宽度裁剪以免压到右侧管理按钮）
         int totalWaypoints = manager.getTotalWaypointCount();
         String hint = manager.getGroups().size() + "组/" + totalWaypoints + "点 | 左键展开或传送 | 拖动标题移动";
-        int decorOffset = VanillaStyle.isOakTheme() ? 116 : 0;
+        int decorOffset = 116;
         int hintX = 15 + decorOffset;
         int hintMaxW = Math.max(40, this.width - 216 - decorOffset);
         VanillaStyle.drawText(context, this.font, trimToWidth(hint, hintMaxW),
                 hintX, bottomBarY + 8, VanillaStyle.mutedTextColor());
 
-        // 5) 原版/深绿控件（按钮与搜索框）
+        // 5) 控件（按钮与搜索框）
         super.extractRenderState(context, mouseX, mouseY, delta);
 
-        if (VanillaStyle.isOakTheme()) {
-            OakThemeRenderer.drawWaypointDecor(context, this.width, topBarBgX, topBarBgY, topBarBgW, bottomBarY);
-        }
+        BlockThemeRenderer.drawWaypointDecor(context, bottomBarY);
 
         // 6) 右键菜单、撤回按钮提示与全局 Toast
         if (undoLayoutBtn != null && undoLayoutBtn.isMouseOver(mouseX, mouseY)) {
@@ -574,8 +617,6 @@ public class WaypointScreen extends Screen {
             drawContextMenu(context, mouseX, mouseY);
         }
         ToastWidget.render(context, this.width, this.height);
-
-        saveUIStateIfNeeded();
     }
 
     private void drawGroupWindow(GuiGraphicsExtractor context, GroupWindow win, int mouseX, int mouseY) {
@@ -592,8 +633,10 @@ public class WaypointScreen extends Screen {
 
         // 颜色方标
         int badgeSize = 6;
+        com.venus.tools.waypoint.WaypointColor groupColor = win.group.getColor() != null
+                ? win.group.getColor() : com.venus.tools.waypoint.WaypointColor.WHITE;
         VanillaStyle.colorBadge(context, win.x + 4, win.y + (WIN_HEADER_H - badgeSize) / 2,
-                badgeSize, win.group.getColor().getARGB(), 1.0f);
+                badgeSize, groupColor.getARGB(), 1.0f);
 
         // 右侧折叠箭头与数量标
         String countText = String.valueOf(items.size());
@@ -655,13 +698,11 @@ public class WaypointScreen extends Screen {
                     && mouseX >= win.x + 1 && mouseX < win.x + win.width - 1;
 
             boolean autoEnabled = wp.getAutoConfirm() != null && wp.getAutoConfirm();
-            int wpColor = wp.getColor().getARGB();
+            int wpColor = (wp.getColor() != null ? wp.getColor() : com.venus.tools.waypoint.WaypointColor.WHITE).getARGB();
             VanillaStyle.listRow(context, win.x + 1, rowY, rowTextAreaW - 1, WIN_ROW_H,
                     rowHovered, autoEnabled, wpColor);
             if (!rowHovered && i > 0) {
-                int divColor = VanillaStyle.isOakTheme()
-                        ? OakThemeRenderer.PARCHMENT_DIVIDER
-                        : VanillaStyle.withAlpha(VanillaStyle.palette().separatorDark(), 0.55f);
+                int divColor = BlockThemeRenderer.style().sheetDivider();
                 context.fill(win.x + 5, rowY, win.x + rowTextAreaW - 4, rowY + 1, divColor);
             }
 
@@ -745,6 +786,9 @@ public class WaypointScreen extends Screen {
             int menuH = contextActions.size() * itemH + 6;
             if (isInside(mx, my, contextMenuX, contextMenuY, contextMenuW, menuH)) {
                 if (btn == LEFT_BUTTON) {
+                    if (my < contextMenuY + 3) {
+                        return true;
+                    }
                     int idx = (int) ((my - contextMenuY - 3) / itemH);
                     if (idx >= 0 && idx < contextActions.size()) {
                         ContextAction act = contextActions.get(idx);
@@ -960,9 +1004,17 @@ public class WaypointScreen extends Screen {
             onClose();
             return true;
         }
-        if (input.keycode() == 70 && input.hasControlDown() && searchField != null) {
+        if (input.keycode() == com.mojang.blaze3d.platform.InputConstants.KEY_F
+                && input.hasControlDown() && searchField != null) {
             this.setFocused(searchField);
             return true;
+        }
+        if (input.keycode() == com.mojang.blaze3d.platform.InputConstants.KEY_Z
+                && input.hasControlDown()) {
+            if (undoLayoutBtn != null && undoLayoutBtn.active) {
+                undoLastLayout();
+                return true;
+            }
         }
         return super.keyPressed(input);
     }
@@ -1008,18 +1060,28 @@ public class WaypointScreen extends Screen {
         contextActions.add(new ContextAction("立即传送", false, () -> executeTeleport(wp)));
         contextActions.add(new ContextAction("编辑路径点", false, () -> openEditWaypointDialog(group, wp)));
         int idx = group.getWaypoints().indexOf(wp);
-        if (idx > 0) {
-            contextActions.add(new ContextAction("上移一位", false, () -> {
-                group.moveWaypoint(idx, idx - 1);
-                manager.save();
-            }));
+        if (searchKeyword.isBlank()) {
+            if (idx > 0) {
+                contextActions.add(new ContextAction("上移一位", false, () -> {
+                    group.moveWaypoint(idx, idx - 1);
+                    manager.save();
+                }));
+            }
+            if (idx >= 0 && idx + 1 < group.getWaypointCount()) {
+                contextActions.add(new ContextAction("下移一位", false, () -> {
+                    group.moveWaypoint(idx, idx + 2);
+                    manager.save();
+                }));
+            }
         }
-        if (idx >= 0 && idx + 1 < group.getWaypointCount()) {
-            contextActions.add(new ContextAction("下移一位", false, () -> {
-                group.moveWaypoint(idx, idx + 2);
-                manager.save();
-            }));
-        }
+        contextActions.add(new ContextAction("复制命令", false, () -> {
+            if (this.minecraft != null && this.minecraft.keyboardHandler != null) {
+                String rawCmd = wp.getCommand() == null ? "" : wp.getCommand().trim();
+                String fullCmd = rawCmd.isEmpty() ? "" : (rawCmd.startsWith("/") ? rawCmd : "/" + rawCmd);
+                this.minecraft.keyboardHandler.setClipboard(fullCmd);
+                ToastWidget.showSuccess("已复制命令: " + wp.getDisplayCommand());
+            }
+        }));
         contextActions.add(new ContextAction("删除路径点", true, () -> confirmDeleteWaypoint(group, wp)));
         showMenuAt(mx, my);
     }
@@ -1111,7 +1173,11 @@ public class WaypointScreen extends Screen {
     }
 
     private void openEscapeScreen() {
-        this.minecraft.gui.setScreen(new UnifiedConfigScreen(this, ConfigEntry.TabCategory.ESCAPE));
+        if (this.parent instanceof com.venus.tools.escape.gui.AutoEscapeScreen) {
+            this.minecraft.gui.setScreen(this.parent);
+            return;
+        }
+        this.minecraft.gui.setScreen(new com.venus.tools.escape.gui.AutoEscapeScreen(this));
     }
 
     public void refreshWaypoints() {
@@ -1124,8 +1190,9 @@ public class WaypointScreen extends Screen {
             return;
         }
         if (TeleportService.sendEnderchestCommand()) {
-            String cmd = ToolsClient.getInstance().getConfig().getWaypoint().getEnderchestCommand();
-            String shown = cmd.startsWith("/") ? cmd : "/" + cmd;
+            String raw = ToolsClient.getInstance().getConfig().getWaypoint().getEnderchestCommand();
+            String clean = TeleportService.normalizeCommand(raw);
+            String shown = "/" + (clean != null ? clean : "enderchest");
             ToastWidget.showSuccess("已执行: " + shown);
             this.onClose();
         }
@@ -1136,9 +1203,13 @@ public class WaypointScreen extends Screen {
             ToastWidget.showError("未进入游戏世界");
             return;
         }
-        String clean = cmd.startsWith("/") ? cmd.substring(1) : cmd;
-        this.minecraft.getConnection().sendCommand(clean);
-        ToastWidget.showSuccess("已执行: " + cmd);
+        String clean = TeleportService.normalizeCommand(cmd);
+        if (clean == null) {
+            ToastWidget.showError("无效命令: " + cmd);
+            return;
+        }
+        TeleportService.sendCommand(clean);
+        ToastWidget.showSuccess("已执行: /" + clean);
         this.onClose();
     }
 
@@ -1147,15 +1218,26 @@ public class WaypointScreen extends Screen {
             ToolsConfig config = ToolsClient.getInstance().getConfig();
             boolean shouldConfirm = wp.shouldAutoConfirm(config.isAutoConfirmTeleport());
             if (shouldConfirm) {
-                String confirmCmd = config.getConfirmCommand();
+                String clean = TeleportService.normalizeCommand(config.getConfirmCommand());
                 int delay = Math.max(100, Math.min(2000, config.getConfirmDelay()));
                 ClientPacketListener expectedConnection = this.minecraft == null ? null : this.minecraft.getConnection();
-                if (confirmCmd != null && !confirmCmd.isEmpty() && expectedConnection != null) {
-                    String clean = confirmCmd.startsWith("/") ? confirmCmd.substring(1) : confirmCmd;
-                    CONFIRM_EXECUTOR.schedule(() -> {
+                if (clean != null && expectedConnection != null) {
+                    // 先把冻结窗口覆盖到「确认延迟 + 完整传送安全时长」，避免在发送 res tpconfirm 前后提前解冻
+                    if (config.isFreezeEnabled()) {
+                        com.venus.tools.waypoint.freeze.FreezeManager freeze =
+                                com.venus.tools.waypoint.freeze.FreezeManager.getInstance();
+                        freeze.extendAtLeast(delay + freeze.resolveConfiguredDurationMs());
+                    }
+                    cancelPendingConfirm();
+                    pendingConfirmFuture = CONFIRM_EXECUTOR.schedule(() -> {
                         Minecraft mc = Minecraft.getInstance();
                         mc.execute(() -> {
                             if (mc.player != null && mc.getConnection() == expectedConnection) {
+                                if (config.isFreezeEnabled() && TeleportService.shouldFreezeCommand(clean)) {
+                                    com.venus.tools.waypoint.freeze.FreezeManager freeze =
+                                            com.venus.tools.waypoint.freeze.FreezeManager.getInstance();
+                                    freeze.activate(freeze.resolveConfiguredDurationMs());
+                                }
                                 mc.getConnection().sendCommand(clean);
                             }
                         });
@@ -1209,7 +1291,7 @@ public class WaypointScreen extends Screen {
             ToastWidget.showError("导入文件无效或无有效分组: " + latest.getFileName());
             return;
         }
-        this.minecraft.gui.setScreen(new ImportConfirmScreen(this, imported));
+        this.minecraft.gui.setScreen(new ImportConfirmScreen(this, latest.getFileName().toString(), imported));
     }
 
     private static void collectImportFiles(Path dir, List<Path> out) {
