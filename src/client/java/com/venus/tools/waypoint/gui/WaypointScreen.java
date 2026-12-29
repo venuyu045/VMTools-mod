@@ -13,6 +13,7 @@ import com.venus.tools.common.gui.UnifiedConfigScreen;
 import com.venus.tools.escape.gui.AutoEscapeScreen;
 import com.venus.tools.waypoint.TeleportService;
 import com.venus.tools.waypoint.Waypoint;
+import com.venus.tools.waypoint.WaypointFilters;
 import com.venus.tools.waypoint.WaypointGroup;
 import com.venus.tools.waypoint.WaypointIO;
 import com.venus.tools.waypoint.WaypointManager;
@@ -531,6 +532,10 @@ public class WaypointScreen extends Screen {
 
         // 3) 所有自由分组浮窗（按 Z-order 从底层到顶层绘制）
         for (GroupWindow win : windows) {
+            // 搜索过滤：分组名或任一途径点匹配即可见（统一逻辑见 WaypointFilters）
+            if (!WaypointFilters.groupMatches(win.group, searchKeyword)) {
+                continue;
+            }
             drawGroupWindow(context, win, mouseX, mouseY);
         }
 
@@ -994,7 +999,10 @@ public class WaypointScreen extends Screen {
             group.toggleExpanded();
             manager.save();
         }));
+        contextActions.add(new ContextAction("上移一位", false, () -> moveGroupInRenderOrder(group.getId(), -1)));
+        contextActions.add(new ContextAction("下移一位", false, () -> moveGroupInRenderOrder(group.getId(), 1)));
         contextActions.add(new ContextAction("编辑分组", false, () -> openEditGroupDialog(group)));
+        contextActions.add(new ContextAction("导出此组", false, () -> exportSingleGroup(group)));
         contextActions.add(new ContextAction("全部展开", false, () -> setAllExpanded(true)));
         contextActions.add(new ContextAction("全部收起", false, () -> setAllExpanded(false)));
         contextActions.add(new ContextAction("删除分组", true, () -> confirmDeleteGroup(group)));
@@ -1166,6 +1174,68 @@ public class WaypointScreen extends Screen {
         }
     }
 
+    /**
+     * 调整分组窗口的显示顺序（右键菜单「上移一位 / 下移一位」）。
+     * windows 列表顺序既决定渲染层级（后者在上），也通过 saveUIStateIfNeeded 持久化到
+     * UIState 的 groupRenderOrder；改动前压一份布局快照，撤回按钮可以撤销。
+     */
+    private void moveGroupInRenderOrder(String groupId, int delta) {
+        int index = -1;
+        for (int i = 0; i < windows.size(); i++) {
+            GroupWindow w = windows.get(i);
+            if (w.group.getId().equals(groupId)) {
+                index = i;
+                break;
+            }
+        }
+        int target = index + delta;
+        if (index < 0 || target < 0 || target >= windows.size()) {
+            ToastWidget.showInfo(delta < 0 ? "已经在最上面了" : "已经在最下面了");
+            return;
+        }
+        layoutHistory.push(captureLayoutSnapshot());
+        GroupWindow tmp = windows.get(index);
+        windows.set(index, windows.get(target));
+        windows.set(target, tmp);
+        uiStateDirty = true;
+        saveUIStateIfNeeded();
+        updateUndoButtonState();
+        ToastWidget.showSuccess(delta < 0 ? "分组已上移" : "分组已下移");
+    }
+
+    /**
+     * 导出单个分组（R9）：只导出所选分组及其路径点，文件名自动清洗非法字符。
+     * 空分组不生成文件，直接提示。
+     */
+    private void exportSingleGroup(WaypointGroup group) {
+        if (group == null) {
+            return;
+        }
+        if (group.getWaypointCount() == 0) {
+            ToastWidget.showError("分组「" + group.getName() + "」没有路径点，未生成导出文件");
+            return;
+        }
+        Path exportDir = com.venus.tools.common.path.ToolsPaths.exports();
+        try {
+            java.nio.file.Files.createDirectories(exportDir);
+        } catch (Exception e) {
+            ToolsClient.LOGGER.error("创建导出目录失败", e);
+        }
+        String fileName = WaypointIO.buildSingleGroupFileName(group.getName(), java.time.LocalDateTime.now());
+        Path exportFile = exportDir.resolve(fileName);
+        boolean success = WaypointIO.exportGroupToFile(exportFile, group);
+        if (success) {
+            ToastWidget.showSuccess("已导出分组到: " + exportFile.toAbsolutePath());
+            try {
+                java.awt.Desktop.getDesktop().open(exportDir.toAbsolutePath().toFile());
+            } catch (Exception e) {
+                ToolsClient.LOGGER.warn("无法打开导出目录", e);
+            }
+        } else {
+            ToastWidget.showError("导出分组失败");
+        }
+    }
+
     private void handleExport() {
         try {
             Path exportDir = com.venus.tools.common.path.ToolsPaths.exports();
@@ -1232,6 +1302,9 @@ public class WaypointScreen extends Screen {
     private GroupWindow topWindowAt(double mx, double my) {
         for (int i = windows.size() - 1; i >= 0; i--) {
             GroupWindow w = windows.get(i);
+            if (!WaypointFilters.groupMatches(w.group, searchKeyword)) {
+                continue;
+            }
             int h = w.totalHeight(searchKeyword);
             if (isInside(mx, my, w.x, w.y, w.width, h)) {
                 return w;
@@ -1279,16 +1352,8 @@ public class WaypointScreen extends Screen {
             if (query == null || query.isBlank()) {
                 return group.getWaypoints();
             }
-            String q = query.trim().toLowerCase(Locale.ROOT);
-            List<Waypoint> matched = new ArrayList<>();
-            for (Waypoint wp : group.getWaypoints()) {
-                String n = wp.getName() == null ? "" : wp.getName().toLowerCase(Locale.ROOT);
-                String c = wp.getCommand() == null ? "" : wp.getCommand().toLowerCase(Locale.ROOT);
-                if (n.contains(q) || c.contains(q)) {
-                    matched.add(wp);
-                }
-            }
-            return matched;
+            // 统一走 WaypointFilters（名称或命令，忽略大小写）
+            return WaypointFilters.filterWaypoints(group, query);
         }
 
         int bodyHeight(String query) {

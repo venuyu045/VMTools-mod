@@ -13,6 +13,11 @@ public class WaypointGroup {
     private String name;
     private WaypointColor color;
     private boolean expanded;
+    /**
+     * 分组排序字段：数值越小越靠前（默认 0，同值保持原列表顺序）。
+     * 单分组导出/导入会携带该字段；旧数据缺省时 Gson 保留 0。
+     */
+    private int sortOrder;
     private List<Waypoint> waypoints;
 
     /**
@@ -111,6 +116,14 @@ public class WaypointGroup {
 
     public void setExpanded(boolean expanded) {
         this.expanded = expanded;
+    }
+
+    public int getSortOrder() {
+        return sortOrder;
+    }
+
+    public void setSortOrder(int sortOrder) {
+        this.sortOrder = sortOrder;
     }
 
     public List<Waypoint> getWaypoints() {

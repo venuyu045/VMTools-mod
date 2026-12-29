@@ -748,7 +748,7 @@ public final class SyncService {
                 // 绑定完成后云端衣柜成为权威来源，避免用本地状态覆盖网站已保存的穿戴
                 refreshFromRemote(true);
                 // 绑定会改变 wardrobe/me 的 linked 状态：不立刻重拉的话，玩家要重进游戏
-                // 衣柜才会从"本地全部"切到"网站收藏"
+                // 衣柜才会从「未绑定只显示官方演示」切到"网站收藏"
                 refreshWardrobe(false);
                 return;
             }
@@ -1022,9 +1022,11 @@ public final class SyncService {
         try {
             WardrobeCollection.Parsed parsed = WardrobeCollection.parse(json);
             WardrobeCollection collection = WardrobeCollection.getInstance();
-            // 落盘前先把这份收藏归属到当前身份：换号 / 换后端后旧收藏不能继续生效（见 adoptOwner）
-            collection.adoptOwner(currentWardrobeOwnerKey());
-            collection.replaceAll(parsed.linked(), parsed.entries());
+            // 落盘前先把这份收藏归属到当前身份：换号 / 换后端后旧收藏不能继续生效（见 adoptOwner）。
+            // 用响应里的 boundUserId 拼归属键：解绑 / 换绑网站账号时 boundUserId 变化，
+            // 这里立刻 adoptOwner → 旧收藏作废，不会串到另一个网站账号的衣柜。
+            collection.adoptOwner(currentWardrobeOwnerKey(parsed.boundUserId()));
+            collection.replaceAll(parsed.linked(), parsed.boundUserId(), parsed.entries());
             // 落盘缓存：断网 / 后端挂掉时下次进游戏仍能按收藏过滤。
             // 失败只记日志（saveNow 内部吞异常），内存镜像已经生效
             collection.saveNow();
@@ -1137,14 +1139,27 @@ public final class SyncService {
     }
 
     /**
-     * 当前身份 key（{@code mcUuid|apiBaseUrl}），用来判断"这份衣柜收藏还是不是我的"。
+     * 当前身份 key（{@code mcUuid|apiBaseUrl|boundUserId}），用来判断"这份衣柜收藏还是不是我的"。
      *
      * <p>为什么把后端地址也算进去：同一个 MC 身份在不同后端上对应<b>不同的网站账号</b>，
      * 换后端后旧后端拉下来的收藏必须作废，否则玩家会看到另一套账号的衣柜。
+     * <p>为什么把 boundUserId 也算进去：同一个 MC 身份 + 同一个后端，解绑 / 换绑网站账号后
+     * 网站账号变了（boundUserId 变 / 变空），旧收藏必须立刻失效 —— 否则会串号。
      *
      * @return 身份 key；客户端还没准备好 / 纯本地模式（没有后端地址）时返回空串（调用方不做清理）
      */
     private static String currentWardrobeOwnerKey() {
+        return currentWardrobeOwnerKey(WardrobeCollection.getInstance().boundUserId());
+    }
+
+    /**
+     * 指定 boundUserId 的归属键（{@code mcUuid|apiBaseUrl|boundUserId}，全小写、顺序固定）。
+     *
+     * <p>用于 {@link #applyWardrobe} 的"绑定状态变化"调用点：响应里的 boundUserId 和
+     * 当前镜像里的旧值可能不同，必须用<b>新响应的</b> boundUserId 算 key 再 adoptOwner，
+     * 否则解绑 / 重绑定后 key 永远对不上，旧收藏清不掉。
+     */
+    private static String currentWardrobeOwnerKey(String boundUserId) {
         UUID profileId = FashionAuth.currentProfileId();
         if (profileId == null) {
             return "";
@@ -1153,7 +1168,7 @@ public final class SyncService {
         if (baseUrl.isEmpty()) {
             return "";
         }
-        return profileId.toString().toLowerCase(Locale.ROOT) + "|" + baseUrl;
+        return WardrobeCollection.ownerKey(profileId.toString(), baseUrl, boundUserId);
     }
 
     /** 当前配置里的后端地址（小写，去尾部斜杠）；拿不到时返回空串。 */

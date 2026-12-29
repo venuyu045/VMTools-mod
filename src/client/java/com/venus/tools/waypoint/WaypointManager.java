@@ -346,28 +346,93 @@ public class WaypointManager {
      * 导入路径点（合并模式）
      */
     public int importWaypoints(List<WaypointGroup> importedGroups) {
-        int count = 0;
-        for (WaypointGroup importedGroup : importedGroups) {
-            // 查找同名分组，或创建新分组
-            WaypointGroup existingGroup = groups.stream()
-                    .filter(g -> g.getName().equals(importedGroup.getName()))
-                    .findFirst()
-                    .orElse(null);
+        // 默认策略：跳过重名（最保守，绝不覆盖玩家现有数据）
+        return importWaypoints(importedGroups, WaypointImportStrategy.SKIP);
+    }
 
-            if (existingGroup == null) {
-                existingGroup = new WaypointGroup(importedGroup.getName());
-                existingGroup.setColor(importedGroup.getColor());
-                groups.add(existingGroup);
+    /**
+     * 导入路径点（可选重名策略，R9）。
+     *
+     * @return 实际写入（新增 + 覆盖 + 副本）的路径点数
+     */
+    public int importWaypoints(List<WaypointGroup> importedGroups, WaypointImportStrategy strategy) {
+        WaypointImportMerger.Result result = WaypointImportMerger.merge(groups, importedGroups, strategy);
+        if (result.totalImported() > 0) {
+            save();
+        }
+        return result.totalImported();
+    }
+
+    // ==================== R9 体验优化（数据层） ====================
+
+    /** 按 {@link WaypointGroup#getSortOrder()} 排序（稳定）。 */
+    public void sortGroupsByOrder() {
+        WaypointGroupOrder.sortByOrder(groups);
+        save();
+    }
+
+    /** 分组上移一位（同时归一化 sortOrder）。 */
+    public boolean moveGroupUp(String groupId) {
+        boolean moved = WaypointGroupOrder.moveUp(groups, groupId);
+        if (moved) {
+            save();
+        }
+        return moved;
+    }
+
+    /** 分组下移一位。 */
+    public boolean moveGroupDown(String groupId) {
+        boolean moved = WaypointGroupOrder.moveDown(groups, groupId);
+        if (moved) {
+            save();
+        }
+        return moved;
+    }
+
+    /** 设置分组的折叠状态（旧 group.expanded 字段；UIState 也有窗口状态）。 */
+    public boolean setGroupExpanded(String groupId, boolean expanded) {
+        WaypointGroup group = findGroup(groupId);
+        if (group == null) {
+            return false;
+        }
+        group.setExpanded(expanded);
+        save();
+        return true;
+    }
+
+    /**
+     * 批量把路径点移动到目标分组（R9 批量移动分组的数据层）。
+     *
+     * @param waypointIds 要移动的路径点 id 集合
+     * @param targetGroupId 目标分组 id
+     * @return 实际移动的路径点数；目标分组不存在返回 -1
+     */
+    public int moveWaypointsToGroup(List<String> waypointIds, String targetGroupId) {
+        WaypointGroup target = findGroup(targetGroupId);
+        if (target == null || waypointIds == null) {
+            return -1;
+        }
+        int moved = 0;
+        for (WaypointGroup group : new ArrayList<>(groups)) {
+            if (group.getId().equals(targetGroupId)) {
+                continue;
             }
-
-            for (Waypoint wp : importedGroup.getWaypoints()) {
-                wp.setGroupId(existingGroup.getId());
-                existingGroup.addWaypoint(wp);
-                count++;
+            List<Waypoint> toMove = new ArrayList<>();
+            for (Waypoint wp : group.getWaypoints()) {
+                if (waypointIds.contains(wp.getId())) {
+                    toMove.add(wp);
+                }
+            }
+            for (Waypoint wp : toMove) {
+                group.removeWaypoint(wp.getId());
+                target.addWaypoint(wp);
+                moved++;
             }
         }
-        save();
-        return count;
+        if (moved > 0) {
+            save();
+        }
+        return moved;
     }
 
     /**
