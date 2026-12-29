@@ -437,13 +437,14 @@ public final class DiagExporter {
                             : "（从未成功拉取）")
                     .append('\n');
             out.append("归属身份: ").append(collection.owner().isEmpty() ? "（未知）" : collection.owner()).append('\n');
+            out.append("绑定账号(boundUserId): ").append(collection.boundUserId().isEmpty() ? "（空）" : collection.boundUserId()).append('\n');
             Path file = WardrobeCollection.file();
             out.append("缓存文件: ").append(file == null ? "（拿不到配置目录）" : file + "（存在="
                     + Files.isRegularFile(file) + "）").append('\n');
             out.append("同步状态: ").append(SyncService.getInstance().describeWardrobeSyncState()).append('\n');
             out.append("最近刷新结果: ").append(collection.loaded()
-                    ? (collection.linked() ? "按收藏过滤" : "未绑定账号 → 显示本地全部")
-                    : "未加载 → 显示本地全部").append('\n');
+                    ? (collection.linked() ? "按收藏过滤" : "未绑定账号 → 仅显示官方演示时装")
+                    : "未加载 → 仅显示官方演示时装").append('\n');
         } catch (Throwable t) {
             out.append("读取衣柜收藏状态失败: ").append(t).append('\n');
         }

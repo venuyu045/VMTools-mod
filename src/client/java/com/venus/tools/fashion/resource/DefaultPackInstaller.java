@@ -48,8 +48,16 @@ public final class DefaultPackInstaller {
     private record BundledPack(String resource, String target) {
     }
 
+    /**
+     * 内置官方免费演示包的 packId（也就是释放目录名 / {@link BundledPack#target()}）。
+     *
+     * <p>未绑定网站账号时衣柜界面只允许显示这些内置包（不能显示本地 packs/ 里
+     * 别人穿戴触发下载的整包）——按包判断，见 {@link #isBundledPackId(String)}。
+     */
+    public static final String OFFICIAL_PACK_ID = "official";
+
     private static final List<BundledPack> BUNDLED = List.of(
-            new BundledPack("assets/vmtools/official_pack", "official")
+            new BundledPack("assets/vmtools/official_pack", OFFICIAL_PACK_ID)
     );
 
     /** 旧版本内置示例包的 packId（{@code default_pack} 的 id）。 */
@@ -58,6 +66,20 @@ public final class DefaultPackInstaller {
     private static final String LEGACY_SAMPLE_AUTHOR = "VMFashion";
 
     private DefaultPackInstaller() {
+    }
+
+    /** 这个 packId 是不是内置官方免费演示包（未绑定状态唯一允许显示的本地包，按套装判断）。 */
+    public static boolean isBundledPackId(String packId) {
+        if (packId == null || packId.isBlank()) {
+            return false;
+        }
+        String wanted = packId.trim();
+        for (BundledPack pack : BUNDLED) {
+            if (pack.target().equalsIgnoreCase(wanted)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     public static void installIfMissing() {
