@@ -2,6 +2,8 @@ package com.venus.tools;
 
 import com.venus.tools.common.config.ToolsConfig;
 import com.venus.tools.common.keybind.ToolsKeyMappings;
+import com.venus.tools.common.sync.SettingsSyncService;
+import com.venus.tools.markzone.MarkZoneRuntime;
 import com.venus.tools.common.migrate.DataMigration;
 import com.venus.tools.common.migrate.MigrationReport;
 import com.venus.tools.common.util.ChatUtil;
@@ -195,6 +197,9 @@ public class ToolsClient implements ClientModInitializer {
         // ---- 步骤 8~10：时装与标点 ----
         initFashionAndPing();
 
+        // ---- 步骤 10.5：标记区（单机存储 + 合作房间服务）----
+        MarkZoneRuntime.initialize();
+
         // ---- 步骤 11：命令 / 资源重载 / 快捷键动作 ----
         FashionCommand.register();
         ClientResourceReloader.register();
@@ -274,6 +279,14 @@ public class ToolsClient implements ClientModInitializer {
         // 标点：注册 HUD，认证复用上面的 SyncService 会话
         PingService.getInstance().initialize(config);
 
+        // R10 设置多设备同步：复用时装 token，tick 内 3 秒防抖自动上传
+        SettingsSyncService.getInstance().initialize(config);
+        SettingsSyncService.getInstance().setTokenSupplier(() -> {
+            var auth = SyncService.getInstance().auth();
+            var session = auth == null ? null : auth.session();
+            return session == null || session.expired() ? "" : session.token();
+        });
+
         // Phase 3：玩家 Bot/AFK 状态拉取 + 表情托盘/中继
         PresenceService.getInstance().initialize(config);
         EmoteService.getInstance().initialize(config);
@@ -319,6 +332,7 @@ public class ToolsClient implements ClientModInitializer {
             }
         });
         ToolsKeyMappings.setTechnicalAction(com.venus.tools.technical.TechnicalAssistService::openScreen);
+        ToolsKeyMappings.setMarkZoneAction(() -> com.venus.tools.markzone.gui.MarkZoneScreen.open(null));
         ToolsKeyMappings.setPingAction(() -> {
             Minecraft minecraft = Minecraft.getInstance();
             if (minecraft != null && minecraft.gui.screen() == null && minecraft.player != null
@@ -338,6 +352,7 @@ public class ToolsClient implements ClientModInitializer {
             runQuietly("进服标点", () -> PingService.getInstance().onJoin());
             runQuietly("进服玩家状态", () -> PresenceService.getInstance().onJoin());
             runQuietly("进服表情", () -> EmoteService.getInstance().onJoin());
+            runQuietly("进服标记区", MarkZoneRuntime::onJoin);
             if (!tutorialShownThisSession && config != null && config.getCommon().shouldShowTutorial()) {
                 tutorialDelayTicks = 20;
             }
@@ -351,6 +366,7 @@ public class ToolsClient implements ClientModInitializer {
             runQuietly("退服标点", () -> PingService.getInstance().onDisconnect());
             runQuietly("退服玩家状态", () -> PresenceService.getInstance().onDisconnect());
             runQuietly("退服表情", () -> EmoteService.getInstance().onDisconnect());
+            runQuietly("退服标记区", MarkZoneRuntime::onDisconnect);
             runQuietly("重置 Tab 交互", TabInteractionState::onDisconnect);
             runQuietly("清空 Tab 缓存", EnhancedTabOverlay::invalidateCaches);
             runQuietly("清空 3D 高亮缓存", () -> {
@@ -373,6 +389,8 @@ public class ToolsClient implements ClientModInitializer {
             runQuietly("同步 tick", () -> SyncService.getInstance().tick());
             runQuietly("资产下发 tick", () -> AssetSyncService.getInstance().tick());
             runQuietly("标点 tick", () -> PingService.getInstance().tick());
+            runQuietly("设置同步 tick", () -> SettingsSyncService.getInstance().tick());
+            runQuietly("标记区 tick", MarkZoneRuntime::tick);
             runQuietly("玩家状态 tick", () -> PresenceService.getInstance().tick());
             runQuietly("表情 tick", () -> EmoteService.getInstance().tick());
             runQuietly("Tab 交互 tick", () -> TabInteractionState.tick(client));
@@ -483,6 +501,7 @@ public class ToolsClient implements ClientModInitializer {
         runQuietly("关闭玩家状态子系统", () -> PresenceService.getInstance().shutdown());
         runQuietly("关闭时装同步层", () -> SyncService.getInstance().shutdown());
         runQuietly("关闭时装包自动下发", () -> AssetSyncService.getInstance().shutdown());
+        runQuietly("关闭设置同步", () -> SettingsSyncService.getInstance().shutdown());
 
         // 2) 落盘
         runQuietly("保存配置", () -> {
@@ -495,6 +514,7 @@ public class ToolsClient implements ClientModInitializer {
                 waypointManager.save();
             }
         });
+        runQuietly("保存标记区", MarkZoneRuntime::saveAll);
         // 必须在 LoadoutStore.shutdown() 之前，别丢 debounce 中的变更
         runQuietly("保存本地穿戴", LoadoutStore::saveNow);
         runQuietly("保存衣柜收藏", () -> WardrobeCollection.getInstance().saveNow());

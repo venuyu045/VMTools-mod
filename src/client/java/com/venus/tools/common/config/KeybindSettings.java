@@ -15,6 +15,7 @@ public final class KeybindSettings {
     public static final String DEFAULT_OPEN_KEYMAP_MEMORY = "";
     public static final String DEFAULT_ENDERCHEST = "";
     public static final String DEFAULT_OPEN_TECHNICAL = "";
+    public static final String DEFAULT_OPEN_MARKZONE = "";
 
     private String openSettings = DEFAULT_OPEN_SETTINGS;
     private String openWaypoints = DEFAULT_OPEN_WAYPOINTS;
@@ -24,6 +25,7 @@ public final class KeybindSettings {
     private String openKeymapMemory = DEFAULT_OPEN_KEYMAP_MEMORY;
     private String enderchest = DEFAULT_ENDERCHEST;
     private String openTechnical = DEFAULT_OPEN_TECHNICAL;
+    private String openMarkZone = DEFAULT_OPEN_MARKZONE;
 
     public void sanitize() {
         openSettings = sanitizeOrDefault(openSettings, DEFAULT_OPEN_SETTINGS);
@@ -34,6 +36,7 @@ public final class KeybindSettings {
         openKeymapMemory = sanitizeOrDefault(openKeymapMemory, DEFAULT_OPEN_KEYMAP_MEMORY);
         enderchest = sanitizeOrDefault(enderchest, DEFAULT_ENDERCHEST);
         openTechnical = sanitizeOrDefault(openTechnical, DEFAULT_OPEN_TECHNICAL);
+        openMarkZone = sanitizeOrDefault(openMarkZone, DEFAULT_OPEN_MARKZONE);
     }
 
     private static String sanitizeOrDefault(String raw, String fallback) {
@@ -109,5 +112,13 @@ public final class KeybindSettings {
 
     public void setOpenTechnical(String openTechnical) {
         this.openTechnical = ModKeybind.normalize(openTechnical);
+    }
+
+    public String getOpenMarkZone() {
+        return openMarkZone == null ? "" : openMarkZone;
+    }
+
+    public void setOpenMarkZone(String openMarkZone) {
+        this.openMarkZone = ModKeybind.normalize(openMarkZone);
     }
 }

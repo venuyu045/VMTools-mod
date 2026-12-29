@@ -750,6 +750,8 @@ public final class SyncService {
                 // 绑定会改变 wardrobe/me 的 linked 状态：不立刻重拉的话，玩家要重进游戏
                 // 衣柜才会从「未绑定只显示官方演示」切到"网站收藏"
                 refreshWardrobe(false);
+                // R10 设置同步：绑定完成 → 首次绑定判定（云端有设置且本地默认 → 拉取云端，不盲目覆盖）
+                com.venus.tools.common.sync.SettingsSyncService.getInstance().onBindCompletedAsync();
                 return;
             }
             if ("expired".equals(status) || System.currentTimeMillis() >= deadline) {

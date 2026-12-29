@@ -52,6 +52,7 @@ public final class ToolsKeyMappings {
     private static final BindingSlot KEYMAP_SLOT = new BindingSlot("open_keymap_memory", "打开键位记忆本", false);
     private static final BindingSlot ENDERCHEST_SLOT = new BindingSlot("enderchest", "一键打开末影箱", false);
     private static final BindingSlot TECHNICAL_SLOT = new BindingSlot("open_technical", "打开生电辅助", false);
+    private static final BindingSlot MARKZONE_SLOT = new BindingSlot("open_markzone", "打开标记区", false);
 
     private static final String CUSTOM_SLOT_PREFIX = "custom_cmd:";
 
@@ -62,6 +63,7 @@ public final class ToolsKeyMappings {
             ENDERCHEST_SLOT,
             WARDROBE_SLOT,
             TECHNICAL_SLOT,
+            MARKZONE_SLOT,
             EMOTE_SLOT,
             PING_SLOT
     );
@@ -91,6 +93,7 @@ public final class ToolsKeyMappings {
     private static Runnable emoteWheelAction;
     private static Runnable enderchestAction;
     private static Runnable technicalAction;
+    private static Runnable markZoneAction;
     private static Consumer<Minecraft> pingTickHandler;
 
     private ToolsKeyMappings() {
@@ -120,6 +123,7 @@ public final class ToolsKeyMappings {
         KEYMAP_SLOT.update(kb.getOpenKeymapMemory());
         ENDERCHEST_SLOT.update(kb.getEnderchest());
         TECHNICAL_SLOT.update(kb.getOpenTechnical());
+        MARKZONE_SLOT.update(kb.getOpenMarkZone());
 
         List<CustomBindingSlot> rebuilt = new ArrayList<>();
         if (config != null && config.getTechnical() != null) {
@@ -317,6 +321,10 @@ public final class ToolsKeyMappings {
             runSafely("生电辅助", technicalAction);
             return;
         }
+        if (consumeSlot(MARKZONE_SLOT) && markZoneAction != null) {
+            runSafely("标记区", markZoneAction);
+            return;
+        }
         if (consumeSlot(EMOTE_SLOT) && emoteWheelAction != null) {
             runSafely("表情托盘", emoteWheelAction);
             return;
@@ -346,6 +354,7 @@ public final class ToolsKeyMappings {
         ENDERCHEST_SLOT.pendingClick = false;
         WARDROBE_SLOT.pendingClick = false;
         TECHNICAL_SLOT.pendingClick = false;
+        MARKZONE_SLOT.pendingClick = false;
         EMOTE_SLOT.pendingClick = false;
         for (CustomBindingSlot entry : customSlots) {
             entry.slot.pendingClick = false;
@@ -406,6 +415,10 @@ public final class ToolsKeyMappings {
         technicalAction = action;
     }
 
+    public static void setMarkZoneAction(Runnable action) {
+        markZoneAction = action;
+    }
+
     // ==================== 状态查询与键位记忆本桥接 ====================
 
     /** 标点键是否正被按住（供 {@code PingPreviewState} 与 {@code MinecraftPickBlockMixin} 使用）。 */
@@ -452,6 +465,10 @@ public final class ToolsKeyMappings {
         return ModKeybind.formatDisplay(TECHNICAL_SLOT.raw);
     }
 
+    public static String markZoneKeyName() {
+        return ModKeybind.formatDisplay(MARKZONE_SLOT.raw);
+    }
+
     /** 供键位记忆本展示模组内置绑定分布。 */
     public static List<BindingDescriptor> describeBindings() {
         List<CustomBindingSlot> locals = customSlots;
@@ -489,6 +506,7 @@ public final class ToolsKeyMappings {
             case "open_keymap_memory" -> { kb.setOpenKeymapMemory(""); yield true; }
             case "enderchest" -> { kb.setEnderchest(""); yield true; }
             case "open_technical" -> { kb.setOpenTechnical(""); yield true; }
+            case "open_markzone" -> { kb.setOpenMarkZone(""); yield true; }
             default -> {
                 if (id.startsWith(CUSTOM_SLOT_PREFIX)) {
                     String cid = id.substring(CUSTOM_SLOT_PREFIX.length());

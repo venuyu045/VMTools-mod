@@ -145,6 +145,21 @@ public final class UnifiedConfigScreen extends Screen {
                     }
 
                     @Override
+                    public void openMarkZone() {
+                        openSubScreen(new com.venus.tools.markzone.gui.MarkZoneScreen(UnifiedConfigScreen.this));
+                    }
+
+                    @Override
+                    public void openColorSettings() {
+                        openSubScreen(new ColorSettingsScreen(UnifiedConfigScreen.this));
+                    }
+
+                    @Override
+                    public void openSettingsSync() {
+                        openSubScreen(new SettingsSyncScreen(UnifiedConfigScreen.this));
+                    }
+
+                    @Override
                     public void openCustomCommands() {
                         openSubScreen(new com.venus.tools.technical.gui.CustomCommandsScreen(UnifiedConfigScreen.this));
                     }
@@ -207,6 +222,26 @@ public final class UnifiedConfigScreen extends Screen {
                     b -> openSubScreen(WardrobeScreen.createScreen(this)),
                     rightEdge - wardrobeBtnW, headerBtnY, wardrobeBtnW, 18));
             rightEdge -= wardrobeBtnW + quickGap;
+
+            if (panelW >= 500) {
+                int markZoneBtnW = 46;
+                this.addRenderableWidget(ThemedButton.create(Component.literal("标记区"),
+                        b -> openSubScreen(new com.venus.tools.markzone.gui.MarkZoneScreen(this)),
+                        rightEdge - markZoneBtnW, headerBtnY, markZoneBtnW, 18));
+                rightEdge -= markZoneBtnW + quickGap;
+
+                int colorBtnW = 36;
+                this.addRenderableWidget(ThemedButton.create(Component.literal("颜色"),
+                        b -> openSubScreen(new ColorSettingsScreen(this)),
+                        rightEdge - colorBtnW, headerBtnY, colorBtnW, 18));
+                rightEdge -= colorBtnW + quickGap;
+
+                int syncBtnW = 36;
+                this.addRenderableWidget(ThemedButton.create(Component.literal("同步"),
+                        b -> openSubScreen(new SettingsSyncScreen(this)),
+                        rightEdge - syncBtnW, headerBtnY, syncBtnW, 18));
+                rightEdge -= syncBtnW + quickGap;
+            }
 
             this.addRenderableWidget(ThemedButton.create(Component.literal("路径点"),
                     b -> openSubScreen(new WaypointScreen()),
