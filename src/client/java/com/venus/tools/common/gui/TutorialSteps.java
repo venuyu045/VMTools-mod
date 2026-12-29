@@ -257,7 +257,7 @@ public final class TutorialSteps {
                 new TutorialStep(
                         "faq",
                         "常见问题",
-                        "遇到问题怎么排查",
+                        "常见问题：遇到问题怎么排查",
                         "/vmfashion status · diag",
                         List.of(
                                 "先看「统一设置」搜索框：输入症状关键词可以直接定位到对应选项。",

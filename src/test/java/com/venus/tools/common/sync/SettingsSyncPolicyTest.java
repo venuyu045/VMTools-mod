@@ -129,7 +129,7 @@ class SettingsSyncPolicyTest {
                   "common": {"toastEnabled": false, "uiScale": 3.0, "unknown": "x"},
                   "fashion": {"apiBaseUrl": "https://evil.example", "scale": 9},
                   "token": "abc",
-                  "colors": {"ping": {"marker": {"outline": "#000001"}}}
+                  "colors": {"ping": {"marker": {"text": "#000001"}}}
                 }
                 """).getAsJsonObject();
         JsonObject filtered = SettingsSyncPolicy.whitelistOnly(candidate);
@@ -147,7 +147,7 @@ class SettingsSyncPolicyTest {
         JsonObject settings = JsonParser.parseString("""
                 {
                   "common": {"toastEnabled": false},
-                  "colors": {"ping": {"marker": {"outline": "#010203"}}},
+                  "colors": {"ping": {"marker": {"text": "#010203"}}},
                   "fashion": {"apiBaseUrl": "https://evil.example"},
                   "futureUnknownField": {"a": 1}
                 }
