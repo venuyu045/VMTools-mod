@@ -43,7 +43,8 @@ public final class MarkZoneRuntime {
                     ToolsConfig config = client == null ? null : client.getConfig();
                     String apiBase = config == null ? "" : config.getApiBaseUrl();
                     current = new CoopRoomService(new CoopRoomApi(apiBase), apiBase, MarkZonePaths.coopCacheFile());
-                    current.setTokenSource(() -> PingAuthBridge.ensureSession()
+                    PingAuthBridge authBridge = new PingAuthBridge();
+                    current.setTokenSource(() -> authBridge.ensureSession()
                             .thenApply(session -> session == null ? "" : session.token()));
                     coopService = current;
                 }

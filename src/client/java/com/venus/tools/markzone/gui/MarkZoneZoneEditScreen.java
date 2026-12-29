@@ -151,7 +151,9 @@ public final class MarkZoneZoneEditScreen extends Screen {
                 b -> {
                     draftEnabled = !draftEnabled;
                     b.setMessage(Component.literal(draftEnabled ? "已启用" : "已停用"));
-                    b.withToggleState(draftEnabled);
+                    if (b instanceof ThemedButton tb) {
+                        tb.withToggleState(draftEnabled);
+                    }
                 },
                 fieldX, y, 90, 18).withToggleState(draftEnabled);
         this.addRenderableWidget(this.enabledButton);
