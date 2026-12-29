@@ -2,6 +2,8 @@ package com.venus.tools.fashion.ping.render;
 
 import com.venus.tools.ToolsClient;
 import com.venus.tools.common.config.PingSettings;
+import com.venus.tools.common.config.ColorSettings;
+import com.venus.tools.common.config.ColorValue;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.renderer.RenderPipelines;
@@ -25,9 +27,6 @@ public final class EdgeIndicator {
     private static final float INWARD_OFFSET = 12f;
     /** 距离文字/迷你图标相对箭头的内缩（像素）。 */
     private static final float LABEL_INWARD = 26f;
-    /** 文字底衬色。 */
-    private static final int BACKDROP = 0x800D1017;
-
     private static float safeLeft;
     private static float safeTop;
     private static float safeRight;
@@ -123,7 +122,9 @@ public final class EdgeIndicator {
             pose.pushMatrix();
             try {
                 pose.translate(drawX, drawY);
-                graphics.fill(-2, -1, textWidth + 2, font.lineHeight, BACKDROP);
+                int backdrop = ColorValue.multiplyAlpha(ColorSettings.pingEdgeBackdrop(),
+                        ColorValue.alphaOf(textColor) / 255f);
+                graphics.fill(-2, -1, textWidth + 2, font.lineHeight, backdrop);
                 graphics.text(font, distance, 0, 0, textColor, false);
             } finally {
                 pose.popMatrix();

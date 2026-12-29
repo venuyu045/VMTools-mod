@@ -30,6 +30,11 @@ import java.util.List;
  *   <li>船与矿车使用实体自身实时包围盒并外扩 0.02 格，贴合模型且避免闪烁；</li>
  *   <li>载具候选与掉落物候选分开限流，防止高密度农场掉落物把船/矿车挤出渲染上限。</li>
  * </ul>
+ *
+ * <p><b>R11 颜色自定义</b>：掉落物 / 船 / 矿车透视色来自 {@link TechnicalSettings} 的
+ * {@code droppedItemColorHex / boatColorHex / minecartColorHex}（三个键也已列入
+ * {@code ColorSettings.SYNC_KEYS}，可随设置同步跨设备）；{@link #toArgb(int, float)}
+ * 必须保留 {@code 0xFF000000} 补全 Alpha，防止透明回归（v5.12.2 已修过一次的 Bug）。
  */
 public final class DroppedItemHighlightRenderer {
 
@@ -190,6 +195,9 @@ public final class DroppedItemHighlightRenderer {
      *
      * <p>不可直接把 {@code 0x00RRGGBB} 传给 {@link WorldProjector#withAlpha(int, float)}，
      * 否则原高 8 位 Alpha 为 0，相乘后结果仍为完全透明（{@code 0x00RRGGBB}）。
+     *
+     * <p><b>R11 回归红线</b>：{@code 0xFF000000 | (rgb & 0x00FFFFFF)} 的补 Alpha 不能省，
+     * 否则所有透视色会变全透明不可见。
      */
     public static int toArgb(int rgb, float alpha) {
         return WorldProjector.withAlpha(0xFF000000 | (rgb & 0x00FFFFFF), alpha);

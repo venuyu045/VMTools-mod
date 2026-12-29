@@ -10,6 +10,7 @@ import com.mojang.renderpearl.api.pipeline.RenderPipeline;
 import com.mojang.renderpearl.api.pipeline.ShaderType;
 import com.mojang.renderpearl.api.vertex.VertexFormat;
 import com.venus.tools.ToolsClient;
+import com.venus.tools.common.config.ColorSettings;
 import com.venus.tools.common.config.PingSettings;
 import com.venus.tools.fashion.mixin.ping.RenderTypeInvoker;
 import com.venus.tools.fashion.ping.PingService;
@@ -134,11 +135,11 @@ public final class WorldHighlightRenderer {
                 previewRenderedPos = cached.anchorPos();
                 previewPartnerPos = cached.partnerPos();
                 int baseColor = cached.redstoneInfo().redstone()
-                        ? cached.redstoneInfo().highlightColor()
-                        : preview.kind().color();
+                        ? ColorSettings.redstoneColor(cached.redstoneInfo().active())
+                        : ColorSettings.pingKindColor(preview.kind());
                 float pulse = 0.84f + 0.16f * (float) Math.sin(wallNowMs * 0.008d);
-                int lineArgb = WorldProjector.withAlpha(baseColor, pulse);
-                int fillArgb = WorldProjector.withAlpha(baseColor, 0.22f * pulse);
+                int lineArgb = WorldProjector.withAlpha(ColorSettings.worldHighlightLine(baseColor), pulse);
+                int fillArgb = WorldProjector.withAlpha(ColorSettings.worldHighlightFill(baseColor), 0.22f * pulse);
                 submitBlockGeometry(collector, camPos, cached, lineArgb, fillArgb, lineWidth, true);
             }
         }
@@ -170,11 +171,11 @@ public final class WorldHighlightRenderer {
                 continue;
             }
             int baseColor = cached.redstoneInfo().redstone()
-                    ? cached.redstoneInfo().highlightColor()
-                    : ping.kind().color();
+                    ? ColorSettings.redstoneColor(cached.redstoneInfo().active())
+                    : ColorSettings.pingKindColor(ping.kind());
             float alpha = fade * breathe;
-            int lineArgb = WorldProjector.withAlpha(baseColor, 0.92f * alpha);
-            int fillArgb = WorldProjector.withAlpha(baseColor, 0.18f * alpha);
+            int lineArgb = WorldProjector.withAlpha(ColorSettings.worldHighlightLine(baseColor), 0.92f * alpha);
+            int fillArgb = WorldProjector.withAlpha(ColorSettings.worldHighlightFill(baseColor), 0.18f * alpha);
             submitBlockGeometry(collector, camPos, cached, lineArgb, fillArgb, lineWidth, true);
         }
 
@@ -190,7 +191,7 @@ public final class WorldHighlightRenderer {
                     continue;
                 }
                 submitEntityFallbackBox(collector, camPos, entity, partialTick,
-                        WorldProjector.withAlpha(entry.getValue(), 0.92f), lineWidth);
+                        WorldProjector.withAlpha(ColorSettings.worldHighlightLine(entry.getValue()), 0.92f), lineWidth);
             }
         }
     }

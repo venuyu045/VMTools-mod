@@ -197,7 +197,7 @@ public class TutorialScreen extends Screen {
                 bubbleX = (sw - BUBBLE_W) / 2;
                 bubbleY = Math.max(28, (sh - BUBBLE_H) / 2);
             }
-            case SETTINGS_PANEL -> {
+            case SETTINGS_PANEL, ACCOUNT_BINDING, COLOR_SETTINGS, SETTINGS_SYNC -> {
                 spotW = Math.min(180, sw / 3);
                 spotH = Math.min(96, sh / 3);
                 spotX = Math.max(18, sw / 2 - BUBBLE_W / 2 - 42);
@@ -211,7 +211,7 @@ public class TutorialScreen extends Screen {
                     bubbleY = Math.min(sh - BUBBLE_H - 12, spotY + spotH + 14);
                 }
             }
-            case WAYPOINT_FLOATS -> {
+            case WAYPOINT_FLOATS, WAYPOINT_EXPORT, MARK_ZONE -> {
                 spotW = Math.min(240, sw - 40);
                 spotH = 68;
                 spotX = (sw - spotW) / 2;
@@ -219,7 +219,7 @@ public class TutorialScreen extends Screen {
                 bubbleX = (sw - BUBBLE_W) / 2;
                 bubbleY = Math.min(sh - BUBBLE_H - 14, spotY + spotH + 16);
             }
-            case WARDROBE_PREVIEW -> {
+            case WARDROBE_PREVIEW, TECHNICAL -> {
                 spotW = Math.min(118, sw / 4);
                 spotH = Math.min(148, sh - 60);
                 spotX = Math.min(sw - spotW - 18, (sw + BUBBLE_W) / 2 - 22);
@@ -249,7 +249,7 @@ public class TutorialScreen extends Screen {
                 bubbleX = (sw - BUBBLE_W) / 2;
                 bubbleY = Math.min(sh - BUBBLE_H - 14, spotY + spotH + 14);
             }
-            case TAB_AND_KEYMAP -> {
+            case TAB_AND_KEYMAP, FAQ -> {
                 spotW = Math.min(270, sw - 40);
                 spotH = 66;
                 spotX = (sw - spotW) / 2;
@@ -332,7 +332,7 @@ public class TutorialScreen extends Screen {
         int accent = oak ? 0xFFF3C447 : VanillaStyle.accentColor();
 
         switch (step.focusRegion()) {
-            case SETTINGS_PANEL -> {
+            case SETTINGS_PANEL, ACCOUNT_BINDING, COLOR_SETTINGS, SETTINGS_SYNC -> {
                 // 示意 mini 设置窗格 + 开关条
                 context.fill(spotX + 8, spotY + 8, spotX + spotW - 8, spotY + 20, oak ? 0xDD6D4220 : 0xDD1E293B);
                 VanillaStyle.drawText(context, this.font, "VMTools 设置", spotX + 14, spotY + 10, 0xFFFFF5DC);
@@ -343,14 +343,14 @@ public class TutorialScreen extends Screen {
                     context.fill(spotX + spotW - 40, ry, spotX + spotW - 12, ry + 12, pillColor);
                 }
             }
-            case WAYPOINT_FLOATS -> {
+            case WAYPOINT_FLOATS, WAYPOINT_EXPORT, MARK_ZONE -> {
                 // 示意两张路径点小浮窗
                 int w1x = spotX + 12;
                 int w1w = Math.min(96, spotW / 2 - 18);
                 drawMiniGroup(context, w1x, spotY + 10, w1w, "主世界基地", "家 / 交易所", oak);
                 drawMiniGroup(context, w1x + w1w + 14, spotY + 14, w1w, "资源区", "末地门 / 农场", oak);
             }
-            case WARDROBE_PREVIEW -> {
+            case WARDROBE_PREVIEW, TECHNICAL -> {
                 // 示意 3D 展示台轮廓 + 星芒
                 if (oak) {
                     OakThemeRenderer.drawOakDisplayWell(context, spotX + 8, spotY + 8, spotW - 16, spotH - 16, 0.92f);
@@ -392,7 +392,7 @@ public class TutorialScreen extends Screen {
                     VanillaStyle.drawCenteredText(context, this.font, icons[i], ex, ey - 4, hi ? 0xFF1F140A : 0xFFFFFFFF);
                 }
             }
-            case TAB_AND_KEYMAP -> {
+            case TAB_AND_KEYMAP, FAQ -> {
                 // 顶排 Tab 分组示意 + 键帽示意
                 context.fill(spotX + 10, spotY + 8, spotX + spotW / 2 - 4, spotY + 30, 0xCC1E3A2F);
                 VanillaStyle.drawCenteredText(context, this.font, "玩家 (在线)", spotX + spotW / 4 + 3, spotY + 15, 0xFF86EFAC);
