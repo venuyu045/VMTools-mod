@@ -52,8 +52,13 @@ public final class CommonSettings {
     /** 头顶表情最远可见距离（格，8~128）。 */
     private int emoteMaxDistance = 48;
 
-    /** 当前教程内容版本号（大版本新增核心功能引导时递增此值）。 */
-    public static final int CURRENT_TUTORIAL_VERSION = 1;
+    /**
+     * 当前教程内容版本号（大版本新增核心功能引导时递增此值）。
+     *
+     * <p>v5.13.1 R2 升级：首次教程从 8 步扩充为 15 步（补账号绑定 / 标记区 / 单分组导出 /
+     * 颜色自定义 / 生电辅助 / 设置同步 / 常见问题），版本号 1 → 2，老玩家会再次看到新教程。
+     */
+    public static final int CURRENT_TUTORIAL_VERSION = 2;
 
     /** 表情径向轮盘半径（像素，52~110）。 */
     private int emoteWheelRadius = 72;

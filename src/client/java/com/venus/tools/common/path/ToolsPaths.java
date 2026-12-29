@@ -99,6 +99,11 @@ public final class ToolsPaths {
         return root().resolve("ui_state.json");
     }
 
+    /** R10 设置同步本地状态（含最后一次成功同步的 settings 快照）{@code config/toolsmod/settings_sync.json}。 */
+    public static Path settingsSyncState() {
+        return root().resolve("settings_sync.json");
+    }
+
     /** 全键盘键位记忆备忘 {@code config/toolsmod/keymap_notes.json}。 */
     public static Path keymapNotes() {
         return root().resolve("keymap_notes.json");

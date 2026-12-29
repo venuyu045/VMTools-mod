@@ -61,6 +61,14 @@ public final class ToolsConfig {
     /** 生电辅助配置。 */
     private TechnicalSettings technical = new TechnicalSettings();
 
+    /** 颜色配置（R11：全部渲染 / 标注模块的颜色覆盖；缺省 null = 内置默认色）。 */
+    private ColorSettings colors = new ColorSettings();
+
+    /** 新建默认配置时把颜色缓存也回到默认值（避免上一个配置对象的缓存残留）。 */
+    public ToolsConfig() {
+        getColors().refreshCache();
+    }
+
     // ==================== 加载 ====================
 
     /**
@@ -203,12 +211,16 @@ public final class ToolsConfig {
         if (technical == null) {
             technical = new TechnicalSettings();
         }
+        if (colors == null) {
+            colors = new ColorSettings();
+        }
         common.sanitize();
         waypoint.sanitize();
         fashion.sanitize();
         ping.sanitize();
         keybinds.sanitize();
         technical.sanitize();
+        colors.refreshCache();
     }
 
     // ==================== 区块访问器（永不返回 null） ====================
@@ -261,6 +273,14 @@ public final class ToolsConfig {
         return technical;
     }
 
+    /** 颜色配置（R11）。 */
+    public ColorSettings getColors() {
+        if (colors == null) {
+            colors = new ColorSettings();
+        }
+        return colors;
+    }
+
     // ==================== 区块替换（GUI「恢复默认」用） ====================
 
     public void setCommon(CommonSettings common) {
@@ -285,6 +305,10 @@ public final class ToolsConfig {
 
     public void setTechnical(TechnicalSettings technical) {
         this.technical = technical == null ? new TechnicalSettings() : technical;
+    }
+
+    public void setColors(ColorSettings colors) {
+        this.colors = colors == null ? new ColorSettings() : colors;
     }
 
     // ==================== 便捷委托（旧调用点兼容） ====================

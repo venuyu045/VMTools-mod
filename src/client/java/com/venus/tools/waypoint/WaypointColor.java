@@ -1,5 +1,7 @@
 package com.venus.tools.waypoint;
 
+import com.venus.tools.common.config.ColorSettings;
+
 /**
  * 路径点颜色枚举
  */
@@ -27,16 +29,19 @@ public enum WaypointColor {
 
     /**
      * 获取 ARGB 格式的颜色值（完全不透明）
+     *
+     * <p>R11：实际颜色走 {@link ColorSettings#waypointColor(WaypointColor)} 的 volatile 缓存
+     * （玩家在 colors.waypoint.* 自定义后立即生效）；未改色时与枚举原色一致。
      */
     public int getARGB() {
-        return 0xFF000000 | colorValue;
+        return ColorSettings.waypointColor(this);
     }
 
     /**
      * 获取带透明度的 ARGB 颜色值
      */
     public int getARGB(int alpha) {
-        return ((alpha & 0xFF) << 24) | colorValue;
+        return ((alpha & 0xFF) << 24) | (getARGB() & 0x00FFFFFF);
     }
 
     /**
