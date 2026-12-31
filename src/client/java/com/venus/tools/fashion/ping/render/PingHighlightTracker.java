@@ -1,6 +1,7 @@
 package com.venus.tools.fashion.ping.render;
 
 import com.venus.tools.common.config.PingSettings;
+import com.venus.tools.common.config.ColorSettings;
 import com.venus.tools.fashion.ping.PingService;
 import com.venus.tools.fashion.ping.core.ClientContext;
 import com.venus.tools.fashion.ping.core.PingData;
@@ -82,7 +83,7 @@ public final class PingHighlightTracker {
         PingRaycast.Target preview = PingPreviewState.currentTarget();
         UUID previewEntityUuid = preview != null ? preview.entityUuid() : null;
         int previewEntityColor = (previewEntityUuid != null && preview.kind() != null)
-                ? preview.kind().color()
+                ? ColorSettings.pingKindColor(preview.kind())
                 : 0;
 
         boolean needRebuild = storeVer != lastStoreVersion
@@ -120,7 +121,7 @@ public final class PingHighlightTracker {
                 continue;
             }
             if (ping.targetUuid() != null) {
-                ACTIVE_ENTITY_COLORS.put(ping.targetUuid(), ping.kind().color());
+                ACTIVE_ENTITY_COLORS.put(ping.targetUuid(), ColorSettings.pingKindColor(ping.kind()));
             } else if (!ping.hasEntityTarget()) {
                 BlockPos bpos = resolvePingBlockPos(mc.level, ping);
                 if (bpos != null) {

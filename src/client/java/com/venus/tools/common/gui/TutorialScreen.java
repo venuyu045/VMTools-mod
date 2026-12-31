@@ -270,7 +270,7 @@ public class TutorialScreen extends Screen {
                 bubbleX = (sw - bubbleW) / 2;
                 bubbleY = Math.max(24, (sh - bubbleH) / 2);
             }
-            case SETTINGS_PANEL -> {
+            case SETTINGS_PANEL, ACCOUNT_BINDING, COLOR_SETTINGS, SETTINGS_SYNC -> {
                 spotW = Math.min(182, sw / 3);
                 spotH = Math.min(92, sh / 3);
                 spotX = Math.max(16, sw / 2 - bubbleW / 2 - 40);
@@ -284,7 +284,7 @@ public class TutorialScreen extends Screen {
                     bubbleY = Math.min(sh - bubbleH - 10, spotY + spotH + 14);
                 }
             }
-            case WAYPOINT_FLOATS -> {
+            case WAYPOINT_FLOATS, WAYPOINT_EXPORT, MARK_ZONE -> {
                 spotW = Math.min(248, sw - 36);
                 spotH = 66;
                 spotX = (sw - spotW) / 2;
@@ -338,7 +338,7 @@ public class TutorialScreen extends Screen {
                 bubbleX = (sw - bubbleW) / 2;
                 bubbleY = Math.min(sh - bubbleH - 10, spotY + spotH + 12);
             }
-            case TAB_AND_KEYMAP -> {
+            case TAB_AND_KEYMAP, FAQ -> {
                 spotW = Math.min(282, sw - 36);
                 spotH = 66;
                 spotX = (sw - spotW) / 2;
@@ -455,7 +455,7 @@ public class TutorialScreen extends Screen {
         int accent = s.headerAccentBar();
 
         switch (step.focusRegion()) {
-            case SETTINGS_PANEL -> {
+            case SETTINGS_PANEL, ACCOUNT_BINDING, COLOR_SETTINGS, SETTINGS_SYNC -> {
                 context.fill(spotX + 8, spotY + 8, spotX + spotW - 8, spotY + 21,
                         VanillaStyle.withAlpha(pal.headerBgTop(), 0.92f));
                 VanillaStyle.drawText(context, this.font, "VMTools 设置", spotX + 14, spotY + 11, pal.textPrimary());
@@ -470,7 +470,7 @@ public class TutorialScreen extends Screen {
                     context.fill(spotX + spotW - 40, ry, spotX + spotW - 12, ry + 12, pillColor);
                 }
             }
-            case WAYPOINT_FLOATS -> {
+            case WAYPOINT_FLOATS, WAYPOINT_EXPORT, MARK_ZONE -> {
                 int w1x = spotX + 12;
                 int w1w = Math.min(104, spotW / 2 - 18);
                 drawMiniGroup(context, w1x, spotY + 10, w1w, "主世界基地", "家 / 交易所");
@@ -550,7 +550,7 @@ public class TutorialScreen extends Screen {
                             hi ? s.tabActiveText() : 0xFFFFFFFF);
                 }
             }
-            case TAB_AND_KEYMAP -> {
+            case TAB_AND_KEYMAP, FAQ -> {
                 context.fill(spotX + 10, spotY + 8, spotX + spotW / 2 - 4, spotY + 29,
                         VanillaStyle.withAlpha(pal.success(), 0.45f));
                 context.outline(spotX + 10, spotY + 8, spotW / 2 - 14, 21, pal.success());

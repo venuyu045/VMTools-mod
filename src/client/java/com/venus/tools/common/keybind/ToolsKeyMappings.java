@@ -59,6 +59,7 @@ public final class ToolsKeyMappings {
     private static final BindingSlot CONTAINER_DEBUG_TOGGLE_SLOT = new BindingSlot("toggle_container_debug", "切换准星容器完成状态", false);
     private static final BindingSlot CONTAINER_DEBUG_POS1_SLOT = new BindingSlot("set_container_debug_pos1", "设容器调试 Pos1（摄像机）", false);
     private static final BindingSlot CONTAINER_DEBUG_POS2_SLOT = new BindingSlot("set_container_debug_pos2", "设容器调试 Pos2（摄像机）", false);
+    private static final BindingSlot MARKZONE_SLOT = new BindingSlot("open_markzone", "打开标记区", false);
 
     private static final String CUSTOM_SLOT_PREFIX = "custom_cmd:";
 
@@ -76,6 +77,7 @@ public final class ToolsKeyMappings {
             CONTAINER_DEBUG_TOGGLE_SLOT,
             CONTAINER_DEBUG_POS1_SLOT,
             CONTAINER_DEBUG_POS2_SLOT,
+            MARKZONE_SLOT,
             EMOTE_SLOT,
             PING_SLOT
     );
@@ -112,6 +114,7 @@ public final class ToolsKeyMappings {
     private static Runnable containerDebugToggleAction;
     private static Runnable containerDebugPos1Action;
     private static Runnable containerDebugPos2Action;
+    private static Runnable markZoneAction;
     private static Consumer<Minecraft> pingTickHandler;
 
     private ToolsKeyMappings() {
@@ -148,6 +151,7 @@ public final class ToolsKeyMappings {
         CONTAINER_DEBUG_TOGGLE_SLOT.update(kb.getToggleContainerDebug());
         CONTAINER_DEBUG_POS1_SLOT.update(kb.getSetContainerDebugPos1());
         CONTAINER_DEBUG_POS2_SLOT.update(kb.getSetContainerDebugPos2());
+        MARKZONE_SLOT.update(kb.getOpenMarkZone());
 
         List<CustomBindingSlot> rebuilt = new ArrayList<>();
         if (config != null && config.getTechnical() != null) {
@@ -384,6 +388,10 @@ public final class ToolsKeyMappings {
             runSafely("设容器调试 Pos2", containerDebugPos2Action);
             return;
         }
+        if (consumeSlot(MARKZONE_SLOT) && markZoneAction != null) {
+            runSafely("标记区", markZoneAction);
+            return;
+        }
         if (consumeSlot(EMOTE_SLOT) && emoteWheelAction != null) {
             runSafely("表情托盘", emoteWheelAction);
             return;
@@ -420,6 +428,7 @@ public final class ToolsKeyMappings {
         CONTAINER_DEBUG_TOGGLE_SLOT.pendingClick = false;
         CONTAINER_DEBUG_POS1_SLOT.pendingClick = false;
         CONTAINER_DEBUG_POS2_SLOT.pendingClick = false;
+        MARKZONE_SLOT.pendingClick = false;
         EMOTE_SLOT.pendingClick = false;
         for (CustomBindingSlot entry : customSlots) {
             entry.slot.pendingClick = false;
@@ -508,6 +517,10 @@ public final class ToolsKeyMappings {
         containerDebugPos2Action = action;
     }
 
+    public static void setMarkZoneAction(Runnable action) {
+        markZoneAction = action;
+    }
+
     // ==================== 状态查询与键位记忆本桥接 ====================
 
     /** 当前标点快捷键的规范化键位列表（只读）。 */
@@ -587,6 +600,10 @@ public final class ToolsKeyMappings {
         return ModKeybind.formatDisplay(CONTAINER_DEBUG_POS2_SLOT.raw);
     }
 
+    public static String markZoneKeyName() {
+        return ModKeybind.formatDisplay(MARKZONE_SLOT.raw);
+    }
+
     /** 供键位记忆本展示模组内置绑定分布。 */
     public static List<BindingDescriptor> describeBindings() {
         List<CustomBindingSlot> locals = customSlots;
@@ -631,6 +648,7 @@ public final class ToolsKeyMappings {
             case "toggle_container_debug" -> { kb.setToggleContainerDebug(""); yield true; }
             case "set_container_debug_pos1" -> { kb.setSetContainerDebugPos1(""); yield true; }
             case "set_container_debug_pos2" -> { kb.setSetContainerDebugPos2(""); yield true; }
+            case "open_markzone" -> { kb.setOpenMarkZone(""); yield true; }
             default -> {
                 if (id.startsWith(CUSTOM_SLOT_PREFIX)) {
                     String cid = id.substring(CUSTOM_SLOT_PREFIX.length());

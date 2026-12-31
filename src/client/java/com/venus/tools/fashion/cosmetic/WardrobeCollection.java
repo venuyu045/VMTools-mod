@@ -39,8 +39,11 @@ import java.util.Map;
  *
  * <p><b>三种状态</b>（界面据此决定显示什么，绝不会让玩家"衣柜突然空了"）：
  * <ul>
- *   <li>{@link #linked()} {@code = false}：这个 MC 身份没绑定网站账号 → 界面退回"本地全部"；</li>
- *   <li>{@link #loaded()} {@code = false}：还没成功拉过（断网 / 后端没实现 / 纯本地模式）→ 同样退回"本地全部"；</li>
+ *   <li>{@link #linked()} {@code = false}：这个 MC 身份没绑定网站账号 →
+ *       只显示内置官方免费演示包 + 绑定引导（<b>绝不能退回"本地全部"</b>：本地 packs/
+ *       的下载包是给其他玩家渲染用的，不代表"我可选"）；</li>
+ *   <li>{@link #loaded()} {@code = false}：还没成功拉过（断网 / 后端没实现 / 纯本地模式）→
+ *       同样只显示内置官方免费演示包 + 加载失败可重试提示；</li>
  *   <li>两者都为 {@code true}：只显示收藏里的时装（{@link #entries()}），本地没装包的也能列出来
  *       （点穿上会自动触发时装包下发）。</li>
  * </ul>
@@ -52,8 +55,9 @@ import java.util.Map;
  * 有了它，断网 / 后端挂掉时进游戏仍然能按上次的收藏过滤，而不是突然显示全部。
  * 文件缺失 / 损坏 / 字段非法一律静默降级为"未加载"，绝不影响客户端启动。
  *
- * <p><b>防串号</b>：文件里记了这份收藏属于哪个身份（{@code owner} = MC UUID + 后端地址，
- * 见 {@link #adoptOwner(String)}）。换号 / 换后端时旧收藏必须作废，否则 B 会看到 A 的衣柜
+ * <p><b>防串号</b>：文件里记了这份收藏属于哪个身份（{@code owner} = MC UUID + 后端地址 +
+ * 网站账号 id（boundUserId），见 {@link #adoptOwner(String)} / {@link #ownerKey}）。
+ * 换号 / 换后端 / 解绑 / 换绑时旧收藏必须作废，否则 B 会看到 A 的衣柜
  * （和 {@code FashionAuth#revalidateProfile()} 防的是同一类问题）。
  */
 public final class WardrobeCollection {
@@ -88,6 +92,7 @@ public final class WardrobeCollection {
     private static final String PACK_ID_KEY = "packId";
     private static final String MISSING_KEY = "missing";
     private static final String OWNER_KEY = "owner";
+    private static final String BOUND_USER_ID_KEY = "boundUserId";
     private static final String TEMP_PREFIX = "wardrobe-";
     private static final String TEMP_SUFFIX = ".json.tmp";
 
@@ -122,8 +127,18 @@ public final class WardrobeCollection {
         }
     }
 
-    /** {@link #parse(JsonObject)} 的结果。 */
-    public record Parsed(boolean linked, List<Entry> entries) {
+    /**
+     * {@link #parse(JsonObject)} 的结果。
+     *
+     * <p>{@code boundUserId} 是 {@code GET /wardrobe/me} 新增的可选字段（camelCase 字符串，
+     * 未绑定为空串）：site 账号 id。未提供时按空串优雅兼容。
+     */
+    public record Parsed(boolean linked, List<Entry> entries, String boundUserId) {
+
+        /** 兼容旧的两参调用（没有 boundUserId 信息时按空串处理）。 */
+        public Parsed(boolean linked, List<Entry> entries) {
+            this(linked, entries, "");
+        }
     }
 
     /** 服务端是否明确表示"该身份已绑定网站账号"。 */
@@ -136,8 +151,10 @@ public final class WardrobeCollection {
     private volatile Map<String, String> shortAliases = Map.of();
     /** 最近一次成功拉取的时间（毫秒），0 = 从磁盘读的 / 没拉过。 */
     private volatile long fetchedAtMs;
-    /** 这份收藏属于哪个身份（{@code mcUuid|apiBaseUrl}）；空串 = 未知（老缓存 / 还没登录）。 */
+    /** 这份收藏属于哪个身份（{@code mcUuid|apiBaseUrl|boundUserId}）；空串 = 未知（老缓存 / 还没登录）。 */
     private volatile String owner = "";
+    /** 这份收藏所属的网站账号 id（{@code GET /wardrobe/me} 的 boundUserId；未绑定为空串）。 */
+    private volatile String boundUserId = "";
 
     private WardrobeCollection() {
     }
@@ -161,9 +178,14 @@ public final class WardrobeCollection {
         return fetchedAtMs;
     }
 
-    /** 这份收藏属于哪个身份（{@code mcUuid|apiBaseUrl}）；空串表示未知。 */
+    /** 这份收藏属于哪个身份（{@code mcUuid|apiBaseUrl|boundUserId}）；空串表示未知。 */
     public String owner() {
         return owner;
+    }
+
+    /** 这份收藏所属的网站账号 id（boundUserId）；未绑定 / 老缓存 / 未知时为空串。 */
+    public String boundUserId() {
+        return boundUserId;
     }
 
     /** 当前收藏快照（不可变列表，可以安全地在渲染线程遍历）。 */
@@ -256,11 +278,23 @@ public final class WardrobeCollection {
      * @param entries 收藏条目；{@code null} 等价于空列表
      */
     public void replaceAll(boolean linked, List<Entry> entries) {
+        replaceAll(linked, "", entries);
+    }
+
+    /**
+     * 用服务端响应整体替换收藏（带 {@code boundUserId}）。
+     *
+     * @param linked      服务端返回的"是否已绑定网站账号"
+     * @param boundUserId 服务端返回的网站账号 id；{@code null} / 空串=未绑定
+     * @param entries     收藏条目；{@code null} 等价于空列表
+     */
+    public void replaceAll(boolean linked, String boundUserId, List<Entry> entries) {
         List<Entry> normalized = normalize(entries);
         synchronized (WRITE_LOCK) {
             this.entries = normalized;
             this.shortAliases = buildShortAliases(normalized);
             this.linked = linked;
+            this.boundUserId = normalizeBoundUserId(boundUserId);
             this.loaded = true;
             this.fetchedAtMs = System.currentTimeMillis();
         }
@@ -309,7 +343,12 @@ public final class WardrobeCollection {
             LOGGER.debug("网站衣柜响应没有 linked 字段但有 {} 条收藏，按已绑定处理", normalized.size());
             linked = true;
         }
-        return new Parsed(linked, normalized);
+        String boundUserId = truncate(asString(json.get(BOUND_USER_ID_KEY)));
+        if (!linked) {
+            // 未绑定时 boundUserId 没有意义（契约要求是空串）：即使后端漏清也不让它参与归属键
+            boundUserId = "";
+        }
+        return new Parsed(linked, normalized, boundUserId);
     }
 
     /** 清空（测试 / 切账号时用）。不影响磁盘文件，需要的话再 {@link #saveNow()}。 */
@@ -321,6 +360,7 @@ public final class WardrobeCollection {
             this.loaded = false;
             this.fetchedAtMs = 0L;
             this.owner = "";
+            this.boundUserId = "";
         }
     }
 
@@ -361,6 +401,7 @@ public final class WardrobeCollection {
             linked = false;
             loaded = false;
             fetchedAtMs = 0L;
+            boundUserId = "";
             if (hadData) {
                 LOGGER.info("检测到时装衣柜属于另一个身份（{} → {}），已丢弃旧收藏", previous, next);
             }
@@ -374,6 +415,9 @@ public final class WardrobeCollection {
      *
      * <p>只有"旧身份和新身份都知道、且确实不同"时才丢：旧缓存没有身份标记（升级上来的）
      * 或者新身份未知（客户端还没初始化）都不丢 —— 丢错的代价是玩家白等一次网络刷新。
+     *
+     * <p>{@code boundUserId} 也拼在 owner key 里：同一个 MC 身份与同一个后端，解绑 / 换绑
+     * 网站账号后 key 也会变 → 旧缓存立刻作废，不会串号。
      */
     static boolean shouldDiscardForOwner(String storedOwner, String currentOwner) {
         if (storedOwner == null || storedOwner.isBlank()) {
@@ -383,6 +427,30 @@ public final class WardrobeCollection {
             return false;
         }
         return !storedOwner.trim().equalsIgnoreCase(currentOwner.trim());
+    }
+
+    /**
+     * 拼 wardrobe.json 的归属键：{@code <mcUuid>|<apiBaseUrl>|<boundUserId>}（顺序固定、全部小写）。
+     *
+     * <p>纯函数（可单测）。三段里任意一段变化都会让 key 不同 →
+     * {@link #shouldDiscardForOwner(String, String)} 判定旧缓存作废：
+     * 换 MC 账号 / 换后端地址 / 解绑 / 重新绑定都覆盖。
+     * {@code apiBaseUrl} 的尾部斜杠一并去掉（与 SyncService 的规范化保持一致）。
+     */
+    public static String ownerKey(String mcUuid, String apiBaseUrl, String boundUserId) {
+        String url = normalizeOwnerPart(apiBaseUrl);
+        while (url.endsWith("/")) {
+            url = url.substring(0, url.length() - 1);
+        }
+        return normalizeOwnerPart(mcUuid) + "|" + url + "|" + normalizeOwnerPart(boundUserId);
+    }
+
+    private static String normalizeOwnerPart(String value) {
+        return value == null ? "" : value.trim().toLowerCase(Locale.ROOT);
+    }
+
+    private static String normalizeBoundUserId(String value) {
+        return value == null ? "" : value.trim();
     }
 
     // ==================== 磁盘 ====================
@@ -426,6 +494,7 @@ public final class WardrobeCollection {
             boolean fileLinked = asBoolean(root.get(LINKED_KEY), false);
             long fileFetchedAt = asLong(root.get(FETCHED_AT_KEY), 0L);
             String fileOwner = asString(root.get(OWNER_KEY));
+            String fileBoundUserId = truncate(asString(root.get(BOUND_USER_ID_KEY)));
             List<Entry> restored = new ArrayList<>();
             JsonElement items = root.get(ITEMS_KEY);
             if (items != null && items.isJsonArray()) {
@@ -442,7 +511,7 @@ public final class WardrobeCollection {
             List<Entry> normalized = normalize(restored);
             // 与 parse() 的兼容策略对齐：v1.3.0 之前写的缓存没有 linked 字段，但 items 非空
             // 说明玩家确实绑定过。缺了这句会 linked=false → usable()=false → 衣柜退回
-            // 「本地全部时装」，直到下一次成功拉取才恢复（owner 缺失的迁移已做对，linked 漏了）。
+            // 只显示官方演示时装，直到下一次成功拉取才恢复（owner 缺失的迁移已做对，linked 漏了）。
             if (!fileLinked && !normalized.isEmpty() && !hasNonNull(root, LINKED_KEY)) {
                 LOGGER.debug("衣柜缓存没有 linked 字段但有 {} 条收藏，按已绑定处理", normalized.size());
                 fileLinked = true;
@@ -455,6 +524,7 @@ public final class WardrobeCollection {
                 // 磁盘上的 fetchedAt 只用于"多久没刷新"的判断，不代表这次真的拉成功了
                 this.fetchedAtMs = fileFetchedAt;
                 this.owner = fileOwner;
+                this.boundUserId = fileLinked ? fileBoundUserId : "";
             }
             LOGGER.info("已从 {} 恢复 {} 件衣柜收藏", path, normalized.size());
             return normalized.size();
@@ -543,6 +613,7 @@ public final class WardrobeCollection {
         root.addProperty(LINKED_KEY, linked);
         root.addProperty(FETCHED_AT_KEY, fetchedAtMs);
         root.addProperty(OWNER_KEY, owner);
+        root.addProperty(BOUND_USER_ID_KEY, boundUserId);
         JsonArray array = new JsonArray();
         for (Entry entry : entries) {
             JsonObject item = new JsonObject();

@@ -1,6 +1,7 @@
 package com.venus.tools.fashion.ping.hud;
 
 import com.venus.tools.common.config.PingSettings;
+import com.venus.tools.common.config.ColorSettings;
 import com.venus.tools.fashion.ping.PingService;
 import com.venus.tools.fashion.ping.net.PingRelay;
 import net.minecraft.client.Minecraft;
@@ -33,23 +34,12 @@ public final class StatusOverlay {
     private static final long FADE_MS = 600L;
     /** 文字距屏幕右下角的边距（像素）。 */
     private static final int MARGIN = 6;
-    /** 文字底衬色。 */
-    private static final int BACKDROP = 0x66000000;
-    /** 认证中：琥珀色。 */
-    private static final int COLOR_PENDING = 0xFFFFD24D;
-    /** 降级/本地模式：警示红。 */
-    private static final int COLOR_WARNING = 0xFFFF8A65;
-    /** 未连接：灰。 */
-    private static final int COLOR_MUTED = 0xFFBBBBBB;
-
     /** 上一次观察到的状态（用来检测变化）。 */
     private static PingRelay.State lastState;
     /** 状态变化的时刻（{@link System#currentTimeMillis()}）。 */
     private static long changedAtMs;
     /** 当前状态的文字（状态变化时重建）。 */
     private static Component cachedText;
-    /** 当前状态的文字颜色。 */
-    private static int cachedColor;
     /** 上一次用于文案的错误 key（DEGRADED 时状态不变但原因可能变化）。 */
     private static String cachedErrorKey = "";
     /**
@@ -93,7 +83,6 @@ public final class StatusOverlay {
             cachedConfig = config;
             changedAtMs = now;
             cachedText = textFor(state, config, errorKey);
-            cachedColor = colorFor(state);
         }
         if (cachedText == null || state == PingRelay.State.ONLINE) {
             return;
@@ -116,8 +105,8 @@ public final class StatusOverlay {
         int y = Math.max(MARGIN, height - MARGIN - font.lineHeight - 42);
 
         graphics.fill(x - 3, y - 2, x + textWidth + 3, y + font.lineHeight + 1,
-                withAlpha(BACKDROP, alpha));
-        graphics.text(font, cachedText, x, y, withAlpha(cachedColor, alpha), false);
+                withAlpha(ColorSettings.pingStatusBackdrop(), alpha));
+        graphics.text(font, cachedText, x, y, withAlpha(colorFor(state), alpha), false);
     }
 
     /**
@@ -145,13 +134,13 @@ public final class StatusOverlay {
     /** 状态 → 颜色。 */
     private static int colorFor(PingRelay.State state) {
         if (state == null) {
-            return COLOR_MUTED;
+            return ColorSettings.pingStatusMuted();
         }
         return switch (state) {
-            case AUTHENTICATING -> COLOR_PENDING;
-            case DEGRADED -> COLOR_WARNING;
-            case OFF -> COLOR_MUTED;
-            case ONLINE -> COLOR_MUTED;
+            case AUTHENTICATING -> ColorSettings.pingStatusPending();
+            case DEGRADED -> ColorSettings.pingStatusWarning();
+            case OFF -> ColorSettings.pingStatusMuted();
+            case ONLINE -> ColorSettings.pingStatusMuted();
         };
     }
 

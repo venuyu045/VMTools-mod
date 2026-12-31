@@ -33,5 +33,7 @@ public abstract class LevelRendererMixin {
                                                 boolean renderOutline,
                                                 CallbackInfo ci) {
         WorldHighlightRenderer.submit(submitNodeCollector, levelRenderState);
+        // 标记区（单机 + 当前合作房间）的 3D 线框 / 半径环 / 已完成点渲染
+        com.venus.tools.markzone.MarkZoneRenderer.submit(submitNodeCollector, levelRenderState);
     }
 }

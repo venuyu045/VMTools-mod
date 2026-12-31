@@ -10,6 +10,7 @@ import com.venus.tools.waypoint.Waypoint;
 import com.venus.tools.waypoint.WaypointColor;
 import com.venus.tools.waypoint.WaypointGroup;
 import com.venus.tools.waypoint.WaypointManager;
+import com.venus.tools.waypoint.WaypointValidator;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.Screen;
@@ -456,6 +457,24 @@ public class EditWaypointScreen extends Screen {
         }
         if (selectedGroup == null) {
             ToastWidget.showError("请先创建一个分组");
+            return;
+        }
+
+        // 表单校验（R9 统一走 WaypointValidator：非空 / 长度 / 控制字符 / 同分组重名）
+        String nameError = WaypointValidator.validateWaypointName(
+                name, selectedGroup, isEditMode ? editingWaypoint.getId() : null);
+        if (nameError != null) {
+            ToastWidget.showError(nameError);
+            return;
+        }
+        String commandError = WaypointValidator.validateCommand(command);
+        if (commandError != null) {
+            ToastWidget.showError(commandError);
+            return;
+        }
+        // 复用的原命令格式校验
+        if (!TeleportService.isValidCommand(command)) {
+            ToastWidget.showError("无效的命令格式或包含非法控制字符");
             return;
         }
 

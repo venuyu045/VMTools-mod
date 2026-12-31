@@ -51,6 +51,10 @@ public final class ConfigReloader {
         PingService.getInstance().applyConfig(fresh);
         PresenceService.getInstance().applyConfig(fresh);
         EmoteService.getInstance().applyConfig(fresh);
+        // R10 设置同步：重读 apiBaseUrl / 状态
+        com.venus.tools.common.sync.SettingsSyncService.getInstance().initialize(fresh);
+        // R3 标记区：apiBaseUrl 可能变化，重置服务缓存以便下次按新地址构建
+        com.venus.tools.markzone.MarkZoneRuntime.reset();
 
         PackLoader.LoadResult result = PackLoader.reload();
         LoadoutService.getInstance().invalidate();

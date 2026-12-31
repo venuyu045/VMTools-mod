@@ -26,6 +26,9 @@ public final class ToolsConfigModel {
         default void openWaypoints() {}
         default void openWardrobe() {}
         default void openTechnical() {}
+        default void openMarkZone() {}
+        default void openColorSettings() {}
+        default void openSettingsSync() {}
         default void openCustomCommands() {}
         default void openBlockSearch() {}
         default void openContainerDebug() {}
@@ -226,6 +229,13 @@ public final class ToolsConfigModel {
                 "按当前渲染摄像机所在方块坐标设置选区 Pos2，支持灵魂出窍/自由相机定位（默认 未绑定）。",
                 KeybindSettings.DEFAULT_SET_CONTAINER_DEBUG_POS2,
                 keybinds::getSetContainerDebugPos2, keybinds::setSetContainerDebugPos2));
+
+        list.add(ConfigEntry.keybindEntry(
+                "keybind.open_markzone", ConfigEntry.TabCategory.KEYBINDS,
+                "打开标记区",
+                "打开标记区界面的快捷键（默认 未绑定；支持单键或组合键）。",
+                KeybindSettings.DEFAULT_OPEN_MARKZONE,
+                keybinds::getOpenMarkZone, keybinds::setOpenMarkZone));
 
         // ==================== 2. 路径点与传送 ====================
         list.add(ConfigEntry.boolEntry(
@@ -841,6 +851,27 @@ public final class ToolsConfigModel {
                 "打开独立快捷开关面板，方便挂机调试机器时一键切换三项生电功能。",
                 "打开生电辅助…",
                 nav::openTechnical));
+
+        list.add(ConfigEntry.actionLink(
+                "markzone.open_panel", ConfigEntry.TabCategory.TECHNICAL,
+                "标记区（单机 / 合作）",
+                "打开标记区：单机标记区无上限；合作房间按 /api/coop-rooms 契约共享进度。",
+                "打开标记区…",
+                nav::openMarkZone));
+
+        list.add(ConfigEntry.actionLink(
+                "colors.open_panel", ConfigEntry.TabCategory.GENERAL,
+                "颜色设置（R11）",
+                "自定义标点、边缘箭头、状态角标、方块/实体透视及路径点颜色。",
+                "颜色设置…",
+                nav::openColorSettings));
+
+        list.add(ConfigEntry.actionLink(
+                "sync.open_panel", ConfigEntry.TabCategory.GENERAL,
+                "设置多设备同步（R10）",
+                "将白名单内的显示与偏好设置同步到账号云端，跨设备漫游。",
+                "设置同步…",
+                nav::openSettingsSync));
 
         list.add(ConfigEntry.actionLink(
                 "technical.custom_commands", ConfigEntry.TabCategory.TECHNICAL,

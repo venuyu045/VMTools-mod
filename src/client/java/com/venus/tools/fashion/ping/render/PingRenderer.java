@@ -2,6 +2,8 @@ package com.venus.tools.fashion.ping.render;
 
 import com.venus.tools.ToolsClient;
 import com.venus.tools.common.config.PingSettings;
+import com.venus.tools.common.config.ColorSettings;
+import com.venus.tools.common.config.ColorValue;
 import com.venus.tools.fashion.ping.PingService;
 import com.venus.tools.fashion.ping.core.ClientContext;
 import com.venus.tools.fashion.ping.core.PingData;
@@ -59,11 +61,6 @@ public final class PingRenderer {
     /** 标记的最小/最大距离缩放。 */
     private static final float MIN_SCALE = 0.55f;
     private static final float MAX_SCALE = 1.15f;
-    /** 文字胶囊底衬色（深半透明）。 */
-    private static final int LABEL_BACKDROP = 0x8C0D1017;
-    /** 实体徽章磨砂底衬色。 */
-    private static final int BADGE_BG_COLOR = 0xDC131720;
-
     private static final Identifier TEX_PIN_DOT = Identifier.fromNamespaceAndPath(
             ToolsClient.MOD_ID, "textures/gui/ping/pin_dot.png");
     private static final Identifier TEX_PIN_CORE = Identifier.fromNamespaceAndPath(
@@ -300,7 +297,7 @@ public final class PingRenderer {
                     ? EntityIconResolver.resolve(minecraft, ping, liveEntity)
                     : EntityIconResolver.ResolvedIcon.NONE;
 
-            int markerColor = ping.kind().color();
+            int markerColor = ColorSettings.pingKindColor(ping.kind());
             String blockName = "";
             String redstoneSummary = "";
             if (targetUuid == null && !ping.hasEntityTarget()) {
@@ -311,7 +308,7 @@ public final class PingRenderer {
                     RedstoneBlockAnalyzer.RedstoneInfo redstone =
                             RedstoneBlockAnalyzer.analyze(state);
                     if (redstone.redstone()) {
-                        markerColor = redstone.highlightColor();
+                        markerColor = ColorSettings.redstoneColor(redstone.active());
                         redstoneSummary = redstone.summary();
                     }
                 }
@@ -461,13 +458,13 @@ public final class PingRenderer {
         for (int i = end - 1; i >= 0; i--) {
             Marker m = MARKER_POOL.get(i);
             if (m.hasEntityIcon) {
-                int bgTint = WorldProjector.withAlpha(BADGE_BG_COLOR, m.alpha);
+                int bgTint = ColorValue.multiplyAlpha(ColorSettings.pingMarkerBadgeBg(), m.alpha);
                 int borderTint = WorldProjector.withAlpha(m.color, m.alpha);
                 drawTexturedCentered(graphics, TEX_BADGE_BG, m.centerX, m.centerY, m.iconDrawSize, bgTint);
                 drawTexturedCentered(graphics, TEX_BADGE_BORDER, m.centerX, m.centerY, m.iconDrawSize, borderTint);
             } else {
                 int dotTint = WorldProjector.withAlpha(m.color, m.alpha);
-                int coreTint = WorldProjector.withAlpha(0xFFFFFFFF, m.alpha * 0.92f);
+                int coreTint = ColorValue.multiplyAlpha(ColorSettings.pingMarkerCore(), m.alpha * 0.92f);
                 drawTexturedCentered(graphics, TEX_PIN_DOT, m.centerX, m.centerY, m.iconDrawSize, dotTint);
                 drawTexturedCentered(graphics, TEX_PIN_CORE, m.centerX, m.centerY, m.iconDrawSize, coreTint);
             }
@@ -497,8 +494,8 @@ public final class PingRenderer {
                     continue;
                 }
                 float labelTopY = m.anchorY + 3.0f;
-                int textColor = WorldProjector.withAlpha(0xFFF4F6FA, m.alpha);
-                int backdrop = WorldProjector.withAlpha(LABEL_BACKDROP, m.alpha);
+                int textColor = ColorValue.multiplyAlpha(ColorSettings.pingMarkerText(), m.alpha);
+                int backdrop = ColorValue.multiplyAlpha(ColorSettings.pingMarkerBackdrop(), m.alpha);
 
                 if (hasPrimary) {
                     drawCompactPillLabel(graphics, font, m.primaryLine, m.centerX, labelTopY, guiScale, textColor, backdrop);
@@ -511,7 +508,7 @@ public final class PingRenderer {
                 }
                 if (m.hasNameLine) {
                     drawCompactPillLabel(graphics, font, m.playerName, m.centerX, labelTopY, guiScale,
-                            WorldProjector.withAlpha(0xFFB8C0CC, m.alpha), backdrop);
+                            ColorValue.multiplyAlpha(ColorSettings.pingMarkerName(), m.alpha), backdrop);
                 }
             }
         }
@@ -528,15 +525,15 @@ public final class PingRenderer {
         Font font = minecraft.font;
         float centerX = width * 0.5f;
         float topY = height * 0.5f + 16.0f;
-        int backdrop = 0xB80D1017;
+        int backdrop = ColorSettings.pingMarkerPreviewBackdrop();
 
         graphics.nextStratum();
 
         if (target == null) {
             drawCompactPillLabel(graphics, font, "无有效目标（对准方块或实体）", centerX, topY,
-                    guiScale, 0xFFB8C0CC, backdrop);
+                    guiScale, ColorSettings.pingMarkerName(), backdrop);
             drawCompactPillLabel(graphics, font, "松开标点 · 右键 / Esc 取消", centerX,
-                    topY + font.lineHeight + 4.0f, guiScale, 0xFF8C96A6, backdrop);
+                    topY + font.lineHeight + 4.0f, guiScale, ColorSettings.pingMarkerPreviewHint(), backdrop);
             return;
         }
 
@@ -551,7 +548,7 @@ public final class PingRenderer {
 
         String titleLine;
         String extraLine = "";
-        int accentColor = target.kind().color();
+        int accentColor = ColorSettings.pingKindColor(target.kind());
 
         if (target.isBlock()) {
             BlockState state = minecraft.level.getBlockState(target.blockPos());
@@ -563,7 +560,7 @@ public final class PingRenderer {
             }
             RedstoneBlockAnalyzer.RedstoneInfo redstone = RedstoneBlockAnalyzer.analyze(state);
             if (redstone.redstone()) {
-                accentColor = redstone.highlightColor();
+                accentColor = ColorSettings.redstoneColor(redstone.active());
                 extraLine = redstone.summary();
             }
             titleLine = blockName + " · " + distText;
@@ -577,11 +574,12 @@ public final class PingRenderer {
         drawCompactPillLabel(graphics, font, titleLine, centerX, topY, guiScale, accentColor, backdrop);
         topY += font.lineHeight + 4.0f;
         if (!extraLine.isEmpty()) {
-            drawCompactPillLabel(graphics, font, extraLine, centerX, topY, guiScale, 0xFFF4F6FA, backdrop);
+            drawCompactPillLabel(graphics, font, extraLine, centerX, topY, guiScale,
+                    ColorSettings.pingMarkerText(), backdrop);
             topY += font.lineHeight + 4.0f;
         }
         drawCompactPillLabel(graphics, font, "松开确认 · 右键 / Esc 取消", centerX, topY,
-                guiScale, 0xFF9BA5B4, backdrop);
+                guiScale, ColorSettings.pingMarkerMuted(), backdrop);
     }
 
     private static String buildPrimaryLabel(Marker marker, boolean showDistance) {
@@ -674,7 +672,7 @@ public final class PingRenderer {
         for (int i = 0; i < count; i++) {
             EdgeItem item = EDGE_POOL.get(i);
             int color = WorldProjector.withAlpha(item.color, item.alpha);
-            int textColor = WorldProjector.withAlpha(0xFFF4F6FA, item.alpha);
+            int textColor = ColorValue.multiplyAlpha(ColorSettings.pingEdgeText(), item.alpha);
             String distance = config.isShowDistance()
                     ? labelFor(item.pingId, item.distance).text
                     : null;

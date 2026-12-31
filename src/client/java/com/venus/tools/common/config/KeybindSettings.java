@@ -22,6 +22,7 @@ public final class KeybindSettings {
     public static final String DEFAULT_TOGGLE_CONTAINER_DEBUG = "";
     public static final String DEFAULT_SET_CONTAINER_DEBUG_POS1 = "";
     public static final String DEFAULT_SET_CONTAINER_DEBUG_POS2 = "";
+    public static final String DEFAULT_OPEN_MARKZONE = "";
 
     private String openSettings = DEFAULT_OPEN_SETTINGS;
     private String openWaypoints = DEFAULT_OPEN_WAYPOINTS;
@@ -38,6 +39,7 @@ public final class KeybindSettings {
     private String toggleContainerDebug = DEFAULT_TOGGLE_CONTAINER_DEBUG;
     private String setContainerDebugPos1 = DEFAULT_SET_CONTAINER_DEBUG_POS1;
     private String setContainerDebugPos2 = DEFAULT_SET_CONTAINER_DEBUG_POS2;
+    private String openMarkZone = DEFAULT_OPEN_MARKZONE;
 
     public void sanitize() {
         openSettings = sanitizeOrDefault(openSettings, DEFAULT_OPEN_SETTINGS);
@@ -55,6 +57,7 @@ public final class KeybindSettings {
         toggleContainerDebug = sanitizeOrDefault(toggleContainerDebug, DEFAULT_TOGGLE_CONTAINER_DEBUG);
         setContainerDebugPos1 = sanitizeOrDefault(setContainerDebugPos1, DEFAULT_SET_CONTAINER_DEBUG_POS1);
         setContainerDebugPos2 = sanitizeOrDefault(setContainerDebugPos2, DEFAULT_SET_CONTAINER_DEBUG_POS2);
+        openMarkZone = sanitizeOrDefault(openMarkZone, DEFAULT_OPEN_MARKZONE);
     }
 
     private static String sanitizeOrDefault(String raw, String fallback) {
@@ -186,5 +189,13 @@ public final class KeybindSettings {
 
     public void setSetContainerDebugPos2(String setContainerDebugPos2) {
         this.setContainerDebugPos2 = ModKeybind.normalize(setContainerDebugPos2);
+    }
+
+    public String getOpenMarkZone() {
+        return openMarkZone == null ? "" : openMarkZone;
+    }
+
+    public void setOpenMarkZone(String openMarkZone) {
+        this.openMarkZone = ModKeybind.normalize(openMarkZone);
     }
 }

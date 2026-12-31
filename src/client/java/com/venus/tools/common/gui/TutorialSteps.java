@@ -10,6 +10,11 @@ import java.util.List;
  *
  * <p>每一步会动态读取玩家当前的 {@link KeybindSettings} 快捷键绑定，
  * 即使玩家自定义或解绑了某个按键，引导文案也会实时反映真实键位。
+ *
+ * <p>v5.13.1：在原有 8 步（欢迎 / 统一设置 / 路径点 / 衣柜 / 标点 / 表情 / Tab 键位本 / 完成）
+ * 基础上补齐 7 个新功能主题：账号绑定与网站衣柜、标记区（单机无限 / 合作房间密码）、
+ * 路径点单分组导出、透视 / 框体颜色自定义、生电辅助、多设备设置同步、常见问题排查。
+ * 仍沿用既有 Spotlight 界面：橡木主题无阴影字、可跳过、可重播、不再提示、进度本地持久化。
  */
 public final class TutorialSteps {
 
@@ -22,8 +27,12 @@ public final class TutorialSteps {
         CENTER_WELCOME,
         /** 左上角/全局设置入口示意区 */
         SETTINGS_PANEL,
+        /** 账号绑定与网站衣柜示意区（v5.13.1 补） */
+        ACCOUNT_BINDING,
         /** 屏幕上方路径点浮窗示意区 */
         WAYPOINT_FLOATS,
+        /** 路径点单分组导出示意区（v5.13.1 补） */
+        WAYPOINT_EXPORT,
         /** 屏幕右侧 3D 时装衣柜示意区 */
         WARDROBE_PREVIEW,
         /** 屏幕准星标点示意区 */
@@ -32,10 +41,18 @@ public final class TutorialSteps {
         TECHNICAL_ASSIST,
         /** 自动逃逸与血量监控示意区 */
         AUTO_ESCAPE,
+        /** 透视 / 框体颜色自定义示意区（v5.13.1 补） */
+        COLOR_SETTINGS,
         /** 屏幕中央径向表情轮盘示意区 */
         EMOTE_WHEEL,
         /** 屏幕顶部增强 Tab 与键位本示意区 */
         TAB_AND_KEYMAP,
+        /** 标记区（单机无限 / 合作房间密码）示意区（v5.13.1 补） */
+        MARK_ZONE,
+        /** 多设备设置同步示意区（v5.13.1 补） */
+        SETTINGS_SYNC,
+        /** 常见问题排查示意区（v5.13.1 补） */
+        FAQ,
         /** 完成页（引导用户随时在设置中重播） */
         FINISH_CARD
     }
@@ -74,7 +91,7 @@ public final class TutorialSteps {
     }
 
     /**
-     * 按当前键位配置构建完整 10 步新手引导，覆盖当前全部核心模块。
+     * 按当前键位配置构建完整 16 步新手引导，覆盖当前全部核心模块。
      */
     public static List<TutorialStep> buildSteps(KeybindSettings rawKeybinds) {
         KeybindSettings kb = rawKeybinds == null ? new KeybindSettings() : rawKeybinds;
@@ -101,10 +118,10 @@ public final class TutorialSteps {
                         "welcome",
                         "欢迎",
                         "欢迎使用 VMTools！",
-                        "共 10 步 · 可点底部圆点跳转",
+                        "共 16 步 · 可点底部圆点跳转",
                         List.of(
                                 "VMTools 集成了路径点、3D 时装衣柜、标点高亮、",
-                                "生电辅助、自动逃逸、表情轮盘与增强 Tab 列表。",
+                                "标记区、生电辅助、自动逃逸、表情轮盘与设置同步。",
                                 "两分钟带你了解全部功能，也可随时跳过。"
                         ),
                         "下方可一键切换「橡木 / 深板岩」双满配方块材质主题！",
@@ -128,19 +145,19 @@ public final class TutorialSteps {
                         "打开统一设置 →"
                 ),
                 new TutorialStep(
-                        "waypoints",
-                        "探索传送",
-                        "路径点管理工作台",
-                        waypointBadge,
+                        "account_bind",
+                        "账号绑定",
+                        "账号绑定与网站衣柜",
+                        "统一设置 → 时装与同步",
                         List.of(
-                                "可自由拖拽的分组浮窗，支持搜索、折叠与一键传送。",
-                                "顶栏自带「末影箱」「Back」按钮与多级布局撤回。",
-                                "末影箱支持在设置中绑定独立快捷键，一键秒开。"
+                                "在「统一设置 → 时装与同步」或衣柜底部点「绑定网站账号」，",
+                                "按提示在浏览器打开网站「时装绑定」页输入 6 位用户码即可完成。",
+                                "绑定后衣柜只显示网站「我的衣柜」收藏，点「时装中心」可跳转网站。"
                         ),
-                        "左键标题栏拖动分组，右键路径点可编辑或删除。",
-                        FocusRegion.WAYPOINT_FLOATS,
-                        QuickAction.OPEN_WAYPOINTS,
-                        "打开路径点 →"
+                        "未绑定时衣柜只显示内置官方试穿包，绝不会串用别人的时装。",
+                        FocusRegion.ACCOUNT_BINDING,
+                        QuickAction.NONE,
+                        ""
                 ),
                 new TutorialStep(
                         "wardrobe",
@@ -156,6 +173,51 @@ public final class TutorialSteps {
                         FocusRegion.WARDROBE_PREVIEW,
                         QuickAction.OPEN_WARDROBE,
                         "打开时装衣柜 →"
+                ),
+                new TutorialStep(
+                        "mark_zone",
+                        "标记区",
+                        "标记区：单机无限 / 合作房间",
+                        "统一设置 → 标记区",
+                        List.of(
+                                "标记区用来共享哪些地方已经探索 / 完成：单机模式不限数量，",
+                                "也可以创建或加入合作房间（输入房间密码）和队友一起标记。",
+                                "每人每房可设一个范围，勾选结果会实时同步给所有房间成员。"
+                        ),
+                        "合作房间密码只用于加入房间；房间与进度都在云端按账号保存。",
+                        FocusRegion.MARK_ZONE,
+                        QuickAction.NONE,
+                        ""
+                ),
+                new TutorialStep(
+                        "waypoints",
+                        "探索传送",
+                        "路径点管理工作台",
+                        waypointBadge,
+                        List.of(
+                                "可自由拖拽的分组浮窗，支持搜索、折叠与一键传送。",
+                                "顶栏自带「末影箱」「Back」按钮与多级布局撤回。",
+                                "末影箱支持在设置中绑定独立快捷键，一键秒开。"
+                        ),
+                        "左键标题栏拖动分组，右键路径点可编辑或删除。",
+                        FocusRegion.WAYPOINT_FLOATS,
+                        QuickAction.OPEN_WAYPOINTS,
+                        "打开路径点 →"
+                ),
+                new TutorialStep(
+                        "waypoint_export",
+                        "分享路径点",
+                        "路径点·单分组导出",
+                        "路径点分组右键",
+                        List.of(
+                                "在路径点工作台任意分组上点右键，选择「导出此组」，",
+                                "即可把该分组单独导出为一个 json 文件，方便发给朋友导入。",
+                                "导入时还能选择「跳过 / 覆盖 / 新建副本」三种重名策略。"
+                        ),
+                        "新格式带 formatVersion=2 与 sortOrder，旧版全量导出也仍可导入。",
+                        FocusRegion.WAYPOINT_EXPORT,
+                        QuickAction.NONE,
+                        ""
                 ),
                 new TutorialStep(
                         "ping",
@@ -203,6 +265,21 @@ public final class TutorialSteps {
                         "查看逃逸监控 →"
                 ),
                 new TutorialStep(
+                        "color_settings",
+                        "颜色自定义",
+                        "透视 / 框体颜色自定义",
+                        "统一设置 → 颜色设置",
+                        List.of(
+                                "在「统一设置 → 颜色设置」可自定义全部透视和框体颜色：",
+                                "标点类型色、文字底衬、边缘箭头、状态角标、路径点颜色，",
+                                "还有方块标点透视色和掉落物 / 船 / 矿车透视色。"
+                        ),
+                        "输入 #RRGGBB 或 #AARRGGBB，留空=默认色；改完点「保存并生效」。",
+                        FocusRegion.COLOR_SETTINGS,
+                        QuickAction.NONE,
+                        ""
+                ),
+                new TutorialStep(
                         "emote",
                         "社交表达",
                         "径向表情轮盘",
@@ -231,6 +308,36 @@ public final class TutorialSteps {
                         FocusRegion.TAB_AND_KEYMAP,
                         QuickAction.OPEN_KEYMAP_MEMORY,
                         "打开键位记忆本 →"
+                ),
+                new TutorialStep(
+                        "settings_sync",
+                        "多设备同步",
+                        "多设备设置同步",
+                        "统一设置 → 设置同步",
+                        List.of(
+                                "在「统一设置 → 设置同步」可把常用设置同步到其他设备：",
+                                "点「立即上传 / 立即拉取」，支持 3 秒防抖自动上传与恢复上次备份。",
+                                "首次绑定会先判定：云端有设置且本地默认时只拉取，绝不覆盖云端。"
+                        ),
+                        "只同步白名单里的显示与开关；token、密码和本机路径不会上传。",
+                        FocusRegion.SETTINGS_SYNC,
+                        QuickAction.NONE,
+                        ""
+                ),
+                new TutorialStep(
+                        "faq",
+                        "常见问题",
+                        "常见问题：遇到问题怎么排查",
+                        "/vmfashion status · diag",
+                        List.of(
+                                "先看「统一设置」搜索框：输入症状关键词可以直接定位到对应选项。",
+                                "状态排查可执行 /vmfashion status，导出诊断用 /vmfashion diag；",
+                                "改坏配置用 /vmfashion reload 热重载，键位冲突可看「键位记忆本」。"
+                        ),
+                        "诊断文件在 config/toolsmod/diag/，仍解决不了再附上 logs/latest.log。",
+                        FocusRegion.FAQ,
+                        QuickAction.NONE,
+                        ""
                 ),
                 new TutorialStep(
                         "finish",

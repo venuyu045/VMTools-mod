@@ -8,6 +8,7 @@ import com.venus.tools.common.gui.component.ToastWidget;
 import com.venus.tools.waypoint.WaypointColor;
 import com.venus.tools.waypoint.WaypointGroup;
 import com.venus.tools.waypoint.WaypointManager;
+import com.venus.tools.waypoint.WaypointValidator;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.Screen;
@@ -186,8 +187,12 @@ public class EditGroupScreen extends Screen {
 
     private void saveGroup() {
         String name = nameField.getValue().trim();
-        if (name.isEmpty()) {
-            ToastWidget.showError("分组名称不能为空");
+
+        // 表单校验（R9：非空 / 长度 / 控制字符 / 同名分组）
+        String nameError = WaypointValidator.validateGroupName(
+                name, waypointManager.getGroups(), isEditMode ? editingGroup.getId() : null);
+        if (nameError != null) {
+            ToastWidget.showError(nameError);
             return;
         }
 

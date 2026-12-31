@@ -13,9 +13,9 @@ import static org.junit.jupiter.api.Assertions.*;
 class TutorialStepsTest {
 
     @Test
-    void defaultStepsContainTenWellFormedUniqueEntries() {
+    void defaultStepsContainSixteenWellFormedUniqueEntries() {
         List<TutorialSteps.TutorialStep> steps = TutorialSteps.buildSteps(new KeybindSettings());
-        assertEquals(10, steps.size());
+        assertEquals(16, steps.size());
         assertTrue(steps.get(0).isWelcome());
         assertEquals(TutorialSteps.FocusRegion.FINISH_CARD, steps.get(steps.size() - 1).focusRegion());
 
@@ -37,6 +37,23 @@ class TutorialStepsTest {
         }
         assertTrue(seenIds.contains("technical"));
         assertTrue(seenIds.contains("escape"));
+    }
+
+    @Test
+    void coversAllRequestedV5_13_1Topics() {
+        List<TutorialSteps.TutorialStep> steps = TutorialSteps.buildSteps(new KeybindSettings());
+        List<String> ids = steps.stream().map(TutorialSteps.TutorialStep::id).toList();
+        for (String id : new String[]{"account_bind", "mark_zone", "waypoint_export",
+                "color_settings", "settings_sync", "faq", "technical", "escape"}) {
+            assertTrue(ids.contains(id), "缺少教程步骤: " + id);
+        }
+        String joined = steps.stream()
+                .map(s -> s.title() + " " + String.join(" ", s.lines()) + " " + s.tip())
+                .reduce("", (a, b) -> a + "\n" + b);
+        for (String keyword : new String[]{"账号绑定", "合作房间", "导出此组", "颜色设置",
+                "设置同步", "常见问题", "标记区"}) {
+            assertTrue(joined.contains(keyword), "教程未覆盖关键词: " + keyword);
+        }
     }
 
     @Test

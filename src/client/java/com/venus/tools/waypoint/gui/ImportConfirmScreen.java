@@ -7,6 +7,7 @@ import com.venus.tools.common.gui.component.ToastWidget;
 import com.venus.tools.waypoint.Waypoint;
 import com.venus.tools.waypoint.WaypointGroup;
 import com.venus.tools.waypoint.WaypointManager;
+import com.venus.tools.waypoint.WaypointImportStrategy;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
@@ -27,10 +28,11 @@ public class ImportConfirmScreen extends Screen {
     private final String fileName;
     private final List<WaypointGroup> importGroups;
     private final int totalWaypoints;
-
     private int panelX;
     private int panelY;
     private int importMode = 0; // 0 = 追加，1 = 替换
+    /** 重名分组 / 路径点策略（R9：跳过 / 覆盖 / 新建副本，可选）。 */
+    private WaypointImportStrategy importStrategy = WaypointImportStrategy.SKIP;
 
     public ImportConfirmScreen(Screen parent, List<WaypointGroup> importGroups) {
         this(parent, "", importGroups);
@@ -93,6 +95,15 @@ public class ImportConfirmScreen extends Screen {
                 Component.literal("取消"),
                 button -> onClose(),
                 startX + (btnW + gap) * 2, buttonY, btnW, 20));
+
+        // 重名策略选择（点击循环切换）
+        this.addRenderableWidget(ThemedButton.create(
+                getStrategyText(),
+                button -> {
+                    importStrategy = importStrategy.next();
+                    button.setMessage(getStrategyText());
+                },
+                panelX + PANEL_WIDTH / 2 - 100, panelY + PANEL_HEIGHT - 52, 200, 14));
     }
 
     @Override
@@ -184,9 +195,14 @@ public class ImportConfirmScreen extends Screen {
         if (importMode == 1) {
             manager.getGroups().clear();
         }
-        int count = manager.importWaypoints(importGroups);
-        ToastWidget.showSuccess("成功导入 " + count + " 个路径点");
+        // 导入数据
+        int count = manager.importWaypoints(importGroups, importStrategy);
+        ToastWidget.showSuccess("成功导入 " + count + " 个路径点（" + importStrategy.getDisplayName() + "）");
         onClose();
+    }
+
+    private Component getStrategyText() {
+        return Component.literal("重名策略: " + importStrategy.getDisplayName());
     }
 
     @Override

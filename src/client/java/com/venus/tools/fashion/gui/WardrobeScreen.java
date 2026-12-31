@@ -4,6 +4,7 @@ import com.mojang.blaze3d.platform.InputConstants;
 import com.venus.tools.common.config.UiStyle;
 import com.venus.tools.ToolsClient;
 import com.venus.tools.common.config.ToolsConfig;
+import com.venus.tools.common.util.ChatUtil;
 import com.venus.tools.fashion.cosmetic.CosmeticCategory;
 import com.venus.tools.fashion.cosmetic.CosmeticDefinition;
 import com.venus.tools.fashion.cosmetic.CosmeticPack;
@@ -17,20 +18,25 @@ import com.venus.tools.common.gui.component.ThemedButton;
 import com.venus.tools.common.gui.component.ToastWidget;
 import com.venus.tools.fashion.render.CosmeticAssets;
 import com.venus.tools.fashion.render.CosmeticThumbnailRenderer;
+import com.venus.tools.fashion.resource.DefaultPackInstaller;
 import com.venus.tools.fashion.sync.AssetSyncService;
 import com.venus.tools.fashion.sync.SyncService;
+import com.venus.tools.fashion.gui.WardrobeSourcePolicy.Source;
 import com.venus.tools.common.gui.BlockThemeRenderer;
 import com.venus.tools.common.gui.UIState;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.gui.screens.ConfirmLinkScreen;
 import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.resources.Identifier;
+import org.lwjgl.sdl.SDLMisc;
 
+import java.net.URI;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -58,8 +64,9 @@ import java.util.function.Supplier;
  * <ul>
  *   <li>收藏里本地<b>没装包</b>的时装也会列出来（名字 / 分类来自服务端），卡片显示「未下载」，
  *       点它就直接穿上并自动触发时装包下发；</li>
- *   <li>未绑定网站账号 / 收藏还没加载 / 配置里关了「只显示衣柜收藏」→ 退回"本地全部"，
- *       并在底部状态行说明原因（绝不让玩家面对一个莫名其妙的空衣柜）；</li>
+ *   <li>未绑定网站账号 / 收藏还没加载 / 配置里关了「只显示衣柜收藏」→ <b>绝不退回"本地全部"</b>
+ *       （本地 packs/ 的下载包是给其他玩家渲染用的，不是"我可选"）；只保留内置官方免费演示包，
+ *       并在界面明确提示状态与下一步（绑定引导 / 加载失败可重试 / 开关关闭）；</li>
  *   <li>打开界面时顺手做一次"过期就刷新"（{@link SyncService#refreshWardrobeIfStale(long)}），
  *       异步执行、异常吞掉 —— 同步层挂了不能连累界面。</li>
  * </ul>
@@ -243,6 +250,14 @@ public final class WardrobeScreen extends Screen {
     private Button closeButton;
     /** 设置按钮（v2.0）：打开时装设置界面，里面还有「标点设置…」二级入口。 */
     private Button settingsButton;
+    /** 手动刷新按钮：立即重拉网站衣柜收藏（SyncService.refreshWardrobe）。 */
+    private Button refreshButton;
+    /** 底部外链按钮：我的衣柜（时装中心）/ 时装商店 / 去绑定。 */
+    private Button fashionCenterButton;
+    private Button fashionStoreButton;
+    private Button bindButton;
+    /** 底部外链按钮占用的宽度（drawFooter 的文本要给它让位）。 */
+    private int footerButtonsWidth;
 
     // 右侧 3D 展示窗拖拽旋转状态
     private int previewBoxX;
@@ -279,6 +294,8 @@ public final class WardrobeScreen extends Screen {
     private boolean sourceLinked;
     private boolean sourceLoaded;
     private boolean sourceFilterEnabled;
+    /** 收藏的网站账号 id 快照：解绑 / 换绑后 boundUserId 变 → 也置脏（防残留上一次列表）。 */
+    private String sourceBoundUserId;
     /**
      * 已加载时装包的快照。
      *
@@ -610,9 +627,17 @@ public final class WardrobeScreen extends Screen {
                 settingsX, headerButtonY, settingsWidth, buttonHeight);
         this.addRenderableWidget(this.settingsButton);
 
-        // 全部脱下：放在设置左侧，不遮挡左栏与标题时显示
+        // 手动刷新：紧挨「设置」左侧。收藏是网络拉取，玩家想马上重试时不能只能重开界面。
+        int refreshWidth = Math.max(34, Math.round(44 * uiScale));
+        int refreshX = settingsX - Math.max(3, padding / 2) - refreshWidth;
+        this.refreshButton = ThemedButton.create(Component.translatable("vmfashion.gui.button.refresh"),
+                        button -> refreshWardrobeNow(),
+                refreshX, headerButtonY, refreshWidth, buttonHeight);
+        this.addRenderableWidget(this.refreshButton);
+
+        // 全部脱下：放在刷新按钮左侧，不遮挡左栏与标题时显示
         int unequipAllW = Math.max(48, Math.round(62 * uiScale));
-        int unequipAllX = settingsX - Math.max(3, padding / 2) - unequipAllW;
+        int unequipAllX = refreshX - Math.max(3, padding / 2) - unequipAllW;
         if (unequipAllX > panelX + padding + 40) {
             this.unequipAllButton = ThemedButton.create(Component.translatable("vmfashion.gui.unequip_all"),
                             button -> unequipAll(),
@@ -622,56 +647,78 @@ public final class WardrobeScreen extends Screen {
             this.unequipAllButton = null;
         }
 
-        // 手动刷新（重载本地包 + 刷新收藏）与收藏/全部快捷切换
-        int refreshW = Math.max(20, Math.round(24 * uiScale));
-        int refreshX = (this.unequipAllButton != null ? unequipAllX : settingsX) - Math.max(3, padding / 2) - refreshW;
-        if (refreshX > panelX + padding + 50) {
-            this.addRenderableWidget(ThemedButton.create(Component.literal("↻"),
-                    button -> refreshWardrobeAndPacks(),
-                    refreshX, headerButtonY, refreshW, buttonHeight));
-        }
-        int filterW = Math.max(36, Math.round(42 * uiScale));
-        int filterX = refreshX - Math.max(3, padding / 2) - filterW;
-        if (filterX > panelX + padding + 55) {
-            boolean onlyCol = isFilterEnabled();
-            this.addRenderableWidget(ThemedButton.create(
-                    Component.literal(onlyCol ? "收藏" : "全部"),
-                    button -> toggleWardrobeFilter(),
-                    filterX, headerButtonY, filterW, buttonHeight).withAccented(onlyCol));
-        }
+        buildFooterLinkButtons();
     }
 
-    private void refreshWardrobeAndPacks() {
+    /**
+     * 底部外链按钮（我的衣柜 / 时装商店 / 去绑定）。
+     *
+     * <p>用固定宽度按文字测量排好（从右往左：去绑定 → 时装商店 → 我的衣柜），
+     * 并把总宽度记到 {@link #footerButtonsWidth}，{@link #drawFooter} 的文本区让出这块。
+     * URL 一律由 {@link WardrobeWebLinks} 从配置的 apiBaseUrl 动态推导，不写死域名。
+     */
+    private void buildFooterLinkButtons() {
+        int height = Math.max(12, Math.min(buttonHeight, footerHeight - 2));
+        int y = panelY + panelHeight - footerHeight + (footerHeight - height) / 2;
+        int right = panelX + panelWidth - padding;
+        int gap = 3;
+
+        Component bindLabel = Component.translatable("vmfashion.gui.button.bind");
+        int bindWidth = Math.max(30, this.font.width(bindLabel) + 10);
+        this.bindButton = Button.builder(bindLabel, button -> openBindPage())
+                .bounds(right - bindWidth, y, bindWidth, height).build();
+        this.addRenderableWidget(this.bindButton);
+
+        Component storeLabel = Component.translatable("vmfashion.gui.button.store");
+        int storeWidth = Math.max(30, this.font.width(storeLabel) + 10);
+        int storeX = right - bindWidth - gap - storeWidth;
+        this.fashionStoreButton = Button.builder(storeLabel, button -> openFashionStore())
+                .bounds(storeX, y, storeWidth, height).build();
+        this.addRenderableWidget(this.fashionStoreButton);
+
+        Component centerLabel = Component.translatable("vmfashion.gui.button.wardrobe");
+        int centerWidth = Math.max(30, this.font.width(centerLabel) + 10);
+        int centerX = storeX - gap - centerWidth;
+        this.fashionCenterButton = Button.builder(centerLabel, button -> openFashionCenter())
+                .bounds(centerX, y, centerWidth, height).build();
+        this.addRenderableWidget(this.fashionCenterButton);
+
+        this.footerButtonsWidth = right - centerX;
+    }
+
+    /** 手动刷新：重载本地时装包、清缩略图缓存并立即重拉网站衣柜收藏，同时强制重算底部状态行。 */
+    private void refreshWardrobeNow() {
         try {
-            com.venus.tools.fashion.cosmetic.PackLoader.LoadResult res =
-                    com.venus.tools.fashion.cosmetic.PackLoader.reload();
+            com.venus.tools.fashion.cosmetic.PackLoader.reload();
             CosmeticAssets.invalidate();
             this.thumbnails.clear();
             this.thumbFailures.clear();
             this.previewRenderedId = null;
             this.previewRenderedTex = null;
             this.previewRenderedYaw = Double.NaN;
-            SyncService.getInstance().refreshWardrobeIfStale(0L);
-            filteredDirty = true;
-            ToastWidget.showSuccess("已刷新时装包（" + res.cosmeticCount() + " 件）并请求最新收藏");
         } catch (Throwable t) {
-            ToolsClient.LOGGER.warn("手动刷新衣柜失败: {}", t.toString());
-            ToastWidget.showError("刷新失败：" + t.getMessage());
+            ToolsClient.LOGGER.warn("重载本地时装包失败: {}", t.toString());
         }
-    }
-
-    private void toggleWardrobeFilter() {
-        ToolsConfig cfg = configOrNull();
-        if (cfg == null) {
-            return;
+        try {
+            SyncService.WardrobeRefreshResult result = SyncService.getInstance().refreshWardrobe(true);
+            switch (result) {
+                case DISPATCHED, IN_FLIGHT ->
+                        ToastWidget.showInfo(Component.translatable("vmfashion.chat.wardrobe_refreshing"));
+                case NOT_ENABLED ->
+                        ToastWidget.showWarning(Component.translatable("vmfashion.command.local_only"));
+                case NOT_LOGGED_IN ->
+                        ToastWidget.showWarning(Component.translatable("vmfashion.error.no_token"));
+                case ENDPOINT_UNSUPPORTED ->
+                        ToastWidget.showWarning(Component.translatable("vmfashion.gui.refresh.unsupported"));
+                case BACKING_OFF ->
+                        ToastWidget.showWarning(Component.translatable("vmfashion.gui.refresh.backoff"));
+            }
+        } catch (Throwable t) {
+            ToolsClient.LOGGER.warn("刷新衣柜收藏失败: {}", t.toString());
+            ToastWidget.showError(Component.translatable("vmfashion.gui.refresh.failed", String.valueOf(t)));
         }
-        boolean next = !cfg.getFashion().isWardrobeFilterEnabled();
-        cfg.getFashion().setWardrobeFilterEnabled(next);
-        cfg.save();
-        this.scroll = 0;
+        footerBuiltAtMs = 0L;
         filteredDirty = true;
-        rebuildWidgets();
-        ToastWidget.showInfo(next ? "已切换为：仅显示衣柜收藏" : "已切换为：显示全部本地时装");
     }
 
     /** 打开统一设置页并定位到「时装与同步」（返回时回到衣柜）。 */
@@ -679,6 +726,100 @@ public final class WardrobeScreen extends Screen {
         if (this.minecraft != null) {
             this.minecraft.gui.setScreen(new UnifiedConfigScreen(this, ConfigEntry.TabCategory.FASHION));
         }
+    }
+
+    // ==================== 网站外链（时装中心 / 商店 / 绑定） ====================
+
+    /** 当前配置的 apiBaseUrl（拿不到配置按空串）。外链的站点根一律从它动态推导。 */
+    private static String configuredApiBaseUrl() {
+        ToolsConfig config = configOrNull();
+        return config == null ? "" : config.getApiBaseUrl();
+    }
+
+    /** 「我的衣柜 / 时装中心」按钮：/fashion/wardrobe。 */
+    private void openFashionCenter() {
+        confirmOpenExternalLink(WardrobeWebLinks.wardrobeUrl(configuredApiBaseUrl()));
+    }
+
+    /** 「时装商店」按钮：/fashion/store。 */
+    private void openFashionStore() {
+        confirmOpenExternalLink(WardrobeWebLinks.storeUrl(configuredApiBaseUrl()));
+    }
+
+    /** 「去绑定」按钮：/fashion/bind（网站时装绑定页）。 */
+    private void openBindPage() {
+        confirmOpenExternalLink(WardrobeWebLinks.bindUrl(configuredApiBaseUrl()));
+    }
+
+    /**
+     * 打开外链前的两关：scheme 白名单校验 → 原版 {@link ConfirmLinkScreen} 确认弹窗。
+     *
+     * <p>只允许 http:// / https://（{@link WardrobeWebLinks#isAllowedExternalUrl(String)}）。
+     * 确认后走 {@link #openExternalUrl(String)}：成功用系统浏览器打开，失败自动复制到剪贴板
+     * 并提示玩家（无桌面环境的兜底）。
+     */
+    private void confirmOpenExternalLink(String url) {
+        if (url == null || url.isBlank()) {
+            ToastWidget.showWarning(Component.translatable("vmfashion.gui.link.no_backend"));
+            return;
+        }
+        if (!WardrobeWebLinks.isAllowedExternalUrl(url)) {
+            ToastWidget.showError(Component.translatable("vmfashion.gui.link.blocked"));
+            return;
+        }
+        URI uri;
+        try {
+            uri = new URI(url);
+        } catch (Exception e) {
+            ToastWidget.showError(Component.translatable("vmfashion.gui.link.blocked"));
+            return;
+        }
+        Minecraft minecraft = Minecraft.getInstance();
+        if (minecraft == null) {
+            return;
+        }
+        // 原版 ConfirmLinkScreen：默认的「打开 / 取消」文案直接来自 MC 语言文件。
+        minecraft.gui.setScreen(new ConfirmLinkScreen(accepted -> {
+            if (accepted) {
+                openExternalUrl(url);
+            }
+            minecraft.gui.setScreen(WardrobeScreen.this);
+        }, uri, true));
+    }
+
+    /**
+     * 真正打开浏览器；失败（无桌面环境等）就自动复制链接到剪贴板 + 聊天栏/Toast 通知玩家。
+     *
+     * <p>26.3 的原版 ConfirmLinkScreen 走 {@code Blaze3D.openUri(URI)} → SDL_OpenURL，
+     * 但那个方法把失败吞成一条日志（返回 void）。这里直接调 {@link SDLMisc#SDL_OpenURL(CharSequence)}
+     * 才能拿到 boolean 返回值做失败检测 —— 两者底层是同一条 SDL3 调用。
+     * 剪贴板用 26.3 的 {@code Minecraft.getInstance().keyboardHandler.setClipboard(String)}。
+     */
+    private static void openExternalUrl(String url) {
+        boolean opened = false;
+        try {
+            opened = SDLMisc.SDL_OpenURL(url);
+        } catch (Throwable t) {
+            ToolsClient.LOGGER.warn("打开系统浏览器失败 {}: {}", url, t.toString());
+        }
+        if (!opened) {
+            copyExternalLinkToClipboard(url);
+        }
+    }
+
+    /** 浏览器打不开时的兜底：把 URL 写入剪贴板，并在聊天栏 + Toast 提示玩家。 */
+    private static void copyExternalLinkToClipboard(String url) {
+        Minecraft minecraft = Minecraft.getInstance();
+        if (minecraft != null && minecraft.keyboardHandler != null) {
+            try {
+                minecraft.keyboardHandler.setClipboard(url);
+            } catch (Throwable t) {
+                ToolsClient.LOGGER.warn("复制外链到剪贴板失败: {}", t.toString());
+            }
+        }
+        Component message = Component.translatable("vmfashion.gui.link.copy_fallback", url);
+        ToastWidget.showWarning(message);
+        ChatUtil.showLocalMessage(message);
     }
 
     @Override
@@ -746,13 +887,54 @@ public final class WardrobeScreen extends Screen {
         int titleY = panelY + (headerHeight - this.font.lineHeight) / 2;
         int maxTitleRight = unequipAllButton != null
                 ? unequipAllButton.getX() - padding
-                : (settingsButton != null ? settingsButton.getX() - padding : panelX + panelWidth - padding);
+                : (refreshButton != null ? refreshButton.getX() - padding
+                : (settingsButton != null ? settingsButton.getX() - padding : panelX + panelWidth - padding));
         if (maxTitleRight - titleX >= this.font.width(this.title) + 20 && unequipAllButton == null) {
             drawCentered(context, this.title, panelX + panelWidth / 2, titleY, withAlpha(VanillaStyle.textColor(), alpha));
         } else {
             drawTruncated(context, this.title.getString(), titleX, titleY,
                     Math.max(24, maxTitleRight - titleX), withAlpha(VanillaStyle.textColor(), alpha));
         }
+
+        drawBindingStatus(context, alpha);
+    }
+
+    /**
+     * 头部右侧的「已绑定 / 未绑定」状态标签（清晰状态标签，不再让玩家猜）。
+     *
+     * <p>三个非 FILTERED 状态分别用不同文案：未绑定给绑定引导、未加载说可重试、开关关闭说明原因。
+     * 位置放在标题与右侧按钮组之间：右对齐到第一个按钮左侧，避免和左对齐标题撞车。
+     */
+    private void drawBindingStatus(GuiGraphicsExtractor context, float alpha) {
+        Component label;
+        int color;
+        switch (wardrobeSource()) {
+            case FILTERED -> {
+                label = Component.translatable("vmfashion.gui.status.linked");
+                color = UiStyle.SUCCESS_COLOR;
+            }
+            case UNLINKED -> {
+                label = Component.translatable("vmfashion.gui.status.unlinked");
+                color = UiStyle.DANGER_COLOR;
+            }
+            case NOT_LOADED -> {
+                label = Component.translatable("vmfashion.gui.status.not_loaded");
+                color = UiStyle.MUTED_COLOR;
+            }
+            default -> {
+                label = Component.translatable("vmfashion.gui.status.disabled");
+                color = UiStyle.MUTED_COLOR;
+            }
+        }
+        int labelW = this.font.width(label.getString());
+        int rightEdge = unequipAllButton != null
+                ? unequipAllButton.getX() - padding
+                : (refreshButton != null ? refreshButton.getX() - padding
+                : (settingsButton != null ? settingsButton.getX() - padding : panelX + panelWidth - padding));
+        int statusX = Math.max(panelX + padding, rightEdge - labelW);
+        context.text(this.font, label.getString(), statusX,
+                panelY + (headerHeight - this.font.lineHeight) / 2,
+                withAlpha(color, alpha), false);
     }
 
     private void drawTabs(GuiGraphicsExtractor context, int mouseX, int mouseY, float alpha) {
@@ -1219,7 +1401,9 @@ public final class WardrobeScreen extends Screen {
         VanillaStyle.separator(context, panelX + 5, panelX + panelWidth - 5, top, alpha);
 
         int textX = panelX + padding;
-        int maxWidth = Math.max(40, panelWidth - 2 * padding);
+        // 右下角有外链按钮：文本宽度给它让位，避免压在按钮上
+        int maxWidth = Math.max(40, panelWidth - 2 * padding
+                - (footerButtonsWidth > 0 ? footerButtonsWidth + padding : 0));
         rebuildFooterLinesIfStale();
         drawTruncated(context, footerSyncLine,
                 textX, top + 3, maxWidth, withAlpha(VanillaStyle.textColor(), alpha));
@@ -1690,6 +1874,10 @@ public final class WardrobeScreen extends Screen {
         if (clearSearchButton != null) {
             clearSearchButton.active = !this.query.isEmpty();
         }
+        if (bindButton != null) {
+            // 「去绑定」只在未绑定时出现：其他状态点它没意义
+            bindButton.visible = wardrobeSource() == Source.UNLINKED;
+        }
     }
 
     /**
@@ -1732,16 +1920,13 @@ public final class WardrobeScreen extends Screen {
      *
      * <p>优先级：配置开关 &gt; 是否加载过 &gt; 是否绑定。先判"加载过"再判"绑定"：
      * 没加载过时 {@code linked} 一定是 {@code false}，不能把"还没拉到"误报成"未绑定"。
+     * 判定规则统一在 {@link WardrobeSourcePolicy#resolve(boolean, boolean, boolean)}（纯逻辑可测）。
      */
     private Source wardrobeSource() {
-        if (!isFilterEnabled()) {
-            return Source.DISABLED;
-        }
         WardrobeCollection collection = collectionOrNull();
-        if (collection == null || !collection.loaded()) {
-            return Source.NOT_LOADED;
-        }
-        return collection.linked() ? Source.FILTERED : Source.UNLINKED;
+        boolean loaded = collection != null && collection.loaded();
+        boolean linked = collection != null && collection.linked();
+        return WardrobeSourcePolicy.resolve(isFilterEnabled(), loaded, linked);
     }
 
     /** 配置里的「只显示衣柜收藏」开关；读不到配置时按开启处理（默认值就是 {@code true}）。 */
@@ -1750,7 +1935,7 @@ public final class WardrobeScreen extends Screen {
         return config == null || config.isWardrobeFilterEnabled();
     }
 
-    /** 收藏镜像；同步层抛异常时返回 {@code null}（界面退回"本地全部"，绝不崩）。 */
+    /** 收藏镜像；同步层抛异常时返回 {@code null}（界面按 NOT_LOADED 处理，绝不崩）。 */
     private static WardrobeCollection collectionOrNull() {
         try {
             return WardrobeCollection.getInstance();
@@ -1795,9 +1980,11 @@ public final class WardrobeScreen extends Screen {
         boolean linked = collection != null && collection.linked();
         boolean loaded = collection != null && collection.loaded();
         boolean filterEnabled = isFilterEnabled();
+        String boundUserId = collection == null ? "" : collection.boundUserId();
         List<CosmeticPack> packsRef = loadedPacksOrNull();
         if (entriesRef != sourceEntriesRef || linked != sourceLinked
                 || loaded != sourceLoaded || filterEnabled != sourceFilterEnabled
+                || !java.util.Objects.equals(boundUserId, sourceBoundUserId)
                 || packsRef != sourcePacksRef) {
             if (packsRef != sourcePacksRef) {
                 this.thumbnails.clear();
@@ -1810,6 +1997,7 @@ public final class WardrobeScreen extends Screen {
             sourceLinked = linked;
             sourceLoaded = loaded;
             sourceFilterEnabled = filterEnabled;
+            sourceBoundUserId = boundUserId;
             sourcePacksRef = packsRef;
             filteredDirty = true;
         }
@@ -1824,18 +2012,44 @@ public final class WardrobeScreen extends Screen {
         }
     }
 
-    /** 未过滤的全部条目：过滤生效时来自网站收藏，否则退回"本地装了哪些包"。 */
+    /**
+     * 未过滤的全部条目。
+     *
+     * <p>FILTERED → 网站衣柜收藏；其余状态（UNLINKED / NOT_LOADED / DISABLED）→
+     * <b>只</b>允许内置官方免费演示包（{@link #buildOfficialDemoEntries()}）。
+     * 绝不再「退回本地全部」：本地 packs/ 下的包很多是别人穿戴触发整包下载的，只是渲染用，
+     * 不代表"我可选"——那正是「A 绑定了，B 也能选到」的根因（R4）。
+     */
     private List<WardrobeEntry> buildEntries() {
         if (wardrobeSource() == Source.FILTERED) {
             return buildWardrobeEntries();
         }
+        return buildOfficialDemoEntries();
+    }
+
+    /**
+     * 非 FILTERED 状态下唯一允许显示的本地条目：内置官方免费演示包（按套装判断）。
+     *
+     * <p>用 {@link DefaultPackInstaller#isBundledPackId(String)} 而不是在这里写死字符串，
+     * 和内置包释放目录（{@code DefaultPackInstaller.BUNDLED target=official}）保持同一来源。
+     */
+    private List<WardrobeEntry> buildOfficialDemoEntries() {
         List<WardrobeEntry> result = new ArrayList<>();
-        for (CosmeticDefinition definition : CosmeticRegistry.getInstance().all()) {
-            if (definition == null) {
-                continue;
+        try {
+            for (CosmeticPack pack : CosmeticRegistry.getInstance().packs()) {
+                if (pack == null || !DefaultPackInstaller.isBundledPackId(pack.id())) {
+                    continue;
+                }
+                for (CosmeticDefinition definition : pack.cosmetics()) {
+                    if (definition == null) {
+                        continue;
+                    }
+                    result.add(new WardrobeEntry(definition.id(), definition.name(),
+                            definition.category(), definition.packId(), definition, false));
+                }
             }
-            result.add(new WardrobeEntry(definition.id(), definition.name(),
-                    definition.category(), definition.packId(), definition, false));
+        } catch (Throwable t) {
+            ToolsClient.LOGGER.warn("读取内置官方演示包失败（按空列表处理）: {}", t.toString());
         }
         return result;
     }
@@ -1932,9 +2146,20 @@ public final class WardrobeScreen extends Screen {
         if (!query.isEmpty()) {
             return Component.translatable("vmfashion.gui.empty.no_match");
         }
+        // 非 FILTERED 的空态：把状态和下一步说清楚（未绑定给绑定引导 / 加载失败可重试 / 开关关闭）
+        Source source = wardrobeSource();
+        if (source == Source.UNLINKED) {
+            return Component.translatable("vmfashion.gui.empty.unlinked");
+        }
+        if (source == Source.NOT_LOADED) {
+            return Component.translatable("vmfashion.gui.empty.not_loaded");
+        }
+        if (source == Source.DISABLED) {
+            return Component.translatable("vmfashion.gui.empty.disabled");
+        }
         // 过滤生效但收藏为空：这是"衣柜里还没加东西"，必须引导去网站商店，
         // 而不是沿用"没装包"的文案（玩家会去翻 config/vmfashion/packs 找不存在的问题）
-        if (wardrobeSource() == Source.FILTERED && safeCollectionSize() == 0) {
+        if (source == Source.FILTERED && safeCollectionSize() == 0) {
             return Component.translatable("vmfashion.gui.empty.wardrobe_empty");
         }
         if (selectedCategory != null) {
@@ -2145,23 +2370,6 @@ public final class WardrobeScreen extends Screen {
         boolean equipable() {
             return !missing;
         }
-    }
-
-    /**
-     * 衣柜列表的数据来源，决定底部状态行文案与空状态文案。
-     *
-     * <p>这个枚举存在的意义：让"为什么我的衣柜变了"这件事在界面上自己解释清楚，
-     * 而不是让玩家去猜 / 去翻日志。
-     */
-    private enum Source {
-        /** 已绑定 + 已加载：只显示网站衣柜收藏。 */
-        FILTERED,
-        /** 服务端明确说该身份没绑定网站账号 → 退回本地全部。 */
-        UNLINKED,
-        /** 收藏还没成功加载过（断网 / 纯本地模式）→ 退回本地全部。 */
-        NOT_LOADED,
-        /** 配置里关掉了「只显示衣柜收藏」→ 显示本地全部。 */
-        DISABLED
     }
 
     /** 左侧分类 tab。{@code category == null} 表示「全部」。 */
