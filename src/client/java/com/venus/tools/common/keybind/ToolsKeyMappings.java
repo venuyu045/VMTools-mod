@@ -45,6 +45,7 @@ public final class ToolsKeyMappings {
     }
 
     private static final BindingSlot SETTINGS_SLOT = new BindingSlot("open_settings", "打开模组设置", false);
+    private static final BindingSlot HOME_SLOT = new BindingSlot("open_home", "打开 Game Bar 主页", false);
     private static final BindingSlot WAYPOINT_SLOT = new BindingSlot("open_waypoints", "打开路径点管理", false);
     private static final BindingSlot WARDROBE_SLOT = new BindingSlot("open_wardrobe", "打开时装衣柜", false);
     private static final BindingSlot PING_SLOT = new BindingSlot("ping", "快捷标点 / 长按预览", true);
@@ -65,6 +66,7 @@ public final class ToolsKeyMappings {
 
     private static final List<BindingSlot> ALL_SLOTS = List.of(
             SETTINGS_SLOT,
+            HOME_SLOT,
             KEYMAP_SLOT,
             WAYPOINT_SLOT,
             ENDERCHEST_SLOT,
@@ -100,6 +102,7 @@ public final class ToolsKeyMappings {
     private static boolean registered = false;
 
     private static Runnable settingsAction;
+    private static Runnable homeAction;
     private static Runnable keymapMemoryAction;
     private static Runnable waypointAction;
     private static Runnable wardrobeAction;
@@ -137,6 +140,7 @@ public final class ToolsKeyMappings {
     public static void syncFromConfig(ToolsConfig config) {
         KeybindSettings kb = config == null ? new KeybindSettings() : config.getKeybinds();
         SETTINGS_SLOT.update(kb.getOpenSettings());
+        HOME_SLOT.update(kb.getOpenHome());
         WAYPOINT_SLOT.update(kb.getOpenWaypoints());
         WARDROBE_SLOT.update(kb.getOpenWardrobe());
         PING_SLOT.update(kb.getPing());
@@ -348,6 +352,10 @@ public final class ToolsKeyMappings {
             runSafely("路径点", waypointAction);
             return;
         }
+        if (consumeSlot(HOME_SLOT) && homeAction != null) {
+            runSafely("Game Bar 主页", homeAction);
+            return;
+        }
         if (consumeSlot(ENDERCHEST_SLOT) && enderchestAction != null) {
             runSafely("末影箱", enderchestAction);
             return;
@@ -416,6 +424,7 @@ public final class ToolsKeyMappings {
 
     private static void clearPendingNonPing() {
         SETTINGS_SLOT.pendingClick = false;
+        HOME_SLOT.pendingClick = false;
         KEYMAP_SLOT.pendingClick = false;
         WAYPOINT_SLOT.pendingClick = false;
         ENDERCHEST_SLOT.pendingClick = false;
@@ -455,6 +464,10 @@ public final class ToolsKeyMappings {
 
     public static void setSettingsAction(Runnable action) {
         settingsAction = action;
+    }
+
+    public static void setHomeAction(Runnable action) {
+        homeAction = action;
     }
 
     public static void setKeymapMemoryAction(Runnable action) {
@@ -548,6 +561,10 @@ public final class ToolsKeyMappings {
         return ModKeybind.formatDisplay(SETTINGS_SLOT.raw);
     }
 
+    public static String homeKeyName() {
+        return ModKeybind.formatDisplay(HOME_SLOT.raw);
+    }
+
     public static String waypointKeyName() {
         return ModKeybind.formatDisplay(WAYPOINT_SLOT.raw);
     }
@@ -634,6 +651,7 @@ public final class ToolsKeyMappings {
         KeybindSettings kb = cfg.getKeybinds();
         boolean changed = switch (id) {
             case "open_settings" -> { kb.setOpenSettings(""); yield true; }
+            case "open_home" -> { kb.setOpenHome(""); yield true; }
             case "open_waypoints" -> { kb.setOpenWaypoints(""); yield true; }
             case "open_wardrobe" -> { kb.setOpenWardrobe(""); yield true; }
             case "ping" -> { kb.setPing(""); yield true; }

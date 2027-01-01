@@ -104,6 +104,11 @@ public final class ToolsPaths {
         return root().resolve("ui_state.json");
     }
 
+    /** Xbox Game Bar 主页浮动小窗布局 {@code config/toolsmod/gamebar_layout.json}。 */
+    public static Path gameBarLayout() {
+        return root().resolve("gamebar_layout.json");
+    }
+
     /** R10 设置同步本地状态（含最后一次成功同步的 settings 快照）{@code config/toolsmod/settings_sync.json}。 */
     public static Path settingsSyncState() {
         return root().resolve("settings_sync.json");

@@ -109,7 +109,8 @@ public final class FashionCommand {
         // 统一入口：/vmtools、/vmtools settings、/vmtools keymap、/vmtools emote、/vmtools ping ...、/vmtools fashion <同子树>
         try {
             var vmtoolsRoot = ClientCommands.literal("vmtools")
-                    .executes(ctx -> openUnifiedSettings(null))
+                    .executes(ctx -> openGameBarHome())
+                    .then(ClientCommands.literal("home").executes(ctx -> openGameBarHome()))
                     .then(ClientCommands.literal("settings").executes(ctx -> openUnifiedSettings(null)))
                     .then(ClientCommands.literal("config").executes(ctx -> openUnifiedSettings(null)))
                     .then(ClientCommands.literal("keymap").executes(ctx -> openKeymap()))
@@ -259,6 +260,19 @@ public final class FashionCommand {
     }
 
     /** 打开仿 malilib 全部设置页（/vmtools settings）。通过 mc.execute 投递，避免 ChatScreen 关闭时立即清屏。 */
+    private static int openGameBarHome() {
+        Minecraft mc = Minecraft.getInstance();
+        if (mc == null) {
+            return 0;
+        }
+        mc.execute(() -> {
+            var current = mc.gui.screen();
+            var parent = current instanceof ChatScreen ? null : current;
+            mc.gui.setScreen(new com.venus.tools.home.gui.GameBarHomeScreen(parent));
+        });
+        return 1;
+    }
+
     private static int openUnifiedSettings(ConfigEntry.TabCategory initialTab) {
         Minecraft mc = Minecraft.getInstance();
         if (mc == null) {

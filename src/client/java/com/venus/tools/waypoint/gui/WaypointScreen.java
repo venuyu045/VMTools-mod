@@ -71,7 +71,7 @@ public class WaypointScreen extends Screen {
     private static final Set<String> BUILTIN_CONFIG_JSON_NAMES = Set.of(
             "config.json", "waypoints.json", "waypoints.backup.json",
             "auto_escape.json", "health_monitor.json",
-            "tool_windows.json", "ui_state.json", "session.json", "loadout.json",
+            "tool_windows.json", "ui_state.json", "gamebar_layout.json", "session.json", "loadout.json",
             "wardrobe.json", "trusted_keys.json", "pack_catalog.json", "pack-catalog.json",
             "keymap_notes.json", "keymap_notes.backup.json", "vmtools.json"
     );
@@ -87,6 +87,7 @@ public class WaypointScreen extends Screen {
     private final Screen parent;
     private final WaypointManager manager;
     private final UIState uiState;
+    private final com.venus.tools.home.GameBarLayoutConfig gameBarLayout;
     private final List<GroupWindow> windows = new ArrayList<>();
     private static java.util.concurrent.ScheduledFuture<?> pendingConfirmFuture = null;
 
@@ -154,6 +155,7 @@ public class WaypointScreen extends Screen {
         this.parent = parent;
         this.manager = ToolsClient.getInstance().getWaypointManager();
         this.uiState = UIState.load();
+        this.gameBarLayout = com.venus.tools.home.GameBarLayoutConfig.load();
     }
 
     @Override
@@ -176,7 +178,7 @@ public class WaypointScreen extends Screen {
         // 1) 构建顶栏悬浮操作条（新增「找块」「查仓」快捷入口）
         int row1Y = topPad + 3;
         boolean compact = this.width < 360;
-        int presetTotalW = compact ? (40 + 2 + 30 + 2 + 28 + 2 + 28) : (46 + 3 + 36 + 3 + 32 + 3 + 32);
+        int presetTotalW = compact ? (30 + 2 + 40 + 2 + 30 + 2 + 28 + 2 + 28) : (34 + 3 + 46 + 3 + 36 + 3 + 32 + 3 + 32);
         int navBtnW = singleRow ? 38 : (this.width < 340 ? 30 : 34);
         int navGap = singleRow ? 3 : 2;
         int navTotalW = navBtnW * 5 + navGap * 4; // 撤回 + 重排 + 逃逸 + 设置 + 关闭
@@ -239,9 +241,18 @@ public class WaypointScreen extends Screen {
         int x = startX;
         boolean compact = this.width < 360;
         int gap = compact ? 2 : 3;
+        int homeW = compact ? 30 : 34;
         int ecW = compact ? 40 : 46;
         int backW = compact ? 30 : 36;
         int toolW = compact ? 28 : 32;
+
+        this.addRenderableWidget(ThemedButton.create(Component.literal("主页"), b -> {
+            saveUIStateIfNeeded();
+            if (this.minecraft != null) {
+                this.minecraft.gui.setScreen(new com.venus.tools.home.gui.GameBarHomeScreen(null));
+            }
+        }, x, y, homeW, h).withAccented(true));
+        x += homeW + gap;
 
         this.enderchestBtn = ThemedButton.create(Component.literal("末影箱"), b -> openEnderchest(),
                 x, y, ecW, h);
@@ -599,7 +610,8 @@ public class WaypointScreen extends Screen {
 
         // 4) 底栏操作提示（左端，根据可用宽度裁剪以免压到右侧管理按钮）
         int totalWaypoints = manager.getTotalWaypointCount();
-        String hint = manager.getGroups().size() + "组/" + totalWaypoints + "点 | 左键展开或传送 | 拖动标题移动";
+        int favGrpCount = gameBarLayout.favoriteGroupIds.size();
+        String hint = manager.getGroups().size() + "组/" + totalWaypoints + "点 | 已收藏" + favGrpCount + "组（主页独立并行小窗）";
         int decorOffset = 116;
         int hintX = 15 + decorOffset;
         int hintMaxW = Math.max(40, this.width - 216 - decorOffset);
@@ -643,10 +655,16 @@ public class WaypointScreen extends Screen {
         VanillaStyle.colorBadge(context, win.x + 4, win.y + (WIN_HEADER_H - badgeSize) / 2,
                 badgeSize, groupColor.getARGB(), 1.0f);
 
-        // 右侧折叠箭头与数量标
+        // 右侧折叠箭头、数量标与「收藏到主页」星标
         String countText = String.valueOf(items.size());
         int arrowW = 6;
         int rightCountX = win.x + win.width - 4 - arrowW - 3 - this.font.width(countText);
+        int starW = 11;
+        int starX = rightCountX - starW - 2;
+        int starY = win.y + (WIN_HEADER_H - 7) / 2;
+        boolean fav = gameBarLayout.isFavoriteGroup(win.group.getId());
+        boolean starHovered = !showContextMenu && topHit == win
+                && isInside(mouseX, mouseY, starX - 1, win.y + 1, starW + 2, WIN_HEADER_H - 2);
         int arrowX = win.x + win.width - 9;
         int arrowY = win.y + (WIN_HEADER_H - 3) / 2;
         int textColor = (searching && items.isEmpty())
@@ -656,14 +674,20 @@ public class WaypointScreen extends Screen {
         VanillaStyle.pixelArrow(context, arrowX, arrowY, expanded, textColor);
         VanillaStyle.drawText(context, this.font, countText,
                 rightCountX, win.y + 4, VanillaStyle.mutedTextColor());
+        com.venus.tools.home.gui.GameBarIcons.drawStar(context, starX + 2, starY, fav,
+                fav ? 0xFFFBBF24 : (starHovered ? 0xFFFFFFFF : VanillaStyle.mutedTextColor()));
 
         // 分组名称
         int nameX = win.x + 13;
-        int nameMaxW = Math.max(16, rightCountX - nameX - 3);
+        int nameMaxW = Math.max(16, starX - nameX - 2);
         VanillaStyle.drawText(context, this.font, trimToWidth(win.group.getName(), nameMaxW),
                 nameX, win.y + 4, textColor);
 
-        if (headerHovered) {
+        if (starHovered) {
+            context.setTooltipForNextFrame(
+                    Component.literal(fav ? "已收藏到主页（作为独立并行小窗显示，点击取消）" : "收藏此分组到主页（作为独立并行小窗显示）"),
+                    mouseX, mouseY);
+        } else if (headerHovered) {
             context.setTooltipForNextFrame(
                     Component.literal("左键展开/收起 / 按住拖动 / 右键菜单"), mouseX, mouseY);
         }
@@ -826,6 +850,13 @@ public class WaypointScreen extends Screen {
         // 3a) 命中标题条
         if (isInside(mx, my, hitWin.x, hitWin.y, hitWin.width, WIN_HEADER_H)) {
             if (btn == LEFT_BUTTON) {
+                int countW = this.font.width(String.valueOf(hitWin.filteredWaypoints(searchKeyword).size()));
+                int rightCountX = hitWin.x + hitWin.width - 4 - 6 - 3 - countW;
+                int starX = rightCountX - 11 - 2;
+                if (isInside(mx, my, starX - 1, hitWin.y + 1, 13, WIN_HEADER_H - 2)) {
+                    toggleFavoriteGroupToHome(hitWin.group);
+                    return true;
+                }
                 pressedHeaderWindow = hitWin;
                 headerPressX = mx;
                 headerPressY = my;
@@ -1046,6 +1077,9 @@ public class WaypointScreen extends Screen {
         this.contextGroup = group;
         this.contextWaypoint = null;
         this.contextActions = new ArrayList<>();
+        boolean favHome = gameBarLayout.isFavoriteGroup(group.getId());
+        contextActions.add(new ContextAction(favHome ? "取消收藏到主页" : "收藏到主页", false,
+                () -> toggleFavoriteGroupToHome(group)));
         contextActions.add(new ContextAction("新增路径点", false, () -> openAddWaypointDialog(group)));
         contextActions.add(new ContextAction(group.isExpanded() ? "收起分组" : "展开分组", false, () -> {
             group.toggleExpanded();
@@ -1092,6 +1126,17 @@ public class WaypointScreen extends Screen {
         }));
         contextActions.add(new ContextAction("删除路径点", true, () -> confirmDeleteWaypoint(group, wp)));
         showMenuAt(mx, my);
+    }
+
+    private void toggleFavoriteGroupToHome(WaypointGroup group) {
+        if (group == null) {
+            return;
+        }
+        boolean next = gameBarLayout.toggleFavoriteGroup(group.getId());
+        gameBarLayout.save();
+        ToastWidget.showInfo(next
+                ? ("已收藏「" + group.getName() + "」→ 回主页将作为独立小窗并行显示")
+                : ("已取消收藏分组「" + group.getName() + "」"));
     }
 
     private void showMenuAt(int mx, int my) {
@@ -1222,38 +1267,46 @@ public class WaypointScreen extends Screen {
     }
 
     private void executeTeleport(Waypoint wp) {
-        if (manager.executeTeleport(wp)) {
-            ToolsConfig config = ToolsClient.getInstance().getConfig();
-            boolean shouldConfirm = wp.shouldAutoConfirm(config.isAutoConfirmTeleport());
-            if (shouldConfirm) {
-                String clean = TeleportService.normalizeCommand(config.getConfirmCommand());
-                int delay = Math.max(100, Math.min(2000, config.getConfirmDelay()));
-                ClientPacketListener expectedConnection = this.minecraft == null ? null : this.minecraft.getConnection();
-                if (clean != null && expectedConnection != null) {
-                    // 先把冻结窗口覆盖到「确认延迟 + 完整传送安全时长」，避免在发送 res tpconfirm 前后提前解冻
-                    if (config.isFreezeEnabled()) {
-                        com.venus.tools.waypoint.freeze.FreezeManager freeze =
-                                com.venus.tools.waypoint.freeze.FreezeManager.getInstance();
-                        freeze.extendAtLeast(delay + freeze.resolveConfiguredDurationMs());
-                    }
-                    cancelPendingConfirm();
-                    pendingConfirmFuture = CONFIRM_EXECUTOR.schedule(() -> {
-                        Minecraft mc = Minecraft.getInstance();
-                        mc.execute(() -> {
-                            if (mc.player != null && mc.getConnection() == expectedConnection) {
-                                if (config.isFreezeEnabled() && TeleportService.shouldFreezeCommand(clean)) {
-                                    com.venus.tools.waypoint.freeze.FreezeManager freeze =
-                                            com.venus.tools.waypoint.freeze.FreezeManager.getInstance();
-                                    freeze.activate(freeze.resolveConfiguredDurationMs());
-                                }
-                                mc.getConnection().sendCommand(clean);
-                            }
-                        });
-                    }, delay, TimeUnit.MILLISECONDS);
-                }
-            }
+        if (executeWaypointTeleport(manager, wp, this.minecraft)) {
             this.onClose();
         }
+    }
+
+    /** 供路径点界面与 Game Bar 主页小组件共用的传送 + 自动确认 + 移动冻结逻辑。 */
+    public static boolean executeWaypointTeleport(WaypointManager manager, Waypoint wp, Minecraft mc) {
+        if (manager == null || wp == null || !manager.executeTeleport(wp)) {
+            return false;
+        }
+        ToolsConfig config = ToolsClient.getInstance().getConfig();
+        boolean shouldConfirm = wp.shouldAutoConfirm(config.isAutoConfirmTeleport());
+        if (shouldConfirm) {
+            String clean = TeleportService.normalizeCommand(config.getConfirmCommand());
+            int delay = Math.max(100, Math.min(2000, config.getConfirmDelay()));
+            ClientPacketListener expectedConnection = mc == null ? null : mc.getConnection();
+            if (clean != null && expectedConnection != null) {
+                // 先把冻结窗口覆盖到「确认延迟 + 完整传送安全时长」，避免在发送 res tpconfirm 前后提前解冻
+                if (config.isFreezeEnabled()) {
+                    com.venus.tools.waypoint.freeze.FreezeManager freeze =
+                            com.venus.tools.waypoint.freeze.FreezeManager.getInstance();
+                    freeze.extendAtLeast(delay + freeze.resolveConfiguredDurationMs());
+                }
+                cancelPendingConfirm();
+                pendingConfirmFuture = CONFIRM_EXECUTOR.schedule(() -> {
+                    Minecraft client = Minecraft.getInstance();
+                    client.execute(() -> {
+                        if (client.player != null && client.getConnection() == expectedConnection) {
+                            if (config.isFreezeEnabled() && TeleportService.shouldFreezeCommand(clean)) {
+                                com.venus.tools.waypoint.freeze.FreezeManager freeze =
+                                        com.venus.tools.waypoint.freeze.FreezeManager.getInstance();
+                                freeze.activate(freeze.resolveConfiguredDurationMs());
+                            }
+                            client.getConnection().sendCommand(clean);
+                        }
+                    });
+                }, delay, TimeUnit.MILLISECONDS);
+            }
+        }
+        return true;
     }
 
     /**

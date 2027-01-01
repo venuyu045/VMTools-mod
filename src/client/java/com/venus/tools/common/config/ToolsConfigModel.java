@@ -22,6 +22,7 @@ public final class ToolsConfigModel {
 
     /** 快捷跳转回调接口（由 GUI 屏幕提供，纯单测传 {@code null} 即可）。 */
     public interface NavigationActions {
+        default void openHome() {}
         default void openKeymapMemory() {}
         default void openWaypoints() {}
         default void openWardrobe() {}
@@ -97,6 +98,20 @@ public final class ToolsConfigModel {
                 common::isCustomSkinEnabled, common::setCustomSkinEnabled));
 
         list.add(ConfigEntry.boolEntry(
+                "common.open_home_by_default", ConfigEntry.TabCategory.GENERAL,
+                "默认打开 Game Bar 主页",
+                "开启后按路径点快捷键（默认 M）优先进入 Xbox Game Bar 风格自由排版主页；关闭后直接打开经典多栏路径点界面。",
+                true,
+                common::isOpenHomeByDefault, common::setOpenHomeByDefault));
+
+        list.add(ConfigEntry.actionLink(
+                "common.open_home", ConfigEntry.TabCategory.GENERAL,
+                "Game Bar 浮动主页",
+                "打开全新的顶部功能栏 + 可自由拖动与缩放小窗口工作台主页。",
+                "打开主页工作台…",
+                nav::openHome));
+
+        list.add(ConfigEntry.boolEntry(
                 "common.check_updates", ConfigEntry.TabCategory.GENERAL,
                 "自动检查模组更新",
                 "进服时后台静默检查网站是否有 VMTools 新版本，发现更新时在聊天栏提示可点击跳转的网站链接。",
@@ -131,6 +146,13 @@ public final class ToolsConfigModel {
                 "打开 VMTools 全部设置界面的快捷键（默认 V + M；左键点击录制，按 Esc 或右键设为未绑定）。",
                 KeybindSettings.DEFAULT_OPEN_SETTINGS,
                 keybinds::getOpenSettings, keybinds::setOpenSettings));
+
+        list.add(ConfigEntry.keybindEntry(
+                "keybind.open_home", ConfigEntry.TabCategory.KEYBINDS,
+                "打开 Game Bar 主页",
+                "直接打开 Xbox Game Bar 风格自由排版主页的快捷键（默认 V + H）。",
+                KeybindSettings.DEFAULT_OPEN_HOME,
+                keybinds::getOpenHome, keybinds::setOpenHome));
 
         list.add(ConfigEntry.keybindEntry(
                 "keybind.open_waypoints", ConfigEntry.TabCategory.KEYBINDS,

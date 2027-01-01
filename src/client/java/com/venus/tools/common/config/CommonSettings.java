@@ -22,6 +22,9 @@ public final class CommonSettings {
     /** 是否在进服时自动检查模组新版本并提示网站更新链接。 */
     private boolean checkUpdates = true;
 
+    /** 按下路径点/主菜单快捷键（默认 M）时是否优先打开 Xbox Game Bar 风格主页工作台。 */
+    private boolean openHomeByDefault = true;
+
     /** 是否显示 Toast 通知。 */
     private boolean toastEnabled = true;
 
@@ -114,6 +117,14 @@ public final class CommonSettings {
 
     public void setCheckUpdates(boolean checkUpdates) {
         this.checkUpdates = checkUpdates;
+    }
+
+    public boolean isOpenHomeByDefault() {
+        return openHomeByDefault;
+    }
+
+    public void setOpenHomeByDefault(boolean openHomeByDefault) {
+        this.openHomeByDefault = openHomeByDefault;
     }
 
     public boolean isToastEnabled() {

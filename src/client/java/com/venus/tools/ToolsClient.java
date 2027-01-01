@@ -307,10 +307,20 @@ public class ToolsClient implements ClientModInitializer {
                 minecraft.gui.setScreen(new com.venus.tools.common.gui.KeymapMemoryScreen(null));
             }
         });
+        ToolsKeyMappings.setHomeAction(() -> {
+            Minecraft minecraft = Minecraft.getInstance();
+            if (minecraft != null && minecraft.gui.screen() == null) {
+                minecraft.gui.setScreen(new com.venus.tools.home.gui.GameBarHomeScreen(null));
+            }
+        });
         ToolsKeyMappings.setWaypointAction(() -> {
             Minecraft minecraft = Minecraft.getInstance();
             if (minecraft != null && minecraft.gui.screen() == null) {
-                minecraft.gui.setScreen(new com.venus.tools.waypoint.gui.WaypointScreen());
+                if (config != null && config.getCommon().isOpenHomeByDefault()) {
+                    minecraft.gui.setScreen(new com.venus.tools.home.gui.GameBarHomeScreen(null));
+                } else {
+                    minecraft.gui.setScreen(new com.venus.tools.waypoint.gui.WaypointScreen());
+                }
             }
         });
         ToolsKeyMappings.setEnderchestAction(() -> {

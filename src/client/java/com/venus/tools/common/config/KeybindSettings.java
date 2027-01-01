@@ -8,6 +8,7 @@ import com.venus.tools.common.keybind.ModKeybind;
 public final class KeybindSettings {
 
     public static final String DEFAULT_OPEN_SETTINGS = "key.keyboard.v+key.keyboard.m";
+    public static final String DEFAULT_OPEN_HOME = "key.keyboard.v+key.keyboard.h";
     public static final String DEFAULT_OPEN_WAYPOINTS = "key.keyboard.m";
     public static final String DEFAULT_OPEN_WARDROBE = "key.keyboard.k";
     public static final String DEFAULT_PING = "key.mouse.middle";
@@ -25,6 +26,7 @@ public final class KeybindSettings {
     public static final String DEFAULT_OPEN_MARKZONE = "";
 
     private String openSettings = DEFAULT_OPEN_SETTINGS;
+    private String openHome = DEFAULT_OPEN_HOME;
     private String openWaypoints = DEFAULT_OPEN_WAYPOINTS;
     private String openWardrobe = DEFAULT_OPEN_WARDROBE;
     private String ping = DEFAULT_PING;
@@ -43,6 +45,7 @@ public final class KeybindSettings {
 
     public void sanitize() {
         openSettings = sanitizeOrDefault(openSettings, DEFAULT_OPEN_SETTINGS);
+        openHome = sanitizeOrDefault(openHome, DEFAULT_OPEN_HOME);
         openWaypoints = sanitizeOrDefault(openWaypoints, DEFAULT_OPEN_WAYPOINTS);
         openWardrobe = sanitizeOrDefault(openWardrobe, DEFAULT_OPEN_WARDROBE);
         ping = sanitizeOrDefault(ping, DEFAULT_PING);
@@ -77,6 +80,14 @@ public final class KeybindSettings {
 
     public void setOpenSettings(String openSettings) {
         this.openSettings = ModKeybind.normalize(openSettings);
+    }
+
+    public String getOpenHome() {
+        return openHome == null ? "" : openHome;
+    }
+
+    public void setOpenHome(String openHome) {
+        this.openHome = ModKeybind.normalize(openHome);
     }
 
     public String getOpenWaypoints() {

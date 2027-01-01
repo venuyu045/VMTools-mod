@@ -129,6 +129,11 @@ public final class UnifiedConfigScreen extends Screen {
                 this.healthConfig,
                 new ToolsConfigModel.NavigationActions() {
                     @Override
+                    public void openHome() {
+                        openSubScreen(new com.venus.tools.home.gui.GameBarHomeScreen(UnifiedConfigScreen.this));
+                    }
+
+                    @Override
                     public void openKeymapMemory() {
                         pendingReloadCategories.add(ConfigEntry.TabCategory.KEYBINDS);
                         openSubScreen(new KeymapMemoryScreen(UnifiedConfigScreen.this));
