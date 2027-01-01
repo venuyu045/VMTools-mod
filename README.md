@@ -1,229 +1,154 @@
-# Venus Mc Tools (VMTools) 5.0
+# Venus Mc Tools (VMTools)
 
-> 仓库：`VMTools-mod` ｜ 当前版本 **5.0.0** ｜ 支持 **Minecraft 26.3**
+> 仓库：`VMTools-mod` ｜ 当前版本 **5.30.1** ｜ 支持 **Minecraft 26.3** ｜ Fabric 纯客户端模组（服务端无需安装）
 
-Minecraft Fabric 客户端模组的**一体化工具箱**：路径点管理与快速传送、传送移动检测绕过、
-逃逸小工具、3D 时装（GeckoLib）、云端衣柜同步、标点轮盘。
+Minecraft Fabric 客户端**一体化工具箱**：整合 **Game Bar 风格自由排版主页**、**路径点与传送绕过**、**生电辅助与浮空放置**、**方块/仓库透视搜索**、**容器调试标记（支持多端同步）**、**独立标记区与合作房间**、**自动逃逸**、**3D 时装（GeckoLib 5）**、**快捷标点与红石高亮**、**增强 Tab 列表与表情托盘**、**全键盘键位记忆本（兼容 MaLiLib）** 与 **橡木 / 深板岩双方块材质主题**。
 
-## ⚠️ 5.0 是一次三合一重构（升级必读）
+> [!NOTE]
+> 自 **5.0.0** 起，VMTools 合并了原来的 `VMTools`（4.1.0）、`VMFashion`（2.0.1）与 `VMPing`（0.1.0）。若从旧版升级，请务必先删除 `mods/` 中残留的 `vmfashion-*.jar` 与 `vmping-*.jar`。
 
-5.0 把原来三个独立模组合并成了一个：
+---
 
-| 原模组 | 原版本 | 现在 |
-|---|---|---|
-| **VMTools**（路径点 / 传送 / 逃逸） | 4.1.0 | 并入本模组，功能不变 |
-| **VMFashion**（3D 时装 / 衣柜 / 云端同步） | 2.0.1 | 并入本模组 |
-| **VMPing**（标点轮盘） | 0.1.0 | 早已被 VMFashion 2.0 内置，现随之一并 |
+## ✨ 核心功能
 
-### 升级步骤
+### 1. Game Bar 风格主页与自由小窗（5.27 ~ 5.30.1）
+- **顶部悬浮功能栏**：整合主页徽标、实时时钟、12 项常用功能快捷按钮（左侧收藏区带金点标识、右侧普通功能区）、小组件库、编辑模式、位置锁定、主题切换（`橡木` / `深板岩`）与设置入口。
+- **自由拖动与缩放浮动小窗**：标题栏拖动、右/下边缘与右下角 1:1 丝滑缩放、折叠/隐藏、滚轮滚动、Z-order 置顶；布局自动保存至 `config/toolsmod/gamebar_layout.json`。
+- **路径点收藏分组独立并行小窗**：在经典「路径点」页给分组点星收藏后，主页会自动为每个收藏分组生成独立浮动小窗（按组内数量自适应高度，保留分组真实配色）。
+- **编辑模式与默认驾驶舱布局**：提供对齐网格参考线、松手吸附预览、透明度切换、「仅看收藏」一键预设、整齐排布与一键重置；仍可在设置中随时切换回经典多栏路径点界面。
 
-1. **删除旧 jar**：`mods/` 下的 `vmfashion-*.jar` 与 `vmping-*.jar` 必须删掉。
-   留着会与 5.0 同时注册按键与 HUD，导致启动崩溃或按键失效。
-   （5.0 启动时若检测到它们会在聊天栏提示）
-2. **安装 GeckoLib**：5.0 起是**必需依赖**（时装 3D 渲染引擎），
-   从 [Modrinth](https://modrinth.com/mod/geckolib) 下载 5.5.7+。
-3. **首次启动自动迁移数据**：旧的 `config/vmtools.json`、`config/vmtools/`、
-   `config/vmfashion/` 会被搬到 `config/toolsmod/`。
-   **旧文件不会被删除**（保留作回退），迁移结果会在进世界时提示。
+### 2. 路径点管理与快速传送
+- **多栏工作台**：分组窗口自由拖拽、原地折叠、组内滚动、拖拽排序（⋮⋮ 手柄）、实时搜索、9 色标记、多级布局撤回（`Ctrl+Z`，最多 10 步）。
+- **单分组导出与合并导入**：右键分组「导出此组」（`formatVersion=2`），导入兼容新旧格式并支持 **跳过 / 覆盖 / 新建副本** 重名合并策略。
+- **传送移动检测绕过**：对 `/res tp`、`/res tpconfirm`、`/home`、`/back`、`/warp`、`/spawn` 等命令自动冻结移动包（默认 `4000ms`，可调 `2000~10000ms`），落地或跨维度重生瞬间自动提前解冻，并覆盖自动确认倒计时。
+- **常用快捷**：末影箱（`/ec` 或自定义命令）、返回（`/back`）、自动确认传送、命令补全、Toast 通知与分组/单项星标收藏。
 
-> **只做 26.3**：5.0 不再提供 1.21.11 / 26.1 / 26.2 版本。时装用的 GeckoLib 5.x 与
-> 标点用的 `HudElementRegistry` / `GuiGraphicsExtractor` 都是 26.x API，回移植等于重写。
-> 旧版本分支保持冻结，仍可继续使用 4.x。
+### 3. 生电辅助与建造工具
+- **掉落物 / 船 / 矿车透视高亮**：支持「填充+线框 / 仅线框」双模式、独立子开关与颜色/透明度/距离/数量上限调节。
+- **防推动与防减速**：可分别开启 **禁实体推动**、**禁流体推动**、**禁灵魂沙减速**（保留灵魂疾行加速与气泡柱）。
+- **浮空放置（Air Place）**：对着空气按住右键在准星前方 `1.0 ~ 6.0` 格（`0.5` 步长）凭空放方块，带 1×1×1 候选预览框与占用变红提示，支持独立快捷键切换。
+- **自定义快捷命令**：自动区分 `/` 命令与普通聊天/MCDR 指令，每条命令可绑定独立按键/组合键并支持 `启/停` 与一键试运行。
 
-## 功能特性
+### 4. 方块搜索、仓库查物与容器调试标记
+- **通用模糊匹配引擎**：支持精确/前缀/子串、多词 AND、中英文有序子序列与短词拼写容错。
+- **方块透视搜索（`/vmtools find`）**：枚举全部已注册方块，支持多选同时透视、高对比度自动配色、分片扫描防卡帧。
+- **仓库物品搜索与动态同步（`/vmtools wh`）**：直连 VMTools-Web 公开检索接口，树形展示「物品 → 仓库 → 箱子坐标与距离」，点击箱子即可穿墙呼吸高亮；玩家开箱关闭时自动增量上报箱内快照（默认开启，可关闭）。
+- **容器调试标记工作台**：追踪大型机器中未完成/已完成的容器（默认勾选合成器，内置 10 种常用预设并支持搜索任意方块）；支持**半径模式**与**两点选区模式**（`设 Pos1/Pos2` 读取摄像机坐标，原生支持 Freecam / 灵魂出窍）；支持关箱自动标完成与准星手动切换；**支持多端云同步**（`/api/ping/rooms/{roomId}/container-debug`，单机/离线自动降级本地持久化）。
 
-### 路径点管理
-- **M 键打开**管理界面，分组窗口式布局，可拖拽/缩放/折叠
-- **左键点击路径点直接传送**，右键弹出编辑/复制/删除菜单
-- **拖拽排序**（⋮⋮ 手柄），**搜索过滤**（实时匹配名称和命令）
-- **9 色标记**，**导入/导出** JSON，**Toast 通知**
+### 5. 独立「标记区」与合作房间
+- **单机模式**：无限存储个人区域标记。
+- **合作房间模式**：创建或凭房间 ID + 密码加入房间，与成员实时共享标记区（对接 `/api/coop-rooms`），适配橡木/深板岩双主题与独立快捷键。
 
-### 绕过移动检测 v3.1 新增
-- 对 `/res tp` 和 `/home` 路径点传送时自动冻结移动包 3 秒
-- 服务端看不到位置变化 → 延迟传送插件的 `PlayerMoveEvent` 不会触发 → 传送不被取消
-- 设置页面可开关
+### 6. 3D 时装（GeckoLib 5）与快捷标点
+- **3D 时装与云端衣柜**：支持 Blockbench / Bedrock 几何模型、骨骼动画、发光层与 CPU 软光栅 3D 缩略图（拖拽旋转 + 双击复位）；收藏归属按 `boundUserId` 严格隔离防串号，内置「我的衣柜 / 时装商店 / 去绑定」网站外链与手动刷新按钮。
+- **快捷标点与长按预览**：短按零延迟标点，长按 `>= 180ms` 进入实时预览（松手发送、右键/`Esc` 取消）；支持大箱子/床/门/伸出活塞等多方块 `VoxelShape` 合并、红石元件参数分析与穿墙高亮、实体描边、256 格拾取、单玩家屏蔽名单与同服 HTTP 中继（服务器零安装，断网自动降级本地）。
 
-### Back 返回
-- 点击顶部 **Back** 快捷按钮 → `/back` → 回到上一个位置
+### 7. 增强 Tab、表情、设置中心与键位本
+- **增强 Tab 列表**：自动剥离 `[服务器][组织]` 前缀，分组展示「玩家 / 假人」与在线/挂机/BOT 状态徽标；按住 `Tab` 点右键可固定展开交互（再次右键或 `Esc` 关闭），支持一键传送与屏蔽。
+- **表情托盘**：预置 8 款气泡表情，支持 `config/toolsmod/emotes/*.png` 自定义静态图与序列帧，以及头顶 3D 弹性气泡同步。
+- **统一设置中心 & 颜色自定义 & 多设备设置同步**：跨标签搜索、「仅已改」过滤、行内重置、34 项全量颜色键自定义（标点/边缘箭头/路径点/底衬等）；支持白名单多设备设置同步（严格排除 token/密码/本机路径，含 3 秒防抖与 409 冲突三选一）。
+- **全键盘键位记忆本**：绘制 104 键 + 5 键鼠标布局，扫描原版/Fabric/VMTools 与 **MaLiLib 体系模组**热键，支持组合键冲突检测、自定义备忘与一键直接解绑。
+- **双方块材质主题 & 16 步新手教程**：完整满配 **橡木（`OAK_WOOD`）** 与 **深板岩（`DEEPSLATE`）** 两套材质底纹与专属生物贴图；内置 16 步聚光灯图文教程（`tutorialVersion=2`），覆盖常用功能、跳转体验与 FAQ。
+- **自动更新检查**：进服后静默检查最新版本并拉取跨版本更新差异摘要，聊天栏提供网站与 GitHub 直达链接（可关闭或手动检查）。
 
-### 自动确认传送
-- 全局开关 + 每个路径点独立开关
-- 传送后延迟自动发送确认命令（如 `/res tpconfirm`）
+---
 
-### 逃逸小工具
-- **虚空逃逸**：Y 坐标低于阈值自动执行命令（默认 /ehomes home）
-- **血量监控**：血量低于阈值自动执行命令（默认 /home）
-- 各自独立配置、触发日志、可拖动窗口
-
-### 命令补全
-- 编辑路径点时命令输入框自动建议（res tp / warp / home / tpa / ehome）
-- 键盘 ↑/↓ 选择，`Tab` / `Enter` 接受，`Esc` 关闭
-
-### 顶部快捷按钮
-- **末影箱** `/ec`、**发光** `/cglow`、**Back** `/back`
-- 底部「逃逸」按钮进入逃逸小工具
-
-### 3D 时装（5.0 新增，原 VMFashion）
-- **K 键打开衣柜**，穿 Blockbench / Bedrock 几何模型的时装（披风、翅膀、帽子、背饰、宠物）
-- **GeckoLib 5 渲染**：骨骼动画、emissive 发光层、逐面遮罩
-- **云端同步**：登录一次后穿戴状态跨设备同步；网站衣柜收藏可作为筛选来源
-- **时装包**：内置官方包（深渊龙翼），也支持从服务端下发或本地安装
-
-### 标点轮盘（5.0 新增，原 VMPing / VMFashion 2.0 内置版）
-- **按住鼠标中键**弹出 5 扇区轮盘（注意 / 危险 / 物品 / 集合 / 求助），松开标点
-- **同服玩家实时可见**（HTTP 中继，典型延迟 100–250ms），**服务器零安装**
-- **世界标记渲染**：类型图标 + 距离 + 标点者名字；屏幕外时画边缘方向箭头
-- **降级可用**：中继不可用 / 单机 / 局域网 / 离线账号 → 自动退化为本地标点
-- **认证复用**：与时装共用同一套 MC 账号会话，只需登录一次
-
-## 安装
-
-1. 安装 [Fabric Loader](https://fabricmc.net/) 0.20.1+
-2. 下载 [Fabric API](https://modrinth.com/mod/fabric-api) 0.165.0+ 放入 `mods`
-3. 下载 [GeckoLib](https://modrinth.com/mod/geckolib) **5.5.7+** 放入 `mods`（5.0 起必需）
-4. 下载 `vmtools-mc26.3-5.0.0.jar` 放入 `mods`
-5. 启动游戏
+## 📦 安装与环境要求
 
 ### 环境要求
 
 | 项目 | 要求 |
 |---|---|
 | Minecraft | **26.3**（仅此版本） |
-| Java | 25+ |
-| Fabric Loader | 0.19.5+ |
-| Fabric API | 0.165.0+ |
-| **GeckoLib** | **5.5.7+（必需）** |
-| Mod Menu | 21.0.0+（可选，装了才有「配置」按钮） |
+| Java | **25+** |
+| Fabric Loader | `>= 0.19.5`（推荐 `0.20.1+`） |
+| Fabric API | `>= 0.165.0`（推荐 `0.165.2+26.3`） |
+| **GeckoLib** | **`>= 5.5.7`（必需）** |
+| Mod Menu | `>= 21.0.0`（可选，用于在模组列表打开配置） |
 
-> 界面自 4.1.0 起为**原版容器风格**，并附带无头 UI 预览器（见「开发」章节）。
+### 安装步骤
 
-## 快捷键
+1. 安装 [Fabric Loader](https://fabricmc.net/)（`0.20.1+`）。
+2. 将 [Fabric API](https://modrinth.com/mod/fabric-api)（`0.165.2+26.3`）与 [GeckoLib](https://modrinth.com/mod/geckolib)（`5.5.7+`）放入 `mods/`。
+3. 前往 [Releases](https://github.com/venuyu045/VMTools-mod/releases) 下载最新 `vmtools-mc26.3-5.30.1.jar`（**不要**放 `*-sources.jar`）放入 `mods/`。
+4. 若从 4.x / 旧版 `VMFashion` / `VMPing` 升级，**先删除** `mods/` 中旧的 `vmfashion-*.jar` 与 `vmping-*.jar`；首次启动会自动将旧配置迁移至 `config/toolsmod/`（原文件保留作回退）。
 
-| 按键 | 功能 | 翻译键（**请勿改**） |
-|---|---|---|
-| `M` | 打开路径点管理界面 | `key.vmtools.waypoints` |
-| `K` | 打开时装衣柜 | `key.vmfashion.open_wardrobe` |
-| 鼠标中键 | 按住打开标点轮盘 | `key.vmfashion.ping` |
+---
 
-可在游戏设置 → 控制 → **Venus Mc Tools** 中修改。
+## ⌨️ 快捷键与常用命令
 
-> 三个键同属一个分类 `vmtools:main`。翻译键保留合并前的原名（`key.vmtools.*` /
-> `key.vmfashion.*` 混用）是刻意的 —— Minecraft 把键位存成 `options.txt` 里的
-> `key_<翻译键>:<键码>`，改键名会让玩家的自定义键位全部失效。
+模组内置快捷键统一在 **「统一设置 → 按键绑定」** 中录制与管理（支持单键、鼠标键、多键组合、`Esc` 清除、右键清空），默认关键入口如下：
 
-## 使用方法
-
-### 路径点传送
-1. 按 `M` 打开界面
-2. 点「+ 路径点」或「+ 分组」创建
-3. 左键点路径点名称 → 传送（自动冻结移动包）
-4. 右键路径点 → 编辑/复制/删除
-
-### 设置
-点击底部「设置」按钮：
-- **自动确认传送**：开启后可配置确认命令和延迟
-- **绕过移动检测**：传送时冻结移动包
-
-## 命令示例
-
-| 插件 | 格式 | 示例 |
-|------|------|------|
-| Residence | `/res tp <名称>` | `/res tp main_city` |
-| EssentialsX | `/home <名称>` | `/home base` |
-| MyWarp | `/warp <名称>` | `/warp shop` |
-| eHomes | `/ehomes home` | `/ehomes home` |
-
-## 数据文件
-
-5.0 起所有数据统一在 `config/toolsmod/` 下：
-
-```
-.minecraft/config/toolsmod/
-├── config.json              # 主配置（4 区块：common / waypoint / fashion / ping）
-├── waypoints.json           # 路径点
-├── waypoints.backup.json    # 路径点自动备份
-├── ui_state.json            # 窗口位置 / 展开状态 / 渲染顺序
-├── auto_escape.json         # 自动逃逸配置（独立文件）
-├── health_monitor.json      # 血量监控配置（独立文件）
-├── tool_windows.json        # 工具窗口位置
-├── session.json             # 认证会话（权限 600）
-├── loadout.json             # 当前穿戴
-├── wardrobe.json            # 网站衣柜收藏缓存
-├── trusted_keys.json        # 时装包签名公钥
-├── packs/                   # 时装包
-│   ├── official/            # 内置官方包
-│   └── server/              # 服务端下发（可重新下载）
-├── cache/                   # 下载缓存
-├── exports/                 # 路径点导出
-├── backups/                 # 文件备份
-├── diag/                    # 诊断导出
-└── legacy-backup/           # 迁移时的旧数据备份
-```
-
-### 旧目录（迁移源，5.0 不会删除）
-
-| 旧路径 | 状态 |
+| 默认按键 / 命令 | 功能 |
 |---|---|
-| `config/vmtools.json` | 首次启动自动迁移，**原文件保留** |
-| `config/vmtools/` | 首次启动自动迁移，**原目录保留** |
-| `config/vmfashion/` | 首次启动自动迁移，**原目录保留** |
-| `config/vmping/` | 不迁移（配置已被 vmfashion 的 ping 子对象覆盖） |
+| `M` | 打开默认主页（可在设置切换为「Game Bar 主页」或「经典路径点」） |
+| `V + H` / `/vmtools home` | 打开 Game Bar 风格主页 |
+| `V + M` / `/vmtools settings` | 打开统一设置中心（`/vmtools`、`/vmtools config` 同效） |
+| `K` / `/vmfashion open` | 打开 3D 时装衣柜 |
+| `鼠标中键` | 短按快捷标点 / 长按预览高亮（右键或 `Esc` 取消） |
+| `G` / `/vmtools emote` | 打开表情托盘 |
+| `/vmtools keymap` | 打开全键盘键位记忆本 |
+| `/vmtools find [clear\|<词>]` | 方块搜索与透视高亮 |
+| `/vmtools wh [clear\|<词>]` | 仓库物品搜索与箱子透视 |
+| `/vmtools ping <clear\|mute\|unmute\|muted\|debug>` | 标点管理与单玩家屏蔽 |
 
-## 技术信息
+> 更多快捷键（如生电辅助、容器调试标记、浮空放置、末影箱、设 Pos1/Pos2、标记区等）默认未绑定，可在「统一设置 → 按键绑定」按需绑定。
 
-| | 1.21.11 | 26.1 | 26.2 | 26.3 |
-|--|---------|------|------|------|
-| Mappings | Yarn | Mojang | Mojang | Mojang |
-| Loom | 1.16.2 | 1.16.3 | 1.17.7 | 1.18.4 |
-| Gradle | 9.4.0 | 9.4.0 | 9.5.1 | 9.7.1 |
-| Loader | 0.16.14 | 0.19.2 | 0.19.3 | 0.20.1 |
-| 输入层 | GLFW | GLFW | GLFW | SDL |
-| Mixin | 0.8.7 | 0.8.7 | 0.8.7 | 0.8.7 |
+---
 
-## 界面风格
+## 📁 数据文件
 
-界面统一用 **Minecraft 原版容器风格**（物品栏 / 箱子那种）：浅灰面板 `#C6C6C6` +
-黑外框 + 白高光 + 深灰阴影 + 像素圆角，列表区是凹陷的物品格，按钮和输入框直接用原版
-`widget/button.png` / `widget/text_field.png` 九宫格精灵图。
+自 5.0 起所有数据统一存放于 `.minecraft/config/toolsmod/`：
 
-配色不是"看着像"，是从客户端 jar 的 `assets/minecraft/textures/gui/container/inventory.png`
-里**逐像素量出来**的（见 `gui/VanillaStyle.java` 的注释）。浅色底上的文字一律不带阴影 ——
-原版阴影色是"颜色除以 4"，深灰字的阴影接近纯黑，压在浅灰面板上会糊成脏边。
+```text
+.minecraft/config/toolsmod/
+├── config.json              # 主配置（common / waypoint / fashion / ping / technical 等）
+├── gamebar_layout.json      # Game Bar 主页小窗位置、尺寸、收藏与主题布局
+├── waypoints.json           # 路径点与分组数据（含 auto_backup）
+├── ui_state.json            # 经典路径点窗口状态
+├── container_debug.json     # 容器调试标记进度与选区（按世界+维度隔离）
+├── auto_escape.json         # 虚空自动逃逸配置
+├── health_monitor.json      # 血量监控逃逸配置
+├── keymap_notes.json        # 全键盘键位备忘
+├── session.json             # 云端认证会话
+├── loadout.json             # 当前时装穿戴
+├── wardrobe.json            # 衣柜收藏缓存（按用户 ID 隔离）
+├── packs/                   # 时装包（official / server）
+└── emotes/                  # 自定义表情 PNG / 序列帧
+```
 
-## 开发
+---
 
-### UI 预览器（`tools/uipreview/`）
+## 🛠️ 开发与构建
 
-不用启动游戏、不用显卡就能把界面渲染成 PNG，并且能在浏览器里**真的点**：
+```powershell
+# Windows PowerShell（需 JDK 25）
+$env:JAVA_HOME = "C:\Program Files\Eclipse Adoptium\jdk-25.0.3.9-hotspot"
+.\gradlew.bat test build --console=plain
+```
+
+构建产物位于 `build/libs/vmtools-mc26.3-<version>.jar`。
+
+### 无头 UI 预览器（`tools/uipreview/`）
+
+无需启动游戏即可将界面渲染为 PNG 并在浏览器中交互：
 
 ```bash
-bash tools/uipreview/run.sh --all --report   # 所有场景出图 + 布局自检
-bash tools/uipreview/serve.sh                # http://127.0.0.1:8765/ 交互
+bash tools/uipreview/run.sh --all --report
+bash tools/uipreview/serve.sh                # http://127.0.0.1:8765/
 ```
 
-原理：MC 26.x 是提取式渲染（`extractRenderState` 只往渲染状态写命令、不碰 GL），
-把 `GuiGraphicsExtractor` 换成录制器，产出命令列表后用 Java2D 重放成图。
-**生产代码一行不用改**，布局和绘制全部由界面自己算，所以预览图上的坐标就是游戏里的坐标。
+---
 
-改界面时：改一行 → 重跑 `run.sh` → 看图。比开游戏快两个数量级。
+## 🔗 相关项目与链接
 
-移植到别的项目见 [`tools/uipreview/PORTING.md`](tools/uipreview/PORTING.md)。
+| 项目 | 说明 |
+|---|---|
+| [VMTools-Web](https://github.com/venuyu045/VMTools-Web) | Minecraft Bot 三引擎远程管理平台 + 时装/标点/容器调试/合作房间后端 + Android 客户端 |
+| [VMFashion-mod](https://github.com/venuyu045/VMFashion-mod) | 旧版独立时装模组（5.0 起已并入 VMTools） |
+| [Releases](https://github.com/venuyu045/VMTools-mod/releases) | 版本下载与 SHA-256 校验 |
+| [CHANGELOG.md](CHANGELOG.md) | 完整中文变更日志 |
 
 ## 许可证
 
 MIT License
-
-## 相关项目
-
-Venus 的 Minecraft 模组/平台（同一套命名与工程规范）：
-
-| 项目 | 说明 |
-|---|---|
-| [VMFashion-mod](https://github.com/venuyu045/VMFashion-mod) | 纯客户端时装模组（Bedrock 3D 时装 / 云端衣柜） |
-| [VMPing-mod](https://github.com/venuyu045/VMPing-mod) | 纯客户端标点轮盘（中键标点，服务器零安装） |
-| [VMTools-Web](https://github.com/venuyu045/VMTools-Web) | Minecraft Bot 远程管理平台 + 时装/标点中继后端 |
-
-## 链接
-
-- [GitHub](https://github.com/venuyu045/VMTools-mod)
-- [Releases](https://github.com/venuyu045/VMTools-mod/releases)
